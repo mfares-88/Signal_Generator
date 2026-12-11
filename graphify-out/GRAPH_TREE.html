@@ -1,0 +1,363 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Signal_Generator — graphify tree viewer</title>
+  <style>
+    body {
+      font-family: 'Segoe UI', sans-serif;
+      margin: 0;
+      padding: 0;
+      background: #f9f9f9;
+      color: #333;
+    }
+    h1 {
+      margin: 20px 0 0 24px;
+      font-size: 2.2rem;
+      font-weight: bold;
+      color: #1e3a56;
+    }
+    .controls {
+      margin: 20px 0 15px 24px;
+    }
+    button {
+      margin-right: 10px;
+      padding: 8px 18px;
+      background: #007bff;
+      color: #fff;
+      border: none;
+      border-radius: 5px;
+      font-size: 0.95rem;
+      cursor: pointer;
+      transition: background 0.2s ease-in-out;
+      box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+    }
+    button:hover {
+      background: #0056b3;
+    }
+    button:active {
+      background: #004085;
+    }
+    #tree-container {
+      width: calc(100vw - 48px); /* Adjust for body margin/padding */
+      height: 85vh;
+      overflow: auto;
+      border-radius: 8px;
+      background: #fff;
+      margin-left: 24px;
+      margin-right: 24px;
+      box-shadow: 0 4px 12px rgba(0,0,0,0.08);
+      border: 1px solid #ddd;
+    }
+    svg {
+      background: #fff;
+      border-radius: 8px;
+      display: block; /* Important for D3 */
+    }
+    .node circle {
+      stroke-width: 2.5px;
+    }
+    .node text { /* Base style for the <text> container */
+      font: 13px 'Segoe UI', sans-serif;
+      paint-order: stroke fill; /* Ensures text is readable over lines */
+      stroke: #fff; /* White halo */
+      stroke-width: 3px; /* Halo thickness */
+      stroke-linejoin: round;
+      stroke-opacity: 0.85; /* Halo opacity */
+    }
+    .link {
+      fill: none;
+      stroke-opacity: 0.7;
+      stroke-width: 2px;
+    }
+  </style>
+</head>
+<body>
+  <h1>Signal_Generator — Knowledge Graph</h1>
+  <div class="controls">
+    <button onclick="expandAll()">Expand All</button>
+    <button onclick="collapseAll()">Collapse All</button>
+    <button onclick="resetView()">Reset View</button>
+  </div>
+  <div id="tree-container">
+    <svg id="tree-svg" width="6000" height="8000"></svg>
+  </div>
+
+  <script src="https://d3js.org/d3.v7.min.js"></script>
+  <script>
+    const initialJsonData = {"name":"Signal_Generator","total_count":905,"children":[{"name":"_0.Overview-Diagram","total_count":14,"children":[{"name":"architecture_diagram.md","total_count":14,"children":[{"name":"1. System-Level Architecture \u2014 Dual-Core Task Map","total_count":1,"children":[]},{"name":"10. Complete Module Dependency Map","total_count":1,"children":[]},{"name":"11. Build Configuration & Conditional Compilation","total_count":1,"children":[]},{"name":"2. Class Hierarchy & Interface Contract","total_count":1,"children":[]},{"name":"3. Boot & Initialization Sequence","total_count":1,"children":[]},{"name":"4. Message Queue Control Flow \u2014 The CtrlMsg Dispatch","total_count":1,"children":[]},{"name":"5. LVGL UI Architecture \u2014 Pages, Events & Cross-Core Sync","total_count":1,"children":[]},{"name":"6. DSL Compiler Pipeline","total_count":1,"children":[]},{"name":"7. Pattern Library & Storage Tiers","total_count":1,"children":[]},{"name":"8. Sweep & Compression Simulation Task","total_count":1,"children":[]},{"name":"9. Capture & Loopback Subsystem","total_count":1,"children":[]},{"name":"ESP32-S3 Crankshaft Signal Generator \u2014 Architectural Overview","total_count":1,"children":[]},{"name":"ESP32-S3 Crankshaft Signal Generator \u2014 Architectural Overview","total_count":1,"children":[]},{"name":"Key C++ Concepts At Work","total_count":1,"children":[]}]}]},{"name":"android","total_count":298,"children":[{"name":"app","total_count":282,"children":[{"name":"src","total_count":281,"children":[{"name":"main","total_count":242,"children":[{"name":"java","total_count":242,"children":[{"name":"com","total_count":242,"children":[{"name":"signalgen","total_count":242,"children":[{"name":"companion","total_count":242,"children":[{"name":"data","total_count":97,"children":[{"name":"CatalogTypes.kt","total_count":3,"children":[{"name":"from()","total_count":1,"children":[]},{"name":"PatternEntry","total_count":1,"children":[]},{"name":"ScanResultEntry","total_count":1,"children":[]}]},{"name":"DeviceRepository.kt","total_count":24,"children":[{"name":".captureStart()","total_count":1,"children":[]},{"name":".captureStop()","total_count":1,"children":[]},{"name":".connect()","total_count":1,"children":[]},{"name":".disconnect()","total_count":1,"children":[]},{"name":".forgetWifi()","total_count":1,"children":[]},{"name":".hello()","total_count":1,"children":[]},{"name":".loadDsl()","total_count":1,"children":[]},{"name":".nextId()","total_count":1,"children":[]},{"name":".provision()","total_count":1,"children":[]},{"name":".reduce()","total_count":1,"children":[]},{"name":".requestCatalog()","total_count":1,"children":[]},{"name":".saveUser()","total_count":1,"children":[]},{"name":".scan()","total_count":1,"children":[]},{"name":".selectBuiltin()","total_count":1,"children":[]},{"name":".selectNamed()","total_count":1,"children":[]},{"name":".setCompression()","total_count":1,"children":[]},{"name":".setInvert()","total_count":1,"children":[]},{"name":".setRpm()","total_count":1,"children":[]},{"name":".setSweep()","total_count":1,"children":[]},{"name":".start()","total_count":1,"children":[]},{"name":".stop()","total_count":1,"children":[]},{"name":"DeviceRepository","total_count":1,"children":[]},{"name":"DeviceState","total_count":1,"children":[]},{"name":"LinkInfo","total_count":1,"children":[]}]},{"name":"DiscoveryManager.kt","total_count":7,"children":[{"name":".discover()","total_count":1,"children":[]},{"name":".hostAddressOf()","total_count":1,"children":[]},{"name":".manualEntry()","total_count":1,"children":[]},{"name":".stop()","total_count":1,"children":[]},{"name":".teardown()","total_count":1,"children":[]},{"name":"DiscoveredDevice","total_count":1,"children":[]},{"name":"DiscoveryManager","total_count":1,"children":[]}]},{"name":"net","total_count":45,"children":[{"name":"NdjsonProtocol.kt","total_count":30,"children":[{"name":".decode()","total_count":1,"children":[]},{"name":".encode()","total_count":1,"children":[]},{"name":".extractType()","total_count":1,"children":[]},{"name":"Ack","total_count":1,"children":[]},{"name":"CapStartFrame","total_count":1,"children":[]},{"name":"CapStopFrame","total_count":1,"children":[]},{"name":"CatBegin","total_count":1,"children":[]},{"name":"CatEnd","total_count":1,"children":[]},{"name":"CompFrame","total_count":1,"children":[]},{"name":"ForgetWifiFrame","total_count":1,"children":[]},{"name":"HelloFrame","total_count":1,"children":[]},{"name":"Inbound","total_count":1,"children":[]},{"name":"InvertFrame","total_count":1,"children":[]},{"name":"Link","total_count":1,"children":[]},{"name":"ListFrame","total_count":1,"children":[]},{"name":"LoadDslFrame","total_count":1,"children":[]},{"name":"NdjsonProtocol","total_count":1,"children":[]},{"name":"PatRow","total_count":1,"children":[]},{"name":"ProvisionFrame","total_count":1,"children":[]},{"name":"RpmFrame","total_count":1,"children":[]},{"name":"SaveFrame","total_count":1,"children":[]},{"name":"ScanFrame","total_count":1,"children":[]},{"name":"ScanNet","total_count":1,"children":[]},{"name":"ScanRes","total_count":1,"children":[]},{"name":"SelBuiltinFrame","total_count":1,"children":[]},{"name":"SelNamedFrame","total_count":1,"children":[]},{"name":"StartFrame","total_count":1,"children":[]},{"name":"StopFrame","total_count":1,"children":[]},{"name":"SweepFrame","total_count":1,"children":[]},{"name":"Tel","total_count":1,"children":[]}]},{"name":"TcpClient.kt","total_count":15,"children":[{"name":".closeSocketQuietly()","total_count":1,"children":[]},{"name":".connect()","total_count":1,"children":[]},{"name":".disconnect()","total_count":1,"children":[]},{"name":".openSocket()","total_count":1,"children":[]},{"name":".send()","total_count":1,"children":[]},{"name":".sendRpmCoalesced()","total_count":1,"children":[]},{"name":".sendSweepCoalesced()","total_count":1,"children":[]},{"name":".startCoalescer()","total_count":1,"children":[]},{"name":".startReader()","total_count":1,"children":[]},{"name":".startWriter()","total_count":1,"children":[]},{"name":"CONNECTED","total_count":1,"children":[]},{"name":"CONNECTING","total_count":1,"children":[]},{"name":"DISCONNECTED","total_count":1,"children":[]},{"name":"State","total_count":1,"children":[]},{"name":"TcpClient","total_count":1,"children":[]}]}]},{"name":"ProvisioningManager.kt","total_count":13,"children":[{"name":".joinSoftAp()","total_count":1,"children":[]},{"name":".provision()","total_count":1,"children":[]},{"name":".requestApNetwork()","total_count":1,"children":[]},{"name":".unbind()","total_count":1,"children":[]},{"name":"ApState","total_count":1,"children":[]},{"name":"BOUND","total_count":1,"children":[]},{"name":"derivePassphrase()","total_count":1,"children":[]},{"name":"deriveSsid()","total_count":1,"children":[]},{"name":"IDLE","total_count":1,"children":[]},{"name":"LOST","total_count":1,"children":[]},{"name":"ProvisioningManager","total_count":1,"children":[]},{"name":"REQUESTING","total_count":1,"children":[]},{"name":"UNAVAILABLE","total_count":1,"children":[]}]},{"name":"SettingsStore.kt","total_count":5,"children":[{"name":".setLastIp()","total_count":1,"children":[]},{"name":".setLastSsid()","total_count":1,"children":[]},{"name":".setMdnsName()","total_count":1,"children":[]},{"name":"Keys","total_count":1,"children":[]},{"name":"SettingsStore","total_count":1,"children":[]}]}]},{"name":"dsl","total_count":39,"children":[{"name":"DslCompiler.kt","total_count":17,"children":[{"name":".canonicalize()","total_count":1,"children":[]},{"name":".compiledStats()","total_count":1,"children":[]},{"name":".computeLcm()","total_count":1,"children":[]},{"name":".emitDsl()","total_count":1,"children":[]},{"name":".emitWheel()","total_count":1,"children":[]},{"name":".equals()","total_count":1,"children":[]},{"name":".expandWheel()","total_count":1,"children":[]},{"name":".gcd()","total_count":1,"children":[]},{"name":".hashCode()","total_count":1,"children":[]},{"name":".lcm()","total_count":1,"children":[]},{"name":".nativeSlots()","total_count":1,"children":[]},{"name":".validate()","total_count":1,"children":[]},{"name":".validateChannel()","total_count":1,"children":[]},{"name":"CompiledStats","total_count":1,"children":[]},{"name":"DslCompiler","total_count":1,"children":[]},{"name":"ValidationError","total_count":1,"children":[]},{"name":"ValidationResult","total_count":1,"children":[]}]},{"name":"DslModel.kt","total_count":22,"children":[{"name":".groupSpan()","total_count":1,"children":[]},{"name":".hasCam()","total_count":1,"children":[]},{"name":".isEnabled()","total_count":1,"children":[]},{"name":".spanFor()","total_count":1,"children":[]},{"name":".withChannel()","total_count":1,"children":[]},{"name":"ANG","total_count":1,"children":[]},{"name":"bitOf()","total_count":1,"children":[]},{"name":"BuilderState","total_count":1,"children":[]},{"name":"CCW","total_count":1,"children":[]},{"name":"ChannelSpec","total_count":1,"children":[]},{"name":"CW","total_count":1,"children":[]},{"name":"defaultCam()","total_count":1,"children":[]},{"name":"defaultCrank()","total_count":1,"children":[]},{"name":"DslLimits","total_count":1,"children":[]},{"name":"labelOf()","total_count":1,"children":[]},{"name":"MISS","total_count":1,"children":[]},{"name":"pinOf()","total_count":1,"children":[]},{"name":"Rotation","total_count":1,"children":[]},{"name":"rotationOf()","total_count":1,"children":[]},{"name":"RunRow","total_count":1,"children":[]},{"name":"SYM","total_count":1,"children":[]},{"name":"WheelKind","total_count":1,"children":[]}]}]},{"name":"MainActivity.kt","total_count":4,"children":[{"name":".isGranted()","total_count":1,"children":[]},{"name":".onCreate()","total_count":1,"children":[]},{"name":".requestNecessaryPermissions()","total_count":1,"children":[]},{"name":"MainActivity","total_count":1,"children":[]}]},{"name":"ui","total_count":78,"children":[{"name":"AdvancedScreen.kt","total_count":1,"children":[{"name":"AdvancedScreen()","total_count":1,"children":[]}]},{"name":"ConnectionScreen.kt","total_count":6,"children":[{"name":"ConnectionScreen()","total_count":1,"children":[]},{"name":"DiscoveryCard()","total_count":1,"children":[]},{"name":"ManualIpCard()","total_count":1,"children":[]},{"name":"MonoRow()","total_count":1,"children":[]},{"name":"ProvisioningCard()","total_count":1,"children":[]},{"name":"StatusCard()","total_count":1,"children":[]}]},{"name":"ConnectionViewModel.kt","total_count":37,"children":[{"name":".captureStart()","total_count":1,"children":[]},{"name":".captureStop()","total_count":1,"children":[]},{"name":".connect()","total_count":1,"children":[]},{"name":".connectManual()","total_count":1,"children":[]},{"name":".disconnect()","total_count":1,"children":[]},{"name":".discovery()","total_count":1,"children":[]},{"name":".forgetWifi()","total_count":1,"children":[]},{"name":".joinSoftAp()","total_count":1,"children":[]},{"name":".loadDsl()","total_count":1,"children":[]},{"name":".provision()","total_count":1,"children":[]},{"name":".provisioning()","total_count":1,"children":[]},{"name":".refreshCatalog()","total_count":1,"children":[]},{"name":".repository()","total_count":1,"children":[]},{"name":".saveUser()","total_count":1,"children":[]},{"name":".scanNetworks()","total_count":1,"children":[]},{"name":".selectBuiltin()","total_count":1,"children":[]},{"name":".selectNamed()","total_count":1,"children":[]},{"name":".setCompression()","total_count":1,"children":[]},{"name":".setInvert()","total_count":1,"children":[]},{"name":".setManualIp()","total_count":1,"children":[]},{"name":".setRpm()","total_count":1,"children":[]},{"name":".setSweep()","total_count":1,"children":[]},{"name":".start()","total_count":1,"children":[]},{"name":".startDiscovery()","total_count":1,"children":[]},{"name":".stop()","total_count":1,"children":[]},{"name":".stopDiscovery()","total_count":1,"children":[]},{"name":"CONNECTED","total_count":1,"children":[]},{"name":"CONNECTING","total_count":1,"children":[]},{"name":"ConnectionUiState","total_count":1,"children":[]},{"name":"ConnectionViewModel","total_count":1,"children":[]},{"name":"ConnPhase","total_count":1,"children":[]},{"name":"DISCONNECTED","total_count":1,"children":[]},{"name":"DiscoveredDevice","total_count":1,"children":[]},{"name":"DISCOVERING","total_count":1,"children":[]},{"name":"ERROR","total_count":1,"children":[]},{"name":"PROVISIONING","total_count":1,"children":[]},{"name":"ServiceLocator","total_count":1,"children":[]}]},{"name":"CustomBuilderScreen.kt","total_count":17,"children":[{"name":"AddRowButton()","total_count":1,"children":[]},{"name":"ApplyStep()","total_count":1,"children":[]},{"name":"buildLanes()","total_count":1,"children":[]},{"name":"ChannelsStep()","total_count":1,"children":[]},{"name":"CharCounterRow()","total_count":1,"children":[]},{"name":"CustomBuilderScreen()","total_count":1,"children":[]},{"name":"gapWindows()","total_count":1,"children":[]},{"name":"labelFor()","total_count":1,"children":[]},{"name":"NavBar()","total_count":1,"children":[]},{"name":"NumField()","total_count":1,"children":[]},{"name":"ParametersStep()","total_count":1,"children":[]},{"name":"PreviewStep()","total_count":1,"children":[]},{"name":"StatChip()","total_count":1,"children":[]},{"name":"StepStrip()","total_count":1,"children":[]},{"name":"subtypeLabel()","total_count":1,"children":[]},{"name":"SubtypeStep()","total_count":1,"children":[]},{"name":"SunkenCard()","total_count":1,"children":[]}]},{"name":"HomeScreen.kt","total_count":4,"children":[{"name":"ChannelLeds()","total_count":1,"children":[]},{"name":"HomeScreen()","total_count":1,"children":[]},{"name":"PatternSelector()","total_count":1,"children":[]},{"name":"RpmDial()","total_count":1,"children":[]}]},{"name":"nav","total_count":8,"children":[{"name":"AppNav.kt","total_count":8,"children":[{"name":"Advanced","total_count":1,"children":[]},{"name":"AppNav()","total_count":1,"children":[]},{"name":"BottomBar()","total_count":1,"children":[]},{"name":"Connection","total_count":1,"children":[]},{"name":"ConnectionChip()","total_count":1,"children":[]},{"name":"Custom","total_count":1,"children":[]},{"name":"Dest","total_count":1,"children":[]},{"name":"Home","total_count":1,"children":[]}]}]},{"name":"theme","total_count":5,"children":[{"name":"SignalGenTheme.kt","total_count":3,"children":[{"name":".laneColor()","total_count":1,"children":[]},{"name":"SignalGenTheme()","total_count":1,"children":[]},{"name":"WaveformColors","total_count":1,"children":[]}]},{"name":"Color.kt","total_count":1,"children":[]},{"name":"Type.kt","total_count":1,"children":[]}]}]},{"name":"waveform","total_count":24,"children":[{"name":"InteractiveWaveform.kt","total_count":10,"children":[{"name":"detectDragNearestCursor()","total_count":1,"children":[]},{"name":"drawCursor()","total_count":1,"children":[]},{"name":"drawGridAndGaps()","total_count":1,"children":[]},{"name":"drawLanes()","total_count":1,"children":[]},{"name":"InteractiveWaveform()","total_count":1,"children":[]},{"name":"MeasurementPanel()","total_count":1,"children":[]},{"name":"MeasureRow()","total_count":1,"children":[]},{"name":"slotToX()","total_count":1,"children":[]},{"name":"WaveformLane","total_count":1,"children":[]},{"name":"WaveformZoomProvider()","total_count":1,"children":[]}]},{"name":"WaveformMath.kt","total_count":14,"children":[{"name":".colToSlotWindow()","total_count":1,"children":[]},{"name":".crankAngleDeg()","total_count":1,"children":[]},{"name":".crankAngleForDial()","total_count":1,"children":[]},{"name":".crankFreqHz()","total_count":1,"children":[]},{"name":".degPerSlot()","total_count":1,"children":[]},{"name":".degToSlot()","total_count":1,"children":[]},{"name":".deltaTimeUs()","total_count":1,"children":[]},{"name":".dutyOverWindow()","total_count":1,"children":[]},{"name":".envelopeOverWindow()","total_count":1,"children":[]},{"name":".frequencyHz()","total_count":1,"children":[]},{"name":".levelAt()","total_count":1,"children":[]},{"name":".periodUsPerSlot()","total_count":1,"children":[]},{"name":".slotToDeg()","total_count":1,"children":[]},{"name":"WaveformMath","total_count":1,"children":[]}]}]}]}]}]}]}]},{"name":"test","total_count":39,"children":[{"name":"java","total_count":39,"children":[{"name":"com","total_count":39,"children":[{"name":"signalgen","total_count":39,"children":[{"name":"companion","total_count":39,"children":[{"name":"DslCompilerTest.kt","total_count":13,"children":[{"name":".angularSumMustMatchSpan()","total_count":1,"children":[]},{"name":".camPattern_720_doublesCrank_notCam()","total_count":1,"children":[]},{"name":".camPattern_emitsBothWheels()","total_count":1,"children":[]},{"name":".ccwReversal_reversesCamSlotVector()","total_count":1,"children":[]},{"name":".cwCrankDoubling_inAngularGroup()","total_count":1,"children":[]},{"name":".default60_2_bitPacking_hasGapAtEnd()","total_count":1,"children":[]},{"name":".default60_2_compilesTo120Slots360deg()","total_count":1,"children":[]},{"name":".default60_2_emitsExpectedDsl()","total_count":1,"children":[]},{"name":".default60_2_validatesOk()","total_count":1,"children":[]},{"name":".enforces512CharLimit()","total_count":1,"children":[]},{"name":".rejectsDutyDenOver32()","total_count":1,"children":[]},{"name":".rejectsMissingWithoutGap()","total_count":1,"children":[]},{"name":"DslCompilerTest","total_count":1,"children":[]}]},{"name":"NdjsonProtocolTest.kt","total_count":26,"children":[{"name":".ack_error_with_offset_decodes()","total_count":1,"children":[]},{"name":".ack_ok_decodes()","total_count":1,"children":[]},{"name":".assertContainsKv()","total_count":1,"children":[]},{"name":".blank_and_malformed_decode_to_null()","total_count":1,"children":[]},{"name":".capStart_with_and_without_revs()","total_count":1,"children":[]},{"name":".capStop_serializes()","total_count":1,"children":[]},{"name":".catalog_sequence_decodes()","total_count":1,"children":[]},{"name":".comp_serializes_flat_fields()","total_count":1,"children":[]},{"name":".hello_list_scan_forget_serialize()","total_count":1,"children":[]},{"name":".ignores_unknown_fields_in_known_frame()","total_count":1,"children":[]},{"name":".invert_serializes()","total_count":1,"children":[]},{"name":".link_ap_mode_decodes()","total_count":1,"children":[]},{"name":".link_sta_mode_decodes()","total_count":1,"children":[]},{"name":".loadDsl_serializes_with_src()","total_count":1,"children":[]},{"name":".passphrase_derivation_matches_firmware_d14()","total_count":1,"children":[]},{"name":".provision_serializes_with_ssid_pass()","total_count":1,"children":[]},{"name":".rpm_serializes_with_t_and_v()","total_count":1,"children":[]},{"name":".save_serializes_with_key_and_src()","total_count":1,"children":[]},{"name":".scanRes_decodes_nets()","total_count":1,"children":[]},{"name":".selBuiltin_serializes_with_i()","total_count":1,"children":[]},{"name":".selNamed_serializes_with_key()","total_count":1,"children":[]},{"name":".start_stop_serialize()","total_count":1,"children":[]},{"name":".sweep_serializes_flat_fields()","total_count":1,"children":[]},{"name":".tel_decodes_all_fields()","total_count":1,"children":[]},{"name":".unknown_type_decodes_to_null()","total_count":1,"children":[]},{"name":"NdjsonProtocolTest","total_count":1,"children":[]}]}]}]}]}]}]}]},{"name":"build.gradle.kts","total_count":1,"children":[]}]},{"name":"build.sh","total_count":1,"children":[{"name":"build.sh script","total_count":1,"children":[]}]},{"name":"gradlew","total_count":3,"children":[{"name":"die()","total_count":1,"children":[]},{"name":"gradlew script","total_count":1,"children":[]},{"name":"warn()","total_count":1,"children":[]}]},{"name":"README.md","total_count":10,"children":[{"name":"Build headless / CI","total_count":1,"children":[]},{"name":"Install on device","total_count":1,"children":[]},{"name":"On-device verification deferred \u2014 requires physical phone + board","total_count":1,"children":[]},{"name":"Prerequisites","total_count":1,"children":[]},{"name":"Run unit tests","total_count":1,"children":[]},{"name":"SignalGen Companion \u2014 Android App","total_count":1,"children":[]},{"name":"SignalGen Companion \u2014 Android App","total_count":1,"children":[]},{"name":"Stack","total_count":1,"children":[]},{"name":"Verify APK signing","total_count":1,"children":[]},{"name":"Wi-Fi connection flow","total_count":1,"children":[]}]},{"name":"build.gradle.kts","total_count":1,"children":[]},{"name":"settings.gradle.kts","total_count":1,"children":[]}]},{"name":"include","total_count":1,"children":[{"name":"lv_conf.h","total_count":1,"children":[]}]},{"name":"lib","total_count":481,"children":[{"name":"ckp_capture","total_count":36,"children":[{"name":"CaptureRecorder.cpp","total_count":17,"children":[{"name":"armed","total_count":1,"children":[]},{"name":"captureFetchPattern()","total_count":1,"children":[]},{"name":"captureLoopbackErrorMsg()","total_count":1,"children":[]},{"name":"captureLoopbackHasError()","total_count":1,"children":[]},{"name":"captureLoopbackTick()","total_count":1,"children":[]},{"name":"captureStart()","total_count":1,"children":[]},{"name":"CaptureState","total_count":1,"children":[]},{"name":"captureStop()","total_count":1,"children":[]},{"name":"done","total_count":1,"children":[]},{"name":"edges","total_count":1,"children":[]},{"name":"levels","total_count":1,"children":[]},{"name":"loopbackDisable()","total_count":1,"children":[]},{"name":"loopbackEnable()","total_count":1,"children":[]},{"name":"onEdge()","total_count":1,"children":[]},{"name":"pin","total_count":1,"children":[]},{"name":"target_revs","total_count":1,"children":[]},{"name":"timestamps","total_count":1,"children":[]}]},{"name":"EdgePulseCapture.cpp","total_count":4,"children":[{"name":"ARDUINO_ISR_ATTR EdgePulseCapture::onEdgeISR()","total_count":1,"children":[]},{"name":"ARDUINO_ISR_ATTR EdgePulseCapture::onEdgeStatic()","total_count":1,"children":[]},{"name":"EdgePulseCapture::EdgePulseCapture()","total_count":1,"children":[]},{"name":"fastGpioRead()","total_count":1,"children":[]}]},{"name":"EdgePulseCapture.h","total_count":14,"children":[{"name":"_lastLevel","total_count":1,"children":[]},{"name":"_lastRise","total_count":1,"children":[]},{"name":"_pending","total_count":1,"children":[]},{"name":"_pin","total_count":1,"children":[]},{"name":"_q","total_count":1,"children":[]},{"name":"ARDUINO_ISR_ATTR","total_count":1,"children":[]},{"name":"begin","total_count":1,"children":[]},{"name":"CaptureReport","total_count":1,"children":[]},{"name":"EdgePulseCapture","total_count":1,"children":[]},{"name":"fetch","total_count":1,"children":[]},{"name":"high_us","total_count":1,"children":[]},{"name":"period_us","total_count":1,"children":[]},{"name":"s_cap","total_count":1,"children":[]},{"name":"timestamp_us","total_count":1,"children":[]}]},{"name":"CaptureRecorder.h","total_count":1,"children":[]}]},{"name":"ckp_gen","total_count":68,"children":[{"name":"CkpGenerator.h","total_count":21,"children":[{"name":".getCycleDurationUs()","total_count":1,"children":[]},{"name":".getCycleStartUs()","total_count":1,"children":[]},{"name":".isReady()","total_count":1,"children":[]},{"name":".lastError()","total_count":1,"children":[]},{"name":".~IGenerator()","total_count":1,"children":[]},{"name":"apply","total_count":1,"children":[]},{"name":"begin","total_count":1,"children":[]},{"name":"gapLvl","total_count":1,"children":[]},{"name":"gapPos","total_count":1,"children":[]},{"name":"getEdgeCounter","total_count":1,"children":[]},{"name":"getInverted","total_count":1,"children":[]},{"name":"IGenerator","total_count":1,"children":[]},{"name":"nMiss","total_count":1,"children":[]},{"name":"nTeeth","total_count":1,"children":[]},{"name":"pMiss","total_count":1,"children":[]},{"name":"rpm","total_count":1,"children":[]},{"name":"setInverted","total_count":1,"children":[]},{"name":"setRpm","total_count":1,"children":[]},{"name":"SignalConfig","total_count":1,"children":[]},{"name":"start","total_count":1,"children":[]},{"name":"stop","total_count":1,"children":[]}]},{"name":"PatternRef.h","total_count":7,"children":[{"name":"channel_mask","total_count":1,"children":[]},{"name":"degrees","total_count":1,"children":[]},{"name":"name_key","total_count":1,"children":[]},{"name":"PatternRef","total_count":1,"children":[]},{"name":"rpm_scaler","total_count":1,"children":[]},{"name":"slot_count","total_count":1,"children":[]},{"name":"table","total_count":1,"children":[]}]},{"name":"TableCkpGenerator.cpp","total_count":2,"children":[{"name":"isValidEsp32S3OutputPin()","total_count":1,"children":[]},{"name":"TableCkpGenerator::TableCkpGenerator()","total_count":1,"children":[]}]},{"name":"TableCkpGenerator.h","total_count":38,"children":[{"name":".isReady()","total_count":1,"children":[]},{"name":".lastError()","total_count":1,"children":[]},{"name":"_bundle","total_count":1,"children":[]},{"name":"_bundle_mask","total_count":1,"children":[]},{"name":"_bundle_width","total_count":1,"children":[]},{"name":"_cycle_duration_us","total_count":1,"children":[]},{"name":"_cycle_start_us","total_count":1,"children":[]},{"name":"_edge_counter","total_count":1,"children":[]},{"name":"_initialized","total_count":1,"children":[]},{"name":"_invert_mask","total_count":1,"children":[]},{"name":"_last_error","total_count":1,"children":[]},{"name":"_last_rpm","total_count":1,"children":[]},{"name":"_pin_cam1","total_count":1,"children":[]},{"name":"_pin_cam2","total_count":1,"children":[]},{"name":"_pin_crank","total_count":1,"children":[]},{"name":"_playback_buffer","total_count":1,"children":[]},{"name":"_reverse","total_count":1,"children":[]},{"name":"_running","total_count":1,"children":[]},{"name":"_slot_count","total_count":1,"children":[]},{"name":"_table","total_count":1,"children":[]},{"name":"_table_degrees","total_count":1,"children":[]},{"name":"_timer","total_count":1,"children":[]},{"name":"apply","total_count":1,"children":[]},{"name":"begin","total_count":1,"children":[]},{"name":"getCycleDurationUs","total_count":1,"children":[]},{"name":"getCycleStartUs","total_count":1,"children":[]},{"name":"getEdgeCounter","total_count":1,"children":[]},{"name":"getInverted","total_count":1,"children":[]},{"name":"getReverse","total_count":1,"children":[]},{"name":"kPlaybackBufferBytes","total_count":1,"children":[]},{"name":"onAlarm","total_count":1,"children":[]},{"name":"reprogramAlarm","total_count":1,"children":[]},{"name":"setInverted","total_count":1,"children":[]},{"name":"setReverse","total_count":1,"children":[]},{"name":"setRpm","total_count":1,"children":[]},{"name":"start","total_count":1,"children":[]},{"name":"stop","total_count":1,"children":[]},{"name":"TableCkpGenerator","total_count":1,"children":[]}]}]},{"name":"dsl","total_count":74,"children":[{"name":"Compiler.cpp","total_count":10,"children":[{"name":"canonicalizeBuffer()","total_count":1,"children":[]},{"name":"dslCompile()","total_count":1,"children":[]},{"name":"dslCompileAst()","total_count":1,"children":[]},{"name":"dslFree()","total_count":1,"children":[]},{"name":"expandWheel()","total_count":1,"children":[]},{"name":"gcd_u32()","total_count":1,"children":[]},{"name":"heap_caps_free()","total_count":1,"children":[]},{"name":"heap_caps_malloc()","total_count":1,"children":[]},{"name":"lcm_u32()","total_count":1,"children":[]},{"name":"makeError()","total_count":1,"children":[]}]},{"name":"Lexer.cpp","total_count":5,"children":[{"name":"isAsciiDigit()","total_count":1,"children":[]},{"name":"isAsciiWhitespace()","total_count":1,"children":[]},{"name":"isRunSuffix()","total_count":1,"children":[]},{"name":"isTypeLetter()","total_count":1,"children":[]},{"name":"Lexer::Lexer()","total_count":1,"children":[]}]},{"name":"Lexer.h","total_count":22,"children":[{"name":".errorMsg()","total_count":1,"children":[]},{"name":".hasError()","total_count":1,"children":[]},{"name":".offset()","total_count":1,"children":[]},{"name":"eof_seen_","total_count":1,"children":[]},{"name":"err_msg_","total_count":1,"children":[]},{"name":"error_","total_count":1,"children":[]},{"name":"has_peek_","total_count":1,"children":[]},{"name":"len_","total_count":1,"children":[]},{"name":"length","total_count":1,"children":[]},{"name":"Lexer","total_count":1,"children":[]},{"name":"makeError_","total_count":1,"children":[]},{"name":"next","total_count":1,"children":[]},{"name":"offset","total_count":1,"children":[]},{"name":"peek","total_count":1,"children":[]},{"name":"peeked_","total_count":1,"children":[]},{"name":"pos_","total_count":1,"children":[]},{"name":"scan_","total_count":1,"children":[]},{"name":"skipWhitespace_","total_count":1,"children":[]},{"name":"src_","total_count":1,"children":[]},{"name":"Token","total_count":1,"children":[]},{"name":"type","total_count":1,"children":[]},{"name":"v","total_count":1,"children":[]}]},{"name":"Parser.cpp","total_count":5,"children":[{"name":"expectedMsg()","total_count":1,"children":[]},{"name":"fail()","total_count":1,"children":[]},{"name":"freeProgramAst()","total_count":1,"children":[]},{"name":"parse()","total_count":1,"children":[]},{"name":"parseWheel()","total_count":1,"children":[]}]},{"name":"Parser.h","total_count":20,"children":[{"name":"angular","total_count":1,"children":[]},{"name":"degrees","total_count":1,"children":[]},{"name":"DslAngularEntry","total_count":1,"children":[]},{"name":"DslRunEntry","total_count":1,"children":[]},{"name":"duty_den","total_count":1,"children":[]},{"name":"duty_num","total_count":1,"children":[]},{"name":"kind","total_count":1,"children":[]},{"name":"missing","total_count":1,"children":[]},{"name":"pin","total_count":1,"children":[]},{"name":"ProgramAst","total_count":1,"children":[]},{"name":"rotation","total_count":1,"children":[]},{"name":"runs","total_count":1,"children":[]},{"name":"src_length","total_count":1,"children":[]},{"name":"src_offset","total_count":1,"children":[]},{"name":"suffix","total_count":1,"children":[]},{"name":"teeth_with","total_count":1,"children":[]},{"name":"total_teeth","total_count":1,"children":[]},{"name":"value","total_count":1,"children":[]},{"name":"WheelDef","total_count":1,"children":[]},{"name":"wheels","total_count":1,"children":[]}]},{"name":"Validator.cpp","total_count":4,"children":[{"name":"expandedSlotCount()","total_count":1,"children":[]},{"name":"mk()","total_count":1,"children":[]},{"name":"sameWheel()","total_count":1,"children":[]},{"name":"validate()","total_count":1,"children":[]}]},{"name":"Validator.h","total_count":6,"children":[{"name":"message","total_count":1,"children":[]},{"name":"ok","total_count":1,"children":[]},{"name":"ProgramAst","total_count":1,"children":[]},{"name":"rule","total_count":1,"children":[]},{"name":"src_offset","total_count":1,"children":[]},{"name":"ValidationResult","total_count":1,"children":[]}]},{"name":"Compiler.h","total_count":1,"children":[]},{"name":"Dsl.h","total_count":1,"children":[]}]},{"name":"patterns","total_count":21,"children":[{"name":"pattern_names_generated.h","total_count":3,"children":[{"name":"friendly","total_count":1,"children":[]},{"name":"key","total_count":1,"children":[]},{"name":"PatternFriendlyName","total_count":1,"children":[]}]},{"name":"PatternLibrary.cpp","total_count":15,"children":[{"name":"builtinByIndex()","total_count":1,"children":[]},{"name":"builtinCount()","total_count":1,"children":[]},{"name":"findByKey()","total_count":1,"children":[]},{"name":"findByLegacyIndex()","total_count":1,"children":[]},{"name":"forEach()","total_count":1,"children":[]},{"name":"friendlyName()","total_count":1,"children":[]},{"name":"key","total_count":1,"children":[]},{"name":"key_equal()","total_count":1,"children":[]},{"name":"ref","total_count":1,"children":[]},{"name":"registerUserPattern()","total_count":1,"children":[]},{"name":"unregisterUser()","total_count":1,"children":[]},{"name":"used","total_count":1,"children":[]},{"name":"userByIndex()","total_count":1,"children":[]},{"name":"userCount()","total_count":1,"children":[]},{"name":"UserSlot","total_count":1,"children":[]}]},{"name":"builtin_tables_generated.h","total_count":1,"children":[]},{"name":"pattern_legacy_index_generated.h","total_count":1,"children":[]},{"name":"PatternLibrary.h","total_count":1,"children":[]}]},{"name":"sweep_compression","total_count":55,"children":[{"name":"LittleFSInit.cpp","total_count":2,"children":[{"name":"initLittleFS()","total_count":1,"children":[]},{"name":"littleFsSmokeTest()","total_count":1,"children":[]}]},{"name":"NvsStore.cpp","total_count":24,"children":[{"name":"begin()","total_count":1,"children":[]},{"name":"commitAndClose()","total_count":1,"children":[]},{"name":"flushPendingRpm()","total_count":1,"children":[]},{"name":"getCompression()","total_count":1,"children":[]},{"name":"getInvertMask()","total_count":1,"children":[]},{"name":"getPatternKey()","total_count":1,"children":[]},{"name":"getRpm()","total_count":1,"children":[]},{"name":"getSweep()","total_count":1,"children":[]},{"name":"isReady()","total_count":1,"children":[]},{"name":"loadAllToGlobals()","total_count":1,"children":[]},{"name":"migrate()","total_count":1,"children":[]},{"name":"nvsSetU16()","total_count":1,"children":[]},{"name":"nvsSetU32()","total_count":1,"children":[]},{"name":"nvsSetU8()","total_count":1,"children":[]},{"name":"openRo()","total_count":1,"children":[]},{"name":"openRw()","total_count":1,"children":[]},{"name":"saveAllFromGlobals()","total_count":1,"children":[]},{"name":"setCompression()","total_count":1,"children":[]},{"name":"setInvertMask()","total_count":1,"children":[]},{"name":"setPatternKey()","total_count":1,"children":[]},{"name":"setRpm()","total_count":1,"children":[]},{"name":"setRpmDebounced()","total_count":1,"children":[]},{"name":"setSweep()","total_count":1,"children":[]},{"name":"tickRpmDebounce()","total_count":1,"children":[]}]},{"name":"PatternStorage.cpp","total_count":10,"children":[{"name":"buildPath()","total_count":1,"children":[]},{"name":"deletePattern()","total_count":1,"children":[]},{"name":"ensurePatternsDir()","total_count":1,"children":[]},{"name":"listPatterns()","total_count":1,"children":[]},{"name":"loadCompiledCache()","total_count":1,"children":[]},{"name":"loadDsl()","total_count":1,"children":[]},{"name":"saveCompiledCache()","total_count":1,"children":[]},{"name":"saveDsl()","total_count":1,"children":[]},{"name":"sha256OfDslFile()","total_count":1,"children":[]},{"name":"sha256Range()","total_count":1,"children":[]}]},{"name":"SweepCompression.cpp","total_count":14,"children":[{"name":"calculateCompressionModifier()","total_count":1,"children":[]},{"name":"cfgLock()","total_count":1,"children":[]},{"name":"cfgUnlock()","total_count":1,"children":[]},{"name":"compressionSet()","total_count":1,"children":[]},{"name":"currentCrankAngle()","total_count":1,"children":[]},{"name":"nowUs()","total_count":1,"children":[]},{"name":"sweepCompressionInit()","total_count":1,"children":[]},{"name":"sweepCompressionTask()","total_count":1,"children":[]},{"name":"sweepCurrentRpm()","total_count":1,"children":[]},{"name":"sweepSet()","total_count":1,"children":[]},{"name":"sweepSetBaseRpm()","total_count":1,"children":[]},{"name":"sweepStepLinear()","total_count":1,"children":[]},{"name":"sweepStepLog()","total_count":1,"children":[]},{"name":"sweepStepWaypoint()","total_count":1,"children":[]}]},{"name":"CompressionTables.h","total_count":1,"children":[]},{"name":"LittleFSInit.h","total_count":1,"children":[]},{"name":"NvsStore.h","total_count":1,"children":[]},{"name":"PatternStorage.h","total_count":1,"children":[]},{"name":"SweepCompression.h","total_count":1,"children":[]}]},{"name":"ui_lvgl","total_count":185,"children":[{"name":"serial_cli.cpp","total_count":10,"children":[{"name":"dispatch_text()","total_count":1,"children":[]},{"name":"emit_pattern_list()","total_count":1,"children":[]},{"name":"enq()","total_count":1,"children":[]},{"name":"enqComp()","total_count":1,"children":[]},{"name":"enqName()","total_count":1,"children":[]},{"name":"enqSweep()","total_count":1,"children":[]},{"name":"legacy_opcode()","total_count":1,"children":[]},{"name":"reset_line()","total_count":1,"children":[]},{"name":"serialCliBegin()","total_count":1,"children":[]},{"name":"serialCliPoll()","total_count":1,"children":[]}]},{"name":"ui_lvgl.cpp","total_count":172,"children":[{"name":"ang","total_count":1,"children":[]},{"name":"angN","total_count":1,"children":[]},{"name":"applied_msg","total_count":1,"children":[]},{"name":"applied_valid","total_count":1,"children":[]},{"name":"apply_channel_leds()","total_count":1,"children":[]},{"name":"apply_pending_updates()","total_count":1,"children":[]},{"name":"build_advanced_tab()","total_count":1,"children":[]},{"name":"build_custom_tab()","total_count":1,"children":[]},{"name":"build_home_tab()","total_count":1,"children":[]},{"name":"Cand","total_count":1,"children":[]},{"name":"category_for_pattern()","total_count":1,"children":[]},{"name":"cb_addrow_btn()","total_count":1,"children":[]},{"name":"cb_card()","total_count":1,"children":[]},{"name":"cb_chip()","total_count":1,"children":[]},{"name":"cb_compile_ok()","total_count":1,"children":[]},{"name":"cb_compiled_stats()","total_count":1,"children":[]},{"name":"cb_del_btn()","total_count":1,"children":[]},{"name":"cb_draw_waveform()","total_count":1,"children":[]},{"name":"cb_duty_row()","total_count":1,"children":[]},{"name":"cb_emit_dsl()","total_count":1,"children":[]},{"name":"cb_emit_wheel()","total_count":1,"children":[]},{"name":"cb_enabled()","total_count":1,"children":[]},{"name":"cb_expand_wheel()","total_count":1,"children":[]},{"name":"cb_free_canvas()","total_count":1,"children":[]},{"name":"cb_gcd()","total_count":1,"children":[]},{"name":"cb_go()","total_count":1,"children":[]},{"name":"cb_has_cam()","total_count":1,"children":[]},{"name":"cb_label_of()","total_count":1,"children":[]},{"name":"cb_lcm()","total_count":1,"children":[]},{"name":"cb_ledger()","total_count":1,"children":[]},{"name":"cb_native_slots()","total_count":1,"children":[]},{"name":"cb_numbox()","total_count":1,"children":[]},{"name":"cb_pin_of()","total_count":1,"children":[]},{"name":"cb_readout()","total_count":1,"children":[]},{"name":"cb_render_step1()","total_count":1,"children":[]},{"name":"cb_render_step2()","total_count":1,"children":[]},{"name":"cb_render_step3()","total_count":1,"children":[]},{"name":"cb_render_step4()","total_count":1,"children":[]},{"name":"cb_render_step5()","total_count":1,"children":[]},{"name":"cb_rot_of()","total_count":1,"children":[]},{"name":"cb_row()","total_count":1,"children":[]},{"name":"cb_row_label()","total_count":1,"children":[]},{"name":"cb_section()","total_count":1,"children":[]},{"name":"cb_segmented()","total_count":1,"children":[]},{"name":"cb_send_dsl()","total_count":1,"children":[]},{"name":"cb_span_for()","total_count":1,"children":[]},{"name":"cb_status_set()","total_count":1,"children":[]},{"name":"cb_validate()","total_count":1,"children":[]},{"name":"CbParams","total_count":1,"children":[]},{"name":"CbRun","total_count":1,"children":[]},{"name":"CbState","total_count":1,"children":[]},{"name":"ci_lower()","total_count":1,"children":[]},{"name":"ci_substr()","total_count":1,"children":[]},{"name":"close_comp_panel()","total_count":1,"children":[]},{"name":"close_numeric_keypad()","total_count":1,"children":[]},{"name":"close_sweep_panel()","total_count":1,"children":[]},{"name":"close_wave_panel()","total_count":1,"children":[]},{"name":"comp_arc_set_interactive()","total_count":1,"children":[]},{"name":"count","total_count":1,"children":[]},{"name":"create_main_screen()","total_count":1,"children":[]},{"name":"d","total_count":1,"children":[]},{"name":"enable","total_count":1,"children":[]},{"name":"fuzzy_score()","total_count":1,"children":[]},{"name":"fuzzy_score_one()","total_count":1,"children":[]},{"name":"idx","total_count":1,"children":[]},{"name":"init_styles()","total_count":1,"children":[]},{"name":"is_word_boundary()","total_count":1,"children":[]},{"name":"kb_hide()","total_count":1,"children":[]},{"name":"kb_show_for()","total_count":1,"children":[]},{"name":"keypad_update_display()","total_count":1,"children":[]},{"name":"KpField","total_count":1,"children":[]},{"name":"label","total_count":1,"children":[]},{"name":"make_adv_row()","total_count":1,"children":[]},{"name":"make_back_header()","total_count":1,"children":[]},{"name":"make_page_live_arc()","total_count":1,"children":[]},{"name":"make_page_overlay()","total_count":1,"children":[]},{"name":"make_status_pill()","total_count":1,"children":[]},{"name":"make_value_box()","total_count":1,"children":[]},{"name":"max","total_count":1,"children":[]},{"name":"millis_cb()","total_count":1,"children":[]},{"name":"min","total_count":1,"children":[]},{"name":"my_disp_flush()","total_count":1,"children":[]},{"name":"my_print()","total_count":1,"children":[]},{"name":"my_touchpad_read()","total_count":1,"children":[]},{"name":"n","total_count":1,"children":[]},{"name":"name","total_count":1,"children":[]},{"name":"name_matches_filter()","total_count":1,"children":[]},{"name":"on_adv_row_comp()","total_count":1,"children":[]},{"name":"on_adv_row_sweep()","total_count":1,"children":[]},{"name":"on_adv_row_wave()","total_count":1,"children":[]},{"name":"on_arc_changed()","total_count":1,"children":[]},{"name":"on_cb_ang_add()","total_count":1,"children":[]},{"name":"on_cb_ang_del()","total_count":1,"children":[]},{"name":"on_cb_apply()","total_count":1,"children":[]},{"name":"on_cb_apply_start()","total_count":1,"children":[]},{"name":"on_cb_back()","total_count":1,"children":[]},{"name":"on_cb_cam_toggle()","total_count":1,"children":[]},{"name":"on_cb_next()","total_count":1,"children":[]},{"name":"on_cb_pill_clicked()","total_count":1,"children":[]},{"name":"on_cb_run_add()","total_count":1,"children":[]},{"name":"on_cb_run_del()","total_count":1,"children":[]},{"name":"on_cb_run_type()","total_count":1,"children":[]},{"name":"on_cb_seg_clicked()","total_count":1,"children":[]},{"name":"on_cb_status_tick()","total_count":1,"children":[]},{"name":"on_comp_apply()","total_count":1,"children":[]},{"name":"on_comp_back()","total_count":1,"children":[]},{"name":"on_comp_live_tick()","total_count":1,"children":[]},{"name":"on_comp_stop()","total_count":1,"children":[]},{"name":"on_invert_clicked()","total_count":1,"children":[]},{"name":"on_keypad_button_click()","total_count":1,"children":[]},{"name":"on_pattern_changed()","total_count":1,"children":[]},{"name":"on_pattern_filter_changed()","total_count":1,"children":[]},{"name":"on_pattern_open()","total_count":1,"children":[]},{"name":"on_run_clicked()","total_count":1,"children":[]},{"name":"on_sweep_apply()","total_count":1,"children":[]},{"name":"on_sweep_back()","total_count":1,"children":[]},{"name":"on_sweep_live_tick()","total_count":1,"children":[]},{"name":"on_sweep_stop()","total_count":1,"children":[]},{"name":"on_ta_defocused()","total_count":1,"children":[]},{"name":"on_ta_focused()","total_count":1,"children":[]},{"name":"on_tabview_changed()","total_count":1,"children":[]},{"name":"on_value_box_clicked()","total_count":1,"children":[]},{"name":"on_wave_back()","total_count":1,"children":[]},{"name":"on_wave_drag()","total_count":1,"children":[]},{"name":"on_wave_live_tick()","total_count":1,"children":[]},{"name":"on_wave_pause()","total_count":1,"children":[]},{"name":"on_wave_tick()","total_count":1,"children":[]},{"name":"on_wave_zoom_in()","total_count":1,"children":[]},{"name":"on_wave_zoom_out()","total_count":1,"children":[]},{"name":"open_comp_panel()","total_count":1,"children":[]},{"name":"open_numeric_keypad()","total_count":1,"children":[]},{"name":"open_sweep_panel()","total_count":1,"children":[]},{"name":"open_wave_panel()","total_count":1,"children":[]},{"name":"out","total_count":1,"children":[]},{"name":"p","total_count":1,"children":[]},{"name":"pick_display_rotation()","total_count":1,"children":[]},{"name":"rebuild_pattern_dropdown_options()","total_count":1,"children":[]},{"name":"rebuild_step_strip()","total_count":1,"children":[]},{"name":"refresh_invert_label()","total_count":1,"children":[]},{"name":"refresh_run_label()","total_count":1,"children":[]},{"name":"render_custom_step()","total_count":1,"children":[]},{"name":"runN","total_count":1,"children":[]},{"name":"runs","total_count":1,"children":[]},{"name":"score","total_count":1,"children":[]},{"name":"step","total_count":1,"children":[]},{"name":"sub","total_count":1,"children":[]},{"name":"t","total_count":1,"children":[]},{"name":"teeth","total_count":1,"children":[]},{"name":"ui_force_output_off()","total_count":1,"children":[]},{"name":"ui_force_output_on()","total_count":1,"children":[]},{"name":"ui_get_active_pattern_for_wave()","total_count":1,"children":[]},{"name":"ui_get_edge_counter()","total_count":1,"children":[]},{"name":"ui_get_keyboard()","total_count":1,"children":[]},{"name":"ui_init()","total_count":1,"children":[]},{"name":"ui_is_ready()","total_count":1,"children":[]},{"name":"ui_show_error()","total_count":1,"children":[]},{"name":"ui_task_handler()","total_count":1,"children":[]},{"name":"ui_update_channels()","total_count":1,"children":[]},{"name":"ui_update_inverted()","total_count":1,"children":[]},{"name":"ui_update_link()","total_count":1,"children":[]},{"name":"ui_update_pattern()","total_count":1,"children":[]},{"name":"ui_update_rpm()","total_count":1,"children":[]},{"name":"ui_update_running()","total_count":1,"children":[]},{"name":"update_live_arc()","total_count":1,"children":[]},{"name":"update_rpm_label()","total_count":1,"children":[]},{"name":"update_status_pill()","total_count":1,"children":[]},{"name":"wave_clear()","total_count":1,"children":[]},{"name":"wave_hfill()","total_count":1,"children":[]},{"name":"wave_row()","total_count":1,"children":[]},{"name":"wave_vfill()","total_count":1,"children":[]},{"name":"wave_visible_x256()","total_count":1,"children":[]},{"name":"wave_zoom_by()","total_count":1,"children":[]}]},{"name":"ctrl_msg.h","total_count":1,"children":[]},{"name":"serial_cli.h","total_count":1,"children":[]},{"name":"ui_lvgl.h","total_count":1,"children":[]}]},{"name":"wifi_link","total_count":42,"children":[{"name":"cmd_dispatch.cpp","total_count":11,"children":[{"name":"ack()","total_count":1,"children":[]},{"name":"cmd_dispatch()","total_count":1,"children":[]},{"name":"cmd_emit_catalog()","total_count":1,"children":[]},{"name":"emitPatRow()","total_count":1,"children":[]},{"name":"enqName()","total_count":1,"children":[]},{"name":"enqVal()","total_count":1,"children":[]},{"name":"findKey()","total_count":1,"children":[]},{"name":"getId()","total_count":1,"children":[]},{"name":"getLong()","total_count":1,"children":[]},{"name":"getStr()","total_count":1,"children":[]},{"name":"typeIs()","total_count":1,"children":[]}]},{"name":"wifi_creds.cpp","total_count":4,"children":[{"name":"clear()","total_count":1,"children":[]},{"name":"isProvisioned()","total_count":1,"children":[]},{"name":"load()","total_count":1,"children":[]},{"name":"save()","total_count":1,"children":[]}]},{"name":"wifi_link.cpp","total_count":24,"children":[{"name":"acceptClient()","total_count":1,"children":[]},{"name":"beginStaJoin()","total_count":1,"children":[]},{"name":"buildAndSendTelemetry()","total_count":1,"children":[]},{"name":"deriveApIdentity()","total_count":1,"children":[]},{"name":"emitLinkFrame()","total_count":1,"children":[]},{"name":"handleForget()","total_count":1,"children":[]},{"name":"handleHello()","total_count":1,"children":[]},{"name":"handleLinkFrame()","total_count":1,"children":[]},{"name":"handleProvision()","total_count":1,"children":[]},{"name":"handleScan()","total_count":1,"children":[]},{"name":"jsonFindKey()","total_count":1,"children":[]},{"name":"jsonGetStr()","total_count":1,"children":[]},{"name":"jsonTypeIs()","total_count":1,"children":[]},{"name":"modeStr()","total_count":1,"children":[]},{"name":"onStaGotIp()","total_count":1,"children":[]},{"name":"onWifiEvent()","total_count":1,"children":[]},{"name":"pumpInbound()","total_count":1,"children":[]},{"name":"pushLink()","total_count":1,"children":[]},{"name":"socketEmit()","total_count":1,"children":[]},{"name":"startMdns()","total_count":1,"children":[]},{"name":"startSoftAp()","total_count":1,"children":[]},{"name":"wifiLinkEmitTelemetryNow()","total_count":1,"children":[]},{"name":"wifiLinkInit()","total_count":1,"children":[]},{"name":"wifiLinkTask()","total_count":1,"children":[]}]},{"name":"cmd_dispatch.h","total_count":1,"children":[]},{"name":"wifi_creds.h","total_count":1,"children":[]},{"name":"wifi_link.h","total_count":1,"children":[]}]}]},{"name":"package.json","total_count":9,"children":[{"name":"dependencies","total_count":1,"children":[]},{"name":"opencode-antigravity-auth","total_count":1,"children":[]},{"name":"opencode-antigravity-auth","total_count":1,"children":[]},{"name":"opencode-gemini-auth","total_count":1,"children":[]},{"name":"opencode-gemini-auth","total_count":1,"children":[]},{"name":"repomix","total_count":1,"children":[]},{"name":"repomix","total_count":1,"children":[]},{"name":"sub-agents-mcp","total_count":1,"children":[]},{"name":"sub-agents-mcp","total_count":1,"children":[]}]},{"name":"requirements.txt","total_count":1,"children":[{"name":"requirements","total_count":1,"children":[]}]},{"name":"src","total_count":36,"children":[{"name":"main.cpp","total_count":36,"children":[{"name":"applyPatternRef()","total_count":1,"children":[]},{"name":"bumpUiMsgDropCount()","total_count":1,"children":[]},{"name":"cleanupScratchDsl()","total_count":1,"children":[]},{"name":"genErrorString()","total_count":1,"children":[]},{"name":"loop()","total_count":1,"children":[]},{"name":"managerTask()","total_count":1,"children":[]},{"name":"on_ui_invert()","total_count":1,"children":[]},{"name":"on_ui_pattern()","total_count":1,"children":[]},{"name":"on_ui_rpm()","total_count":1,"children":[]},{"name":"on_ui_run()","total_count":1,"children":[]},{"name":"publish_dsl_error()","total_count":1,"children":[]},{"name":"sendCtrlMsg()","total_count":1,"children":[]},{"name":"setup()","total_count":1,"children":[]},{"name":"ui_get_active_pattern_for_wave()","total_count":1,"children":[]},{"name":"ui_get_edge_counter()","total_count":1,"children":[]},{"name":"ui_init()","total_count":1,"children":[]},{"name":"ui_is_ready()","total_count":1,"children":[]},{"name":"ui_show_error()","total_count":1,"children":[]},{"name":"ui_task_handler()","total_count":1,"children":[]},{"name":"ui_update_channels()","total_count":1,"children":[]},{"name":"ui_update_inverted()","total_count":1,"children":[]},{"name":"ui_update_pattern()","total_count":1,"children":[]},{"name":"ui_update_rpm()","total_count":1,"children":[]},{"name":"ui_update_running()","total_count":1,"children":[]},{"name":"wlActiveDegrees()","total_count":1,"children":[]},{"name":"wlActivePatternKey()","total_count":1,"children":[]},{"name":"wlBaseRpm()","total_count":1,"children":[]},{"name":"wlChannelMask()","total_count":1,"children":[]},{"name":"wlCurrentRpm()","total_count":1,"children":[]},{"name":"wlCycleDurationUs()","total_count":1,"children":[]},{"name":"wlDropCount()","total_count":1,"children":[]},{"name":"wlDslError()","total_count":1,"children":[]},{"name":"wlEdgeCounter()","total_count":1,"children":[]},{"name":"wlInverted()","total_count":1,"children":[]},{"name":"wlIsRunning()","total_count":1,"children":[]},{"name":"wlOnLink()","total_count":1,"children":[]}]}]},{"name":"test","total_count":65,"children":[{"name":"test_dsl_compiler.cpp","total_count":15,"children":[{"name":"countBitSet()","total_count":1,"children":[]},{"name":"main()","total_count":1,"children":[]},{"name":"run_all()","total_count":1,"children":[]},{"name":"setUp()","total_count":1,"children":[]},{"name":"tearDown()","total_count":1,"children":[]},{"name":"test_compile_36_1_with_cam_pulse()","total_count":1,"children":[]},{"name":"test_compile_4cyl_distributor()","total_count":1,"children":[]},{"name":"test_compile_60_2_halfmoon_cam()","total_count":1,"children":[]},{"name":"test_compile_empty_source()","total_count":1,"children":[]},{"name":"test_compile_garbage()","total_count":1,"children":[]},{"name":"test_compile_nissan_360()","total_count":1,"children":[]},{"name":"test_parse_36_1_with_cam()","total_count":1,"children":[]},{"name":"test_parse_4cyl_distributor()","total_count":1,"children":[]},{"name":"test_parse_60_2_with_halfmoon()","total_count":1,"children":[]},{"name":"test_parse_nissan_360()","total_count":1,"children":[]}]},{"name":"test_dsl_lexer.cpp","total_count":20,"children":[{"name":"main()","total_count":1,"children":[]},{"name":"run_all()","total_count":1,"children":[]},{"name":"setUp()","total_count":1,"children":[]},{"name":"tearDown()","total_count":1,"children":[]},{"name":"test_canonical_example()","total_count":1,"children":[]},{"name":"test_empty_source_is_eof()","total_count":1,"children":[]},{"name":"test_error_fraction_followed_by_letter()","total_count":1,"children":[]},{"name":"test_error_fraction_missing_denominator()","total_count":1,"children":[]},{"name":"test_error_int_overflow()","total_count":1,"children":[]},{"name":"test_error_stray_suffix()","total_count":1,"children":[]},{"name":"test_error_unexpected_char()","total_count":1,"children":[]},{"name":"test_error_unknown_letter()","total_count":1,"children":[]},{"name":"test_fraction()","total_count":1,"children":[]},{"name":"test_int_suffixed_m()","total_count":1,"children":[]},{"name":"test_int_suffixed_t()","total_count":1,"children":[]},{"name":"test_letters()","total_count":1,"children":[]},{"name":"test_peek_then_next()","total_count":1,"children":[]},{"name":"test_plain_int()","total_count":1,"children":[]},{"name":"test_punctuation()","total_count":1,"children":[]},{"name":"test_whitespace_only()","total_count":1,"children":[]}]},{"name":"test_dsl_validator.cpp","total_count":22,"children":[{"name":"failingRule()","total_count":1,"children":[]},{"name":"main()","total_count":1,"children":[]},{"name":"run_all()","total_count":1,"children":[]},{"name":"setUp()","total_count":1,"children":[]},{"name":"tearDown()","total_count":1,"children":[]},{"name":"test_ok_60_2_cam()","total_count":1,"children":[]},{"name":"test_rule_10_empty_ast()","total_count":1,"children":[]},{"name":"test_rule_11_source_too_long()","total_count":1,"children":[]},{"name":"test_rule_12_duplicate_wheel()","total_count":1,"children":[]},{"name":"test_rule_1_duplicate_pin()","total_count":1,"children":[]},{"name":"test_rule_1_pin_out_of_range()","total_count":1,"children":[]},{"name":"test_rule_2_too_many_wheels()","total_count":1,"children":[]},{"name":"test_rule_3_tail_shape_mismatch()","total_count":1,"children":[]},{"name":"test_rule_4_duty_den_too_large()","total_count":1,"children":[]},{"name":"test_rule_4_duty_num_eq_den()","total_count":1,"children":[]},{"name":"test_rule_5_slot_count_too_small()","total_count":1,"children":[]},{"name":"test_rule_6_no_missing_entry()","total_count":1,"children":[]},{"name":"test_rule_6_run_sum_mismatch()","total_count":1,"children":[]},{"name":"test_rule_7_angular_cam_sum_wrong()","total_count":1,"children":[]},{"name":"test_rule_7_angular_crank_sum_wrong()","total_count":1,"children":[]},{"name":"test_rule_8_zero_angular()","total_count":1,"children":[]},{"name":"test_rule_9_buffer_too_large()","total_count":1,"children":[]}]},{"name":"test_pattern_migration.cpp","total_count":8,"children":[{"name":"main()","total_count":1,"children":[]},{"name":"setUp()","total_count":1,"children":[]},{"name":"tearDown()","total_count":1,"children":[]},{"name":"test_friendly_name_lookup()","total_count":1,"children":[]},{"name":"test_legacy_index_out_of_range()","total_count":1,"children":[]},{"name":"test_legacy_index_sixty_minus_two()","total_count":1,"children":[]},{"name":"test_legacy_index_zero()","total_count":1,"children":[]},{"name":"test_with_cam_channel_masks()","total_count":1,"children":[]}]}]}]};
+
+    function transformData(jsonData) {
+        // Helper function to recursively build the children structure
+        function processNode(node, parentL1StageName) {
+            let displayName = node.name;
+            // Append total_count if it exists and is not already in the name
+            if (node.total_count !== undefined) {
+                if (!/\(Total Count: \d+\)$/.test(displayName)) {
+                    displayName += ` (Total Count: ${node.total_count})`;
+                }
+            }
+
+            const newNode = { name: displayName };
+
+            if (parentL1StageName === "Root") {
+                 newNode.originalStageName = node.name;
+            } else {
+                newNode.originalStageName = parentL1StageName;
+            }
+
+            if (node.children && node.children.length > 0) {
+                const stageNameToPass = (parentL1StageName === "Root") ? node.name : parentL1StageName;
+                newNode.children = node.children.map(child => processNode(child, stageNameToPass));
+            }
+
+            return newNode;
+        }
+
+        let rootDisplayName = jsonData.name;
+        if (jsonData.total_count !== undefined && !/\(Total Count: \d+\)$/.test(rootDisplayName)) {
+            rootDisplayName += ` (Total Count: ${jsonData.total_count})`;
+        }
+
+        return {
+            name: rootDisplayName,
+            originalStageName: "Root",
+            children: (jsonData.children || []).map(child => processNode(child, "Root"))
+        };
+    }
+
+    const treeData = transformData(initialJsonData);
+
+    // Auto-populated phaseColors: every depth-1 child of the root gets
+    // a stable colour from a bigger palette so all top-level dirs are
+    // distinguishable.
+    const PALETTE = [
+      ["#3498DB","#2980B9","#AED6F1"], ["#2ECC71","#27AE60","#A9DFBF"],
+      ["#E74C3C","#C0392B","#F5B7B1"], ["#9B59B6","#8E44AD","#D7BDE2"],
+      ["#F39C12","#D68910","#FAD7A0"], ["#1ABC9C","#117864","#A2D9CE"],
+      ["#34495E","#1B2631","#ABB2B9"], ["#E67E22","#BA4A00","#F5CBA7"],
+      ["#16A085","#0E6655","#A2D9CE"], ["#D35400","#A04000","#EDBB99"],
+      ["#7F8C8D","#566573","#D5DBDB"], ["#C0392B","#7B241C","#F5B7B1"],
+      ["#2E86C1","#1B4F72","#A9CCE3"], ["#28B463","#196F3D","#A9DFBF"],
+      ["#AF7AC5","#6C3483","#D2B4DE"],
+    ];
+    const phaseColors = { "Root": { fill: "#4A4A4A", stroke: "#333333", collapsedFill: "#6C757D" },
+                          "Default": { fill: "#BDC3C7", stroke: "#95A5A6", collapsedFill: "#ECF0F1" } };
+    (initialJsonData.children || []).forEach((c, i) => {
+      const pal = PALETTE[i % PALETTE.length];
+      phaseColors[c.name] = { fill: pal[0], stroke: pal[1], collapsedFill: pal[2] };
+    });
+
+    const levelSpecificPalettes = {
+      0: { fill: "#4A4A4A", stroke: "#333333", collapsedFill: "#6C757D" },
+      2: { fill: "#6ab04c", stroke: "#508a38", collapsedFill: "#a3d391" },
+      3: { fill: "#f0932b", stroke: "#d0730f", collapsedFill: "#f6c07e" },
+      4: { fill: "#be2edd", stroke: "#a01cb3", collapsedFill: "#e08bf2" },
+      5: { fill: "#00a8ff", stroke: "#007ac1", collapsedFill: "#74d2ff" },
+      6: { fill: "#e55039", stroke: "#c23620", collapsedFill: "#f09a8d" },
+      default: { fill: "#747d8c", stroke: "#57606f", collapsedFill: "#a4b0be" }
+    };
+
+    const svgElement = d3.select("#tree-svg");
+    const initialSvgWidth = +svgElement.attr("width");
+    const initialSvgHeight = +svgElement.attr("height");
+    const margin = { top: 40, right: 120, bottom: 80, left: 450 };
+    let width = initialSvgWidth - margin.left - margin.right;
+    let height = initialSvgHeight - margin.top - margin.bottom;
+    const duration = 500;
+    let nodeCounter = 0;
+    const g = svgElement.append("g").attr("transform", `translate(${margin.left},${margin.top})`);
+    const treemap = d3.tree().nodeSize([40, 0]);
+    let rootNode = d3.hierarchy(treeData, d => d.children);
+    rootNode.x0 = 0;
+    rootNode.y0 = 0;
+
+    if (rootNode.children) {
+      rootNode.children.forEach(d_child => {
+        if (d_child.children) { collapseBranch(d_child); }
+      });
+    }
+    updateTree(rootNode);
+
+    function collapseBranch(d) { if (d.children) { d._children = d.children; d._children.forEach(collapseBranch); d.children = null; } }
+    function expandBranch(d) { if (d._children) { d.children = d._children; d._children = null; } if (d.children) { d.children.forEach(expandBranch); } }
+    window.expandAll = () => { expandBranch(rootNode); updateTree(rootNode); };
+    window.collapseAll = () => { if (rootNode.children) { rootNode.children.forEach(collapseBranch); } updateTree(rootNode); };
+    window.resetView = () => { if (rootNode.children) { rootNode.children.forEach(d_child => { if (d_child.children || d_child._children) { collapseBranch(d_child); } }); } if (rootNode._children && !rootNode.children) { rootNode.children = rootNode._children; rootNode._children = null; } updateTree(rootNode); };
+
+    function updateTree(source) {
+      const treeLayoutData = treemap(rootNode);
+      let nodes = treeLayoutData.descendants();
+      let links = treeLayoutData.descendants().slice(1);
+
+      let minX = 0;
+      let maxX = 0;
+      if (nodes.length > 0) {
+        minX = d3.min(nodes, d => d.x);
+        maxX = d3.max(nodes, d => d.x);
+      }
+
+      let neededHeight = Math.max(initialSvgHeight, maxX - minX + margin.top + margin.bottom + 100);
+      svgElement.transition().duration(duration / 2).attr("height", neededHeight);
+      g.transition().duration(duration / 2).attr("transform", `translate(${margin.left},${margin.top - minX + 40})`);
+
+      nodes.forEach(d => { d.y = d.depth * 400; }); // Adjust horizontal separation if needed
+
+      const node = g.selectAll('g.node').data(nodes, d => d.id || (d.id = ++nodeCounter));
+      const nodeEnter = node.enter().append('g')
+        .attr('class', d => "node" + (d.children || d._children ? " node--internal" : " node--leaf") + (d._children ? " _children" : ""))
+        .attr('transform', d => `translate(${source.y0},${source.x0})`)
+        .on('click', (event, d) => { if (d.children) { d._children = d.children; d.children = null; } else if (d._children) { d.children = d._children; d._children = null; } updateTree(d); })
+        .style('cursor', d => (d.children || d._children) ? 'pointer' : 'default');
+
+      nodeEnter.append('circle').attr('r', 1e-6);
+
+      nodeEnter.append('text')
+        .attr('dy', '.35em')
+        .attr('x', d => d.children || d._children ? -14 : 14)
+        .attr('text-anchor', d => d.children || d._children ? 'end' : 'start')
+        .style("fill-opacity", 1e-6)
+        .call(wrapText, 380);
+
+      const nodeUpdate = nodeEnter.merge(node);
+      nodeUpdate.transition().duration(duration)
+        .attr('transform', d => `translate(${d.y},${d.x})`)
+        .attr('class', d => "node" + (d.children ? " node--internal" : " node--leaf") + (d._children ? " node--internal _children" : ""));
+
+      nodeUpdate.select('circle').attr('r', 8.5)
+        .style('fill', d => {
+            let palette;
+            if (d.depth === 0) {
+                palette = levelSpecificPalettes[0];
+            } else if (d.depth === 1) {
+                palette = phaseColors[d.data.originalStageName] || phaseColors.Default;
+            } else {
+                palette = levelSpecificPalettes[d.depth] || levelSpecificPalettes.default;
+            }
+            if (d._children) return palette.collapsedFill;
+            if (d.children) return palette.fill;
+            return "#fff";
+        })
+        .style('stroke', d => {
+            let palette;
+            if (d.depth === 0) {
+                palette = levelSpecificPalettes[0];
+            } else if (d.depth === 1) {
+                palette = phaseColors[d.data.originalStageName] || phaseColors.Default;
+            } else {
+                palette = levelSpecificPalettes[d.depth] || levelSpecificPalettes.default;
+            }
+            return palette.stroke;
+        });
+      nodeUpdate.select('text').style("fill-opacity", 1).call(wrapText, 380);
+
+      const nodeExit = node.exit().transition().duration(duration).attr('transform', d => `translate(${source.y},${source.x})`).remove();
+      nodeExit.select('circle').attr('r', 1e-6);
+      nodeExit.select('text').style('fill-opacity', 1e-6);
+
+      const link = g.selectAll('path.link').data(links, d => d.id);
+      const linkEnter = link.enter().insert('path', "g").attr('class', 'link').attr('d', d => { const o = { x: source.x0, y: source.y0 }; return diagonal(o, o); });
+
+      linkEnter.merge(link).transition().duration(duration).attr('d', d => diagonal(d, d.parent))
+        .style('stroke', d => {
+            const sourceNode = d.parent;
+            if (!sourceNode) return phaseColors.Default.stroke;
+            const l1AncestorName = sourceNode.data.originalStageName;
+            const colorPalette = phaseColors[l1AncestorName] || phaseColors.Default;
+            return colorPalette.stroke;
+        });
+      link.exit().transition().duration(duration).attr('d', d => { const o = { x: source.x, y: source.y }; return diagonal(o, o); }).remove();
+      nodes.forEach(d => { d.x0 = d.x; d.y0 = d.y; });
+    }
+
+    function diagonal(s, d) { return `M ${s.y} ${s.x} C ${(s.y + d.y) / 2} ${s.x}, ${(s.y + d.y) / 2} ${d.x}, ${d.y} ${d.x}`; }
+
+    function wrapText(textElements, maxWidth) {
+        const textPartColors = {
+            name: '#343a40',
+            count: '#0056b3'
+        };
+        const countRegex = /(\s\(Total Count: \d+\))$/;
+
+        textElements.each(function () {
+            const textD3 = d3.select(this);
+            const originalNodeText = textD3.datum().data.name;
+            const x = parseFloat(textD3.attr("x") || 0);
+            const initialDy = textD3.attr("dy");
+            const textAnchor = textD3.attr("text-anchor");
+            const lineHeight = 1.1;
+
+            textD3.text(null);
+
+            let namePart = originalNodeText;
+            let countPartText = "";
+
+            const countMatch = originalNodeText.match(countRegex);
+            if (countMatch && originalNodeText.endsWith(countMatch[0])) {
+                namePart = originalNodeText.substring(0, originalNodeText.length - countMatch[0].length).trim();
+                countPartText = countMatch[0].trim();
+            }
+
+            const tokens = [];
+            namePart.split(/\s+/).filter(Boolean).forEach(word => {
+                tokens.push({ text: word, type: 'name' });
+            });
+            if (countPartText) {
+                tokens.push({ text: countPartText, type: 'count' });
+            }
+
+            if (tokens.length === 0 && originalNodeText) {
+                tokens.push({ text: originalNodeText, type: 'name' });
+            }
+
+            let currentTspan = textD3.append("tspan").attr("x", x).attr("dy", initialDy);
+            if (textAnchor === "end") currentTspan.attr("text-anchor", "end");
+
+            let lineTokens = [];
+
+            for (let i = 0; i < tokens.length; i++) {
+                const tokenObj = tokens[i];
+
+                lineTokens.push(tokenObj);
+                currentTspan.text(lineTokens.map(t => t.text).join(" "));
+
+                if (currentTspan.node().getComputedTextLength() > maxWidth && lineTokens.length > 1) {
+                    lineTokens.pop();
+
+                    currentTspan.text(null);
+                    lineTokens.forEach((prevToken, idx) => {
+                        currentTspan.append("tspan")
+                            .text((idx > 0 ? " " : "") + prevToken.text)
+                            .style("fill", textPartColors[prevToken.type] || textPartColors.name)
+                            .style("font-weight", prevToken.type === 'count' ? "bold" : "normal");
+                    });
+
+                    lineTokens = [tokenObj];
+                    currentTspan = textD3.append("tspan").attr("x", x).attr("dy", lineHeight + "em");
+                    if (textAnchor === "end") currentTspan.attr("text-anchor", "end");
+                }
+            }
+
+            currentTspan.text(null);
+            lineTokens.forEach((token, idx) => {
+                currentTspan.append("tspan")
+                    .text((idx > 0 ? " " : "") + token.text)
+                    .style("fill", textPartColors[token.type] || textPartColors.name)
+                    .style("font-weight", token.type === 'count' ? "bold" : "normal");
+            });
+
+            if (textD3.selectAll("tspan > tspan").empty() && textD3.select("tspan").text().length === 0 && originalNodeText) {
+                let t = textD3.select("tspan");
+                let displayText = originalNodeText;
+                t.text(displayText).style("fill", textPartColors.name);
+                if (t.node() && t.node().getComputedTextLength() > maxWidth && displayText.length > 20) {
+                    let estimatedChars = Math.floor(maxWidth / (t.node().getComputedTextLength()/displayText.length) );
+                    displayText = displayText.substring(0, Math.max(0, estimatedChars - 3)) + "...";
+                    t.text(displayText);
+                }
+            }
+        });
+    }
+  </script>
+</body>
+</html>

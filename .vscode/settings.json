@@ -1,3 +1,7 @@
 {
-    "C_Cpp.dimInactiveRegions": false
+    "C_Cpp.dimInactiveRegions": false,
+    "clangd.arguments": [
+        "--compile-commands-dir=/home/mfares/0.Projects/0.Signal_Generator/.cache/clangd",
+        "--query-driver=/home/mfares/.platformio/packages/toolchain-*/bin/*,/home/mfares/.platformio/packages/tool-*/bin/*"
+    ]
 }

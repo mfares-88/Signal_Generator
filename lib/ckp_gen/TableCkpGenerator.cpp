@@ -89,8 +89,7 @@ static bool isValidEsp32S3OutputPin(int pin) {
 TableCkpGenerator::TableCkpGenerator()
     : _pin_crank(-1), _pin_cam1(-1), _pin_cam2(-1), _bundle_width(0),
       _bundle_mask(0), _table(nullptr), _slot_count(0), _table_degrees(360),
-      _edge_counter(0),
-      _invert_mask(0), _reverse(false), _cycle_start_us(0),
+      _edge_counter(0), _invert_mask(0), _reverse(false), _cycle_start_us(0),
       _cycle_duration_us(0), _last_rpm(0), _timer(nullptr), _bundle(nullptr),
       _running(false), _initialized(false) {}
 

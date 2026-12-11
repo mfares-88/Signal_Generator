@@ -50,6 +50,7 @@ union MsgPayload {
     uint8_t  peak;
     bool     dynamic;
   } comp;
+  
   // MSG_SAVE_USER: carries both the target user-pattern key AND the DSL
   // source string. Both pointers are heap-allocated by the sender and the
   // manager task is responsible for free()'ing them after consuming.

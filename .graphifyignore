@@ -1,0 +1,25 @@
+# Keep the main graph focused on live code architecture.
+# Syntax follows .gitignore; these patterns are rooted at the project root.
+
+# Historical planning / execution artifacts. Useful as project memory, but too
+# dominant for an architecture graph.
+/_1.Plans/
+/_2.Outcomes/
+/_3.User-Verification-Instructions/
+
+# User-identification / user-verification style artifacts if added later.
+/user-identification/
+/user-verification/
+/User-Identification/
+/User-Verification/
+
+# Standalone mockups and documentation that are not live code dependencies.
+/docs/
+
+# Agent- and assistant-focused scaffolding. These describe how agents should
+# operate, not the runtime architecture of the firmware or companion app.
+/AGENTS.md
+/.claude/
+/.codex/
+/.github/agents/
+/.agents/

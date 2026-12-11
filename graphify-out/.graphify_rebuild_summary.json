@@ -1,0 +1,126 @@
+{
+  "nodes": 1035,
+  "edges": 1984,
+  "communities": 67,
+  "god_nodes": [
+    {
+      "id": "0_overview_diagram_architecture_diagram_document",
+      "label": "ESP32-S3 Crankshaft Signal Generator — Architectural Overview",
+      "degree": 53
+    },
+    {
+      "id": "lib_ckp_gen_tableckpgenerator_tableckpgenerator",
+      "label": "TableCkpGenerator",
+      "degree": 43
+    },
+    {
+      "id": "android_app_src_main_java_com_signalgen_companion_data_net_ndjsonprotocol_ndjsonprotocol",
+      "label": "NdjsonProtocol",
+      "degree": 35
+    },
+    {
+      "id": "android_app_src_main_java_com_signalgen_companion_dsl_dslmodel_builderstate",
+      "label": "BuilderState",
+      "degree": 32
+    },
+    {
+      "id": "android_app_src_main_java_com_signalgen_companion_ui_connectionviewmodel_connectionviewmodel",
+      "label": "ConnectionViewModel",
+      "degree": 32
+    }
+  ],
+  "surprises": [
+    {
+      "source": "ESP32-S3 Crankshaft Signal Generator — Architectural Overview",
+      "target": "_cycle_start_us",
+      "source_files": [
+        "_0.Overview-Diagram/architecture_diagram.md",
+        "lib/ckp_gen/TableCkpGenerator.h"
+      ],
+      "confidence": "EXTRACTED",
+      "relation": "references",
+      "why": "crosses file types (code ↔ doc); connects across different repos/directories; bridges separate communities; peripheral node `_cycle_start_us` unexpectedly reaches hub `ESP32-S3 Crankshaft Signal Generator — Architectural Overview`"
+    },
+    {
+      "source": "ESP32-S3 Crankshaft Signal Generator — Architectural Overview",
+      "target": "_cycle_duration_us",
+      "source_files": [
+        "_0.Overview-Diagram/architecture_diagram.md",
+        "lib/ckp_gen/TableCkpGenerator.h"
+      ],
+      "confidence": "EXTRACTED",
+      "relation": "references",
+      "why": "crosses file types (code ↔ doc); connects across different repos/directories; bridges separate communities; peripheral node `_cycle_duration_us` unexpectedly reaches hub `ESP32-S3 Crankshaft Signal Generator — Architectural Overview`"
+    },
+    {
+      "source": "ESP32-S3 Crankshaft Signal Generator — Architectural Overview",
+      "target": "_playback_buffer",
+      "source_files": [
+        "_0.Overview-Diagram/architecture_diagram.md",
+        "lib/ckp_gen/TableCkpGenerator.h"
+      ],
+      "confidence": "EXTRACTED",
+      "relation": "references",
+      "why": "crosses file types (code ↔ doc); connects across different repos/directories; bridges separate communities; peripheral node `_playback_buffer` unexpectedly reaches hub `ESP32-S3 Crankshaft Signal Generator — Architectural Overview`"
+    },
+    {
+      "source": "ESP32-S3 Crankshaft Signal Generator — Architectural Overview",
+      "target": "setRpmDebounced()",
+      "source_files": [
+        "_0.Overview-Diagram/architecture_diagram.md",
+        "lib/sweep_compression/NvsStore.cpp"
+      ],
+      "confidence": "EXTRACTED",
+      "relation": "references",
+      "why": "crosses file types (code ↔ doc); connects across different repos/directories; bridges separate communities; peripheral node `setRpmDebounced()` unexpectedly reaches hub `ESP32-S3 Crankshaft Signal Generator — Architectural Overview`"
+    },
+    {
+      "source": "ESP32-S3 Crankshaft Signal Generator — Architectural Overview",
+      "target": "captureFetchPattern()",
+      "source_files": [
+        "_0.Overview-Diagram/architecture_diagram.md",
+        "lib/ckp_capture/CaptureRecorder.cpp"
+      ],
+      "confidence": "EXTRACTED",
+      "relation": "references",
+      "why": "crosses file types (code ↔ doc); connects across different repos/directories; bridges separate communities"
+    }
+  ],
+  "questions": [
+    {
+      "type": "bridge_node",
+      "question": "Why does `Cand` connect `SignalGen Companion — Android App` to `ui_lvgl.cpp`?",
+      "why": "High betweenness centrality (0.399) - this node is a cross-community bridge."
+    },
+    {
+      "type": "bridge_node",
+      "question": "Why does `SignalGen Companion — Android App` connect `SignalGen Companion — Android App` to `DiscoveryManager`?",
+      "why": "High betweenness centrality (0.397) - this node is a cross-community bridge."
+    },
+    {
+      "type": "verify_inferred",
+      "question": "Are the 12 inferred relationships involving `BuilderState` (e.g. with `.angularSumMustMatchSpan()` and `.camPattern_720_doublesCrank_notCam()`) actually correct?",
+      "why": "`BuilderState` has 12 INFERRED edges - model-reasoned connections that need verification."
+    },
+    {
+      "type": "isolated_nodes",
+      "question": "What connects `IDLE`, `REQUESTING`, `BOUND` to the rest of the system?",
+      "why": "164 weakly-connected nodes found - possible documentation gaps or missing edges."
+    },
+    {
+      "type": "low_cohesion",
+      "question": "Should `test_dsl_lexer.cpp` be split into smaller, more focused modules?",
+      "why": "Cohesion score 0.07265306122448979 - nodes in this community are weakly interconnected."
+    },
+    {
+      "type": "low_cohesion",
+      "question": "Should `wifi_link.cpp` be split into smaller, more focused modules?",
+      "why": "Cohesion score 0.08599290780141844 - nodes in this community are weakly interconnected."
+    },
+    {
+      "type": "low_cohesion",
+      "question": "Should `TableCkpGenerator` be split into smaller, more focused modules?",
+      "why": "Cohesion score 0.05990338164251208 - nodes in this community are weakly interconnected."
+    }
+  ]
+}
