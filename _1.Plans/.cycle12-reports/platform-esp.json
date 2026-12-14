@@ -1,0 +1,42 @@
+{
+  "status": "ok",
+  "edits": [
+    "lib/ckp_gen/TableCkpGenerator.cpp: E1 #include \"SlotPeriod.h\"; E7 file-scope static_assert(slot_period::ticksPerSlot(6000, 720, 720, slot_period::kTimerHz) == 1111, \"slot period contract\"); E2 timer_cfg.resolution_hz = slot_period::kTimerHz (comment 40 MHz / 25 ns / APB 80 MHz prescale 2); E3 D4 read-back via gptimer_get_resolution after gptimer_new_timer, fail closed with TIMER_FAIL on error or mismatch, success log '[gen] gptimer resolution: %u Hz'; E4 alarm_cfg.alarm_count = slot_period::kPlaceholderTicks; E5 reprogramAlarm computes 'const uint64_t ticks = slot_period::ticksPerSlot(rpm, _slot_count, _table_degrees, slot_period::kTimerHz);' then 'if (ticks == 0) { return false; }' then 'alarm_cfg.alarm_count = ticks;' (reload 0, auto-reload, _last_rpm unchanged); E6 comments in begin() and reprogramAlarm()",
+    "lib/ckp_gen/TableCkpGenerator.h: E6 comments only (line 7 tick note; timing block lines 30-45 rewritten: 40 MHz tick, formula defined once in SlotPeriod.h, no 1 MHz / period_us / microseconds-per-slot text). No declaration, member, or member order changed"
+  ],
+  "interfaces_consumed": [
+    "lib/ckp_gen/SlotPeriod.h (frozen at G1, unchanged: git diff --quiet HEAD -- lib/ckp_gen/SlotPeriod.h -> 0): slot_period::kTimerHz, slot_period::kPlaceholderTicks, slot_period::ticksPerSlot(rpm, slot_count, table_degrees, timer_hz)",
+    "ESP-IDF gptimer (release/v5.5 a45de8ccca1, P=~/.platformio/packages/framework-arduinoespressif32-libs/esp32s3, P/versions.txt:2): esp_err_t gptimer_get_resolution(gptimer_handle_t timer, uint32_t *out_resolution) at P/include/esp_driver_gptimer/include/driver/gptimer.h:115; gptimer_config_t::resolution_hz uint32_t at :25; gptimer_alarm_config_t::alarm_count uint64_t at :166; gptimer_new_timer :51; gptimer_set_alarm_action :189",
+    "Arduino Print::printf has __attribute__((format(printf, 2, 3))) (framework-arduinoespressif32/cores/esp32/Print.h:71) and the toolchain defines __UINT32_TYPE__ as long unsigned int, so uint32_t args are cast to (unsigned) for the plan's %u format strings"
+  ],
+  "deviations": [
+    "E3 printf arguments are passed as (unsigned)real_hz / (unsigned)slot_period::kTimerHz. The format strings are exactly the plan's; the casts are needed because uint32_t is 'long unsigned int' on xtensa-esp32s3 and Print::printf is format-checked (without them -Wformat would break A2.8). Not a contract change",
+    "Agent territory note: the standing territory is platform/ and boards/, but plan §5 and the caller assign lib/ckp_gen/TableCkpGenerator.{h,cpp} to platform-esp for G2; only those two files were edited. platformio.ini was not touched (§5 does not assign it)"
+  ],
+  "risks": [
+    "D4 fail-closed path returns false without deleting the gptimer handle, the same as the pre-existing failure paths after gptimer_new_timer (register callbacks, set alarm, enable). begin() is called once at boot, so no leak in practice; unchanged pattern, not fixed in this gate",
+    "A1 (tick really 25 ns) and A-reload (period N vs N+1 ticks) are unverified until the bench captures T1-T7 are analysed (D12)",
+    "K1: output frequencies move by up to about 5 % toward the correct value versus the 1 MHz firmware (intended)",
+    "onAlarm source and size (0x7a) and address are unchanged, but no baseline ELF was kept, so machine-code byte identity was not compared by disassembly; same address and size give strong but indirect evidence"
+  ],
+  "verification": [
+    "A2.1 pio run -e esp32-s3-n4r8 -> [SUCCESS] Took 44.02 seconds; rc=0 (E7 static_assert holds). A proxy 403 for collector.platformio.org (PlatformIO telemetry) was printed; it does not affect the build",
+    "A2.2 RAM 142,216 B (baseline 142,216, delta 0, limit 142,232) PASS; Flash 1,601,617 B (baseline 1,601,341, delta +276, limit 1,602,365) PASS; wc -c firmware.bin 1,626,176 B (baseline 1,625,888, delta +288, limit 1,626,912) PASS; image/app partition 3,080,192 = 52.8 %",
+    "A2.3 diff of onAlarm..EOF versus b3c7c1b -> no output; rc=0 PASS",
+    "A2.4 xtensa-esp32s3-elf-nm -S -C firmware.elf | grep onAlarm -> '403754d0 0000007a T TableCkpGenerator::onAlarm(gptimer_t*, gptimer_alarm_event_data_t const*, void*)' (baseline 0x403754d0 / 0x7a; inside IRAM 0x40374404..0x40388900) PASS",
+    "A2.5 grep '_iram_text_end = ' firmware.map -> line 135775 0x40388900 (unchanged) PASS",
+    "A2.6 stale-text grep over both generator files -> no output; rc=1 PASS",
+    "A2.7a exact call line count -> 1 PASS",
+    "A2.7b 'alarm_cfg.alarm_count = ticks;' count -> 1; arithmetic grep prints only line 381 (the declaration) PASS",
+    "A2.7c -> 1; 1; 1 PASS",
+    "A2.7d ticksPerSlot( count -> 2; static_assert count -> 1 PASS",
+    "A2.8 build log warnings matching TableCkpGenerator|SlotPeriod -> no output (grep rc=1) PASS. The log has 8 warning lines in total, all lib/ui_lvgl/ui_lvgl.cpp -Wdeprecated-enum-enum-conversion (the baseline's 8, assumption A9)",
+    "A2.9 git diff --stat b3c7c1b -- lib src include platformio.ini partitions_signalgen.csv boards -> only lib/ckp_gen/SlotPeriod.h (G1, tracked), lib/ckp_gen/TableCkpGenerator.cpp (+33/-16), lib/ckp_gen/TableCkpGenerator.h (+14/-14) PASS",
+    "A2.10 host tests, g++ -std=c++17 -Wall -Wextra, 0 warning bytes each, exit 0: lexer 112, validator 20, compiler 62, pattern-migration 19, slot-period 64136712 checks 0 failures, builtin-tables-golden 64 tables 14205 slots fixture matches PASS",
+    "A2.10 (8.1 extras) A1.2 -> 1 / #include <stdint.h> / 1; A1.3 C++14 -pedantic -Werror -> 0; A1.5 -> 40627 / d881886aec39c63cffa85caf4dc51dca39856eaf6b479d582a9abfb8c90c36bc / 75; A1.6 -> fixture ok 64 14205; A1.7 -> 'FAIL fixture differs at byte offset 477, line 10 ...' rc=1; A1.8 -> 'FAIL cannot read fixture ...' rc=1 PASS",
+    "git diff --quiet HEAD -- lib/ckp_gen/SlotPeriod.h -> 0 (frozen header untouched)",
+    "C12-F1 boot log line '[gen] gptimer resolution: 40000000 Hz' -> hardware-deferred",
+    "C12-F2..F7 functional checks -> hardware-deferred",
+    "C12-T1..T7 timing / RPM accuracy, A1 (25 ns tick), A-reload (N vs N+1), jitter and behaviour during flash writes -> NOT-RUN (captures not yet provided; decided only by capture-analyst at G7)"
+  ]
+}

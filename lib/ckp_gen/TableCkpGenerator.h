@@ -4,7 +4,7 @@
 // §6 (Agent A hard rules), and milestones M1.1 (single-channel) + M2.1
 // (three-channel widening). This class plays back a PatternRef byte
 // table from .rodata, one slot per timer alarm, using the ESP-IDF
-// GPTimer driver (1 MHz tick) and a dedic_gpio bundle for fast GPIO
+// GPTimer driver (40 MHz tick, 25 ns) and a dedic_gpio bundle for fast GPIO
 // writes.
 //
 // Bundle width (set in begin()):
@@ -31,18 +31,20 @@
 //   AVR:  OCR1A = 8_000_000 / (rpm_scaler * rpm)
 //         where rpm_scaler = slot_count / 120, and the AVR timer prescaler
 //         yields OCR1A counts in units of (1 / 8 MHz) seconds == 0.125 us.
-//   ESP32 at 1 MHz tick — we want microseconds-per-slot directly, with RPM
-//   interpreted as a UNIVERSAL CRANK RPM across both 360 and 720 spans:
-//             period_us = 60_000_000 * table_degrees / (360 * rpm * slot_count)
-//   For a 360-degree table this reduces to 60_000_000 / (rpm * slot_count)
-//   (one revolution = one engine cycle). For a 720-degree table the span is
-//   two crank revolutions, so the numerator carries the 720/360 = 2 factor:
-//   the full table now takes 2× wall-clock per crank-rev → the cam (½ crank)
-//   runs at half rate, which is physically correct. The previous unscaled
-//   formula 60_000_000/(rpm*slot_count) was WRONG for 720 tables (it doubled
-//   the crank rate, e.g. 800 RPM read as 1600 on CKP+CMP patterns); the
-//   table_degrees scaling fixes that. table_degrees is stored in
-//   _table_degrees (set in apply() from PatternRef.degrees).
+//   ESP32 at a 40 MHz tick (25 ns, APB 80 MHz / prescale 2): the alarm value
+//   is the slot period in timer ticks, with RPM interpreted as a UNIVERSAL
+//   CRANK RPM across both 360 and 720 spans. The formula (round to nearest,
+//   floored at 1 us = 40 ticks, 64-bit integer maths) is defined ONCE, in
+//   SlotPeriod.h (slot_period::ticksPerSlot); this class only calls it.
+//   The period is proportional to table_degrees / (rpm * slot_count). For a
+//   360-degree table one revolution = one engine cycle. For a 720-degree
+//   table the span is two crank revolutions, so the period carries the
+//   720/360 = 2 factor: the full table takes 2× wall-clock per crank-rev →
+//   the cam (½ crank) runs at half rate, which is physically correct. An
+//   unscaled period was WRONG for 720 tables (it doubled the crank rate,
+//   e.g. 800 RPM read as 1600 on CKP+CMP patterns); the table_degrees
+//   scaling fixes that. table_degrees is stored in _table_degrees (set in
+//   apply() from PatternRef.degrees).
 //
 // ISR hard contract (per §6 Agent A — ≤ 5 statements of real work):
 //   1) byte = table[edge] XOR invert_mask        (load + XOR fused)

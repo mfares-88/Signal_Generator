@@ -5,6 +5,7 @@
 // 5-statement budget contract.
 
 #include "TableCkpGenerator.h"
+#include "SlotPeriod.h"
 
 #include <Arduino.h>
 #include <esp_attr.h>
@@ -18,6 +19,11 @@
 #include "esp_timer.h"
 
 #include <string.h>
+
+// Compile-time guard: the SlotPeriod.h in use, and its argument order
+// (rpm, slot_count, table_degrees, timer_hz), are the ones this file was
+// written against. Zero run-time cost.
+static_assert(slot_period::ticksPerSlot(6000, 720, 720, slot_period::kTimerHz) == 1111, "slot period contract");
 
 // ---------------------------------------------------------------------------
 // Pin validation — JC4827W543 board on ESP32-S3-WROOM-1 N4R8
@@ -213,16 +219,30 @@ bool TableCkpGenerator::begin(int pin_crank, int pin_cam1, int pin_cam2) {
     return false;
   }
 
-  // 4. Build the gptimer with a 1 MHz resolution (= 1 µs per tick) and
-  //    a non-zero default alarm. The alarm is reprogrammed by apply().
+  // 4. Build the gptimer with a 40 MHz resolution (= 25 ns per tick:
+  //    APB 80 MHz / prescale 2, the finest the S3 GPTimer allows) and a
+  //    non-zero default alarm. The alarm is reprogrammed by apply().
   gptimer_config_t timer_cfg = {};
   timer_cfg.clk_src = GPTIMER_CLK_SRC_DEFAULT;
   timer_cfg.direction = GPTIMER_COUNT_UP;
-  timer_cfg.resolution_hz = 1000000; // 1 µs tick
+  timer_cfg.resolution_hz = slot_period::kTimerHz; // 40 MHz, 25 ns tick (APB 80 MHz / 2)
   if (gptimer_new_timer(&timer_cfg, &_timer) != ESP_OK) {
     _last_error = GenError::TIMER_FAIL;
     return false;
   }
+
+  // Fail closed on a prescale mismatch: the driver only warns (and this
+  // build's log level hides warnings) when it cannot hit the requested
+  // resolution. A wrong resolution would scale every RPM silently.
+  uint32_t real_hz = 0;
+  if (gptimer_get_resolution(_timer, &real_hz) != ESP_OK ||
+      real_hz != slot_period::kTimerHz) {
+    Serial.printf("[gen] gptimer resolution %u Hz, expected %u Hz\n",
+                  (unsigned)real_hz, (unsigned)slot_period::kTimerHz);
+    _last_error = GenError::TIMER_FAIL;
+    return false;
+  }
+  Serial.printf("[gen] gptimer resolution: %u Hz\n", (unsigned)real_hz);
 
   gptimer_event_callbacks_t cbs = {};
   cbs.on_alarm = &TableCkpGenerator::onAlarm;
@@ -232,7 +252,7 @@ bool TableCkpGenerator::begin(int pin_crank, int pin_cam1, int pin_cam2) {
   }
 
   gptimer_alarm_config_t alarm_cfg = {};
-  alarm_cfg.alarm_count = 1000; // 1 ms placeholder
+  alarm_cfg.alarm_count = slot_period::kPlaceholderTicks; // 1 ms placeholder
   alarm_cfg.reload_count = 0;
   alarm_cfg.flags.auto_reload_on_alarm = true;
   if (gptimer_set_alarm_action(_timer, &alarm_cfg) != ESP_OK) {
@@ -351,23 +371,20 @@ bool TableCkpGenerator::setRpm(uint32_t rpm) {
 }
 
 bool TableCkpGenerator::reprogramAlarm(uint32_t rpm) {
-  // period_us = 60_000_000 * _table_degrees / (360 * rpm * slot_count)
-  // RPM is a UNIVERSAL CRANK RPM: a 720 span (2 crank revs) carries the
-  // 720/360=2 factor in the numerator → half rate (cam = ½ crank). For a
-  // 360 span this reduces to 60_000_000/(rpm*slot_count).
+  // Slot period in 40 MHz timer ticks (25 ns each). The formula is defined
+  // once, in SlotPeriod.h: round to nearest, floored at 1 us (40 ticks),
+  // 64-bit throughout. RPM is a UNIVERSAL CRANK RPM: a 720 span (2 crank
+  // revs) takes twice as long per table as a 360 span (cam = ½ crank).
   // (See header comment for equivalence with Ardu-Stim's OCR1A formula.)
-  // uint64 overflow-safe: 60_000_000*720 fits uint64; denom 360*6000*4096 fits.
-  uint64_t denom = 360ULL * (uint64_t)rpm * (uint64_t)_slot_count;
-  if (denom == 0) {
+  // Runs in task context only; the 64-bit divide is not in the ISR.
+  // A zero result means invalid input: the timer is not touched.
+  const uint64_t ticks = slot_period::ticksPerSlot(rpm, _slot_count, _table_degrees, slot_period::kTimerHz);
+  if (ticks == 0) {
     return false;
-  }
-  uint64_t period_us = 60000000ULL * (uint64_t)_table_degrees / denom;
-  if (period_us == 0) {
-    period_us = 1; // floor — clip to 1 µs to keep gptimer alarming
   }
 
   gptimer_alarm_config_t alarm_cfg = {};
-  alarm_cfg.alarm_count = period_us;
+  alarm_cfg.alarm_count = ticks;
   alarm_cfg.reload_count = 0;
   alarm_cfg.flags.auto_reload_on_alarm = true;
   if (gptimer_set_alarm_action(_timer, &alarm_cfg) != ESP_OK) {
