@@ -23,7 +23,7 @@ This contract may not be weakened without an `architect` change.
 | Loop | Flag | State | Covers |
 |---|---|---|---|
 | C - logic | `--logic` | built (cycle 12) | Every entry of `test/native_tests.manifest`: DSL lexer / validator / compiler, pattern migration, slot-period maths, built-in table golden fixture, capture period-measurement self-test (Python). Not yet: signal-core properties and the virtual timer (Phase 3-4) |
-| D - firmware | `--firmware` | built (cycle 12) | `pio run -e esp32-s3-n4r8`; a freshly built `firmware.bin` against the `app` row of the partition file PlatformIO resolves for the env. RAM and flash are reported, not gated. The P4 board joins in Phase 2 |
+| D - firmware | `--firmware` | built (cycle 12) | `pio run -e esp32-s3-n4r8`; a freshly built `firmware.bin` against the app size in the BUILT `.pio/build/<env>/partitions.bin` (cross-checked with the `app` row of the CSV PlatformIO resolves; a mismatch FAILs). RAM and flash are reported, not gated. The P4 board joins in Phase 2 |
 | A - LVGL sim | `--sim` | NOT-RUN until Phase 2 | - |
 | B - Studio | `--studio` | NOT-RUN until Phases 5-6 | - |
 
@@ -41,9 +41,18 @@ This contract may not be weakened without an `architect` change.
 Exit code: 0 = every requested loop passed; 1 = a loop failed; 3 = nothing failed but a loop is
 NOT-RUN; 2 = usage error.
 
-Options (environment): `PIPELINE_CLEAN=1` clean firmware build; `CXX` host compiler; `PYTHON`
-interpreter; `PIPELINE_OUT` artifact directory (default `.pipeline/`, git-ignored). There is no
-option that skips a test or a check.
+Options (environment): `PIPELINE_CLEAN=1` clean firmware build; `CXX` host compiler;
+`PIPELINE_OUT` artifact directory (default `.pipeline/`, git-ignored);
+`PIPELINE_SELFTEST_APP_LIMIT=<bytes>` must match `^[1-9][0-9]*$` (else exit 2) and can only
+tighten the limit: effective limit = min(built app size, value). There is no option that skips a
+test or a check.
+
+Interpreter: `python3` from `PATH`, must be Python 3.8 or newer (checked with `python3 -I -S`).
+Otherwise loop C is NOT-RUN with the reason; it is never passed.
+
+Fail-closed checks: loop C FAILs if a test modifies tracked files, if a manifest `python` entry
+does not list exactly one `.py` file, or if a manifest run argument starts with `--write`. Any
+loop that prints other than exactly one `LOOP` line makes the pipeline FAIL.
 
 Cloud sessions: loop D trusts the session's proxy CA through `tools/cloud/pio_trust_proxy.sh`
 and retries once on `CERTIFICATE_VERIFY_FAILED`. Certificate verification is never disabled.
