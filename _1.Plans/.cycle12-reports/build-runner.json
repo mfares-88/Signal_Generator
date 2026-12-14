@@ -1,0 +1,65 @@
+{
+  "status": "ok",
+  "edits": [
+    "tools/run_pipeline.sh (new, chmod +x, 15.6 KB): loops C, D, A, B per plan 6.4",
+    ".claude/skills/run-pipeline/SKILL.md: front matter kept byte-identical to HEAD; body = plan 6.5 lines 661-714",
+    ".claude/skills/signal-verify/SKILL.md: status note replaced by plan 6.7 text only (3 lines removed, 5 added)",
+    ".gitignore: appended .pipeline/"
+  ],
+  "interfaces_consumed": [
+    "test/native_tests.manifest (7 entries, G1 and G1b)",
+    "tools/cloud/pio_trust_proxy.sh (G0 tooling, read-only)",
+    "partitions_signalgen.csv via PlatformIO project config (read-only)",
+    "lib/ckp_gen/SlotPeriod.h via test_slot_period (G1)",
+    "tools/capture/test_measure_period.py via the python manifest entry (G1b)",
+    "G2 TableCkpGenerator.cpp/.h as committed (no edits by build-runner)"
+  ],
+  "deviations": [
+    "Negative test N6 as literally written (grep ... >> same manifest) cannot run: grep reports 'input file is also the output' and appends nothing. Ran the same mutation via a temp file (duplicate line appended); result is the expected 'duplicate manifest entry: test_slot_period' FAIL.",
+    "Malformed manifest lines (fewer than 3 or more than 4 fields) and empty names fail loop C with messages not listed in plan 6.4; added because the plan requires fail-closed parsing.",
+    "Loop D keeps a board list (BOARD_ENVS/BOARD_IMAGES arrays). LOOP D line joins multiple boards with commas; only one board exists today.",
+    "size.txt app_partition_bytes records the effective gate limit (CSV size or the self-test value, whichever is smaller).",
+    "Loop D runs 'pio project config' once per loop; its failure message uses the first board's env name."
+  ],
+  "risks": [
+    "Cold-start certificate path (plan A7, section 12) not reproduced: the session's PlatformIO environment is already patched. Retry branch is untested.",
+    "Clean build reports warnings=8, all in lib/ui_lvgl/ui_lvgl.cpp (-Wdeprecated enum bitwise ops). Pre-existing, reported not gated, none in TableCkpGenerator or SlotPeriod.",
+    "Loop D uses 'sleep 1' to guarantee -nt ordering on 1-second mtime granularity filesystems.",
+    "pio contacts collector.platformio.org and receives HTTP 403 from the agent proxy; harmless per plan 6.5 (telemetry only).",
+    "Loop C/D negatives were run on a scratch copy (loop C) or by environment variables only (loop D); no tracked file was edited for testing.",
+    "Phase 2 must extend BOARD_ENVS/BOARD_IMAGES and the multi-board aggregation was not exercised with two boards."
+  ],
+  "verification": [
+    "bash -n tools/run_pipeline.sh -> rc=0",
+    "A3.1 tools/run_pipeline.sh --logic -> 'LOOP C logic PASS exit=0 tests=7/7 artifact=.pipeline/logic msg=-' / 'PIPELINE PASS pass=1 fail=0 not-run=0' rc=0, stderr 0 lines",
+    "A3.2 tools/run_pipeline.sh --firmware -> 'LOOP D firmware PASS exit=0 board=esp32-s3-n4r8 image=1626176 limit=3080192 ram=142216 flash=1601617 artifact=.pipeline/firmware msg=-' / 'PIPELINE PASS pass=1 fail=0 not-run=0' rc=0; size.txt exists and names partitions_signalgen.csv (grep count 1)",
+    "A3.3 --sim -> 'LOOP A sim NOT-RUN exit=- artifact=- msg=\"loop not built (Phase 2)\"' / 'PIPELINE NOT-PASS pass=0 fail=0 not-run=1' rc=3; --studio -> 'LOOP B studio NOT-RUN exit=- artifact=- msg=\"loop not built (Phases 5-6)\"' / 'PIPELINE NOT-PASS pass=0 fail=0 not-run=1' rc=3",
+    "A3.4 --all -> rc=3; grep -c '^LOOP ' = 4; lines in order C, D, A, B; 'PIPELINE NOT-PASS pass=2 fail=0 not-run=2'",
+    "A3.5 no args -> usage on stderr, rc=2; --bogus -> rc=2",
+    "A3.6 (cd /tmp && .../run_pipeline.sh --logic) -> same as A3.1, rc=0",
+    "A3.7 bash -n -> 0; test -x -> 0; grep -c 'set -o pipefail' -> 1; grep -cE '^\\s*set -[a-z]*e' -> 0",
+    "A3.8 forbidden TLS/proxy pattern grep -> no output, rc=1",
+    "A3.9 PIPELINE_ variables -> PIPELINE_CLEAN, PIPELINE_OUT, PIPELINE_SELFTEST_APP_LIMIT (exact)",
+    "A3.10 counts -> project config 2; firmware.bin 1; rm -f 2; ' -nt ' 1; 'board_build.partitions =' 0",
+    "A3.11 git status --short | grep -c '\\.pipeline' -> 0",
+    "A3.12 'Status: contract only' -> 0; contract heading -> 1; 'Never skip a loop silently' -> 1; front matter identical to HEAD (diff empty)",
+    "A3.13 git diff b3c7c1b -- signal-verify SKILL.md changed lines -> 8; 'partly built' -> 1; contract heading -> 1",
+    "N1 test_demo FAIL -> 'LOOP C logic FAIL exit=1 tests=7/8 artifact=.pipeline/logic msg=\"test_demo: FAIL demo\"' / 'PIPELINE FAIL pass=0 fail=1 not-run=0' rc=1",
+    "N2 compile failure -> 'LOOP C logic FAIL exit=1 tests=6/7 ... msg=\"test_slot_period: test/test_slot_period.cpp:135:1: error: expected unqualified-id before 'this'\"' rc=1",
+    "N3 missing file -> 'LOOP C logic FAIL exit=1 tests=0/7 ... msg=\"test_dsl_lexer: missing file test/test_dsl_lexer.cpp\"' rc=1",
+    "N4 empty manifest -> 'LOOP C logic FAIL exit=1 tests=0/0 ... msg=\"manifest has no entries\"' rc=1",
+    "N5 unlisted test -> 'LOOP C logic FAIL exit=1 tests=0/7 ... msg=\"test/test_orphan.cpp is not listed in test/native_tests.manifest\"' rc=1",
+    "N6 duplicate (via temp file, see deviations) -> 'LOOP C logic FAIL exit=1 tests=0/8 ... msg=\"duplicate manifest entry: test_slot_period\"' rc=1",
+    "N7 missing manifest -> 'LOOP C logic FAIL exit=1 tests=0/0 ... msg=\"manifest not found: test/native_tests.manifest\"' rc=1",
+    "N8 failing python test -> 'LOOP C logic FAIL exit=1 tests=6/7 ... msg=\"test_measure_period: FAIL py demo\"' rc=1",
+    "N9 unlisted python test -> 'LOOP C logic FAIL exit=1 tests=0/7 ... msg=\"tools/capture/test_extra.py is not listed in test/native_tests.manifest\"' rc=1",
+    "N10 PLATFORMIO_BUILD_FLAGS=-include /nonexistent_pipeline_selftest.h --firmware -> 'LOOP D firmware FAIL exit=1 board=esp32-s3-n4r8 image=- limit=- ram=- flash=- artifact=.pipeline/firmware msg=\"<command-line>: fatal error: /nonexistent_pipeline_selftest.h: No such file or directory\"' / 'PIPELINE FAIL ...' rc=1",
+    "N11 PIPELINE_SELFTEST_APP_LIMIT=1000000 --firmware -> 'LOOP D firmware FAIL exit=1 board=esp32-s3-n4r8 image=1626176 limit=1000000 ram=142216 flash=1601617 ... msg=\"image 1626176 B exceeds app partition 1000000 B\"' rc=1",
+    "N12 PIPELINE_SELFTEST_APP_LIMIT=999999999 --firmware -> 'LOOP D firmware PASS exit=0 ... limit=3080192 ...' rc=0",
+    "A3.14 record run: PIPELINE_CLEAN=1 tools/run_pipeline.sh --logic --firmware -> 'LOOP C logic PASS exit=0 tests=7/7 artifact=.pipeline/logic msg=-' ; 'LOOP D firmware PASS exit=0 board=esp32-s3-n4r8 image=1626176 limit=3080192 ram=142216 flash=1601617 artifact=.pipeline/firmware msg=-' ; 'PIPELINE PASS pass=2 fail=0 not-run=0' rc=0",
+    "Budget (plan 9): image 1,626,176 <= 1,626,912; flash 1,601,617 <= 1,602,365; RAM 142,216 in 142,216..142,232 (from size.txt, not gated by loop D)",
+    "git status --short after all runs -> M .claude/skills/run-pipeline/SKILL.md, M .claude/skills/signal-verify/SKILL.md, M .gitignore, ?? tools/run_pipeline.sh (no other files touched)",
+    "hardware-deferred: none of G3 requires the board; section 10 functional and timing checks are not part of this gate",
+    "graphify update not run; graphify-out/ not touched; nothing committed (per instructions)"
+  ]
+}

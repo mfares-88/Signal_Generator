@@ -5,9 +5,11 @@ description: Loop C - native unit and property tests for the signal core plus a 
 
 # signal-verify
 
-> **Status: contract only.** The tooling this skill drives does not exist yet. It is built in
-> phase 1 (existing native tests) and phase 3 (signal properties) of `_1.Plans/11.Master-Execution_plan.md`. Until then, running this skill must report
-> `"status":"blocked"` with the reason "loop not built" - never a pass.
+> **Status: partly built (cycle 12).** `tools/run_pipeline.sh --logic` exists and runs every
+> entry of `test/native_tests.manifest`. The parts of the contract below that are **not built**
+> are: the property over the 64 built-in tables, the listed cases, and the virtual-timer run
+> (Phase 3 and Phase 4 of `_1.Plans/11.Master-Execution_plan.md`). Report those parts as
+> NOT-RUN with the reason "not built". A green `--logic` proves only the tests in the manifest.
 
 ## Purpose
 

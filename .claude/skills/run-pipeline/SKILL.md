@@ -5,10 +5,6 @@ description: Runs the verification pipeline (loops A-D) and returns a compact re
 
 # run-pipeline
 
-> **Status: contract only.** The tooling this skill drives does not exist yet. It is built in
-> phase 1 (skeleton with loops C and D), extended by each later phase of `_1.Plans/11.Master-Execution_plan.md`. Until then, running this skill must report
-> `"status":"blocked"` with the reason "loop not built" - never a pass.
-
 ## Purpose
 
 Single entry point for every automated gate.
@@ -20,13 +16,44 @@ Single entry point for every automated gate.
 - Print one line per loop: name, exit code, first failing message, artifact path.
 - Never skip a loop silently: a loop that cannot run prints NOT-RUN and the reason, and the overall result is not a pass.
 
-## Command (reserved)
+This contract may not be weakened without an `architect` change.
 
-`tools/run_pipeline.sh --all`
+## What exists
+
+| Loop | Flag | State | Covers |
+|---|---|---|---|
+| C - logic | `--logic` | built (cycle 12) | Every entry of `test/native_tests.manifest`: DSL lexer / validator / compiler, pattern migration, slot-period maths, built-in table golden fixture, capture period-measurement self-test (Python). Not yet: signal-core properties and the virtual timer (Phase 3-4) |
+| D - firmware | `--firmware` | built (cycle 12) | `pio run -e esp32-s3-n4r8`; a freshly built `firmware.bin` against the `app` row of the partition file PlatformIO resolves for the env. RAM and flash are reported, not gated. The P4 board joins in Phase 2 |
+| A - LVGL sim | `--sim` | NOT-RUN until Phase 2 | - |
+| B - Studio | `--studio` | NOT-RUN until Phases 5-6 | - |
+
+## Procedure
+
+1. From the repository root run the flags for the loops you were asked for, e.g.
+   `tools/run_pipeline.sh --logic --firmware`. Use `--all` for a full report.
+2. Read standard output only: one `LOOP` line per loop and a final `PIPELINE` line.
+   `LOOP <id> <name> <PASS|FAIL|NOT-RUN> exit=<n|-> ... artifact=<path> msg=<text>`
+3. On FAIL open the files under the `artifact` path (`*.build.log`, `*.run.log`,
+   `summary.txt`, `*.size.txt`). Do not paste whole logs into a report.
+4. Report every `LOOP` line verbatim, the script's exit code, and for loop D the `image`,
+   `limit`, `ram` and `flash` values.
+
+Exit code: 0 = every requested loop passed; 1 = a loop failed; 3 = nothing failed but a loop is
+NOT-RUN; 2 = usage error.
+
+Options (environment): `PIPELINE_CLEAN=1` clean firmware build; `CXX` host compiler; `PYTHON`
+interpreter; `PIPELINE_OUT` artifact directory (default `.pipeline/`, git-ignored). There is no
+option that skips a test or a check.
+
+Cloud sessions: loop D trusts the session's proxy CA through `tools/cloud/pio_trust_proxy.sh`
+and retries once on `CERTIFICATE_VERIFY_FAILED`. Certificate verification is never disabled.
+A blocked telemetry host (`collector.platformio.org`) is harmless.
 
 ## Pass means
 
-Every requested loop exits 0. NOT-RUN is reported as NOT-RUN.
+Every requested loop exits 0. NOT-RUN is reported as NOT-RUN, never as passed. With `--all`,
+while loops A and B are not built, the result is NOT-PASS (exit 3) and the report status is
+`blocked` with the reason "loop not built"; state the C and D results separately.
 
-The phase that builds this loop replaces this file with the real procedure and removes the status
-note. It may not weaken the contract above without an `architect` change.
+Adding a native test is one line in `test/native_tests.manifest` (owner: `firmware-core`).
+Changing what a loop checks is a gate change and needs the `architect`.
