@@ -9,7 +9,7 @@ h11==0.16.0
 idna==3.15
 marshmallow==3.26.2
 packaging==26.2
-platformio==6.1.19
+platformio==6.2.0
 pyelftools==0.32
 pyserial==3.5
 PyYAML==6.0.3

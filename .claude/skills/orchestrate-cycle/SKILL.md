@@ -2,16 +2,19 @@
 name: orchestrate-cycle
 description: >-
   Run a complete research, contract, implementation, verification, and
-  documentation cycle for the ESP32-S3 signal generator. Triggered by
-  /orchestrate-cycle or an explicit request to run the established cycle.
+  documentation cycle for the signal generator using the project subagents.
+  Triggered by /orchestrate-cycle or an explicit request to run the established cycle.
 ---
 
 # Orchestrate Cycle
 
-Coordinate the work; do not become the primary implementer. A cycle is complete
-only when its plan and outcome artifacts exist, firmware and Android are green
-together, adversarial findings are reconciled, and the knowledge graph is
-current.
+Coordinate the work; do not become the implementer. A cycle is complete only
+when its plan and outcome artifacts exist, every applicable verification loop
+has run, adversarial findings are reconciled, and the knowledge graph is current.
+
+The roadmap, target layout and phase order are in
+`_1.Plans/11.Master-Execution_plan.md`. One cycle normally delivers one phase
+(or one clearly bounded part of a phase) from that plan.
 
 ## Artifacts
 
@@ -25,145 +28,134 @@ Agent reports go under `_1.Plans/.cycle<N>-reports/` and use the exact top-level
 keys `status`, `edits`, `interfaces_consumed`, `deviations`, `risks`, and
 `verification`.
 
-## Current ownership map
+## Agents
 
-Assign every edited file to exactly one package. Keep concurrent territories
-disjoint.
+Defined in `.claude/agents/`. Dispatch by name. **Do not pass a model override**
+when dispatching: a per-call model takes precedence over the agent definition
+and defeats the tiering.
 
-| Package | Territory |
+| Agent | Model | Use for |
+|---|---|---|
+| `scout` | haiku | Lookups: where is X, what depends on Y |
+| `architect` | fable | Plan synthesis and every contract change |
+| `refuter` | opus | Read-only adversarial review, one lens per run |
+| `platform-esp` | opus | ESP-IDF platform code, board components, ISR |
+| `firmware-core` | sonnet | Portable C++ core and native tests |
+| `ui-lvgl` | sonnet | LVGL screens, simulator scenarios |
+| `studio-web` | sonnet | Profile Studio web app and Playwright tests |
+| `capture-analyst` | sonnet | PicoScope capture analysis |
+| `build-runner` | haiku | Run pipeline loops, mechanical compile fixes |
+| `scribe` | haiku | Outcome documents and bench guides |
+
+## Ownership map
+
+Assign every edited file to exactly one agent. Keep concurrent territories
+disjoint. Paths are the target layout; while a phase is still moving code out of
+the legacy `lib/` tree, the plan for that cycle states which legacy files each
+agent owns.
+
+| Territory | Owner |
 |---|---|
-| Contract spine | `lib/contracts/`, shared fixtures, protocol examples |
-| Generator | `lib/ckp_gen/` |
-| Patterns/capture | `lib/patterns/`, `lib/ckp_capture/` |
-| Sweep/storage | `lib/sweep/`, `lib/storage/`, partitions and storage build settings |
-| DSL | `lib/dsl/` |
-| Firmware integration | `lib/application/`, `src/main.cpp` |
-| LVGL | `lib/ui_lvgl/ui_lvgl.{h,cpp}` |
-| Firmware protocol | `lib/protocol_v2/`, `lib/wifi_link/`, `lib/ui_lvgl/serial_cli.{h,cpp}` |
-| Android core | Android data, network, repository, document, and DSL packages |
-| Android UI | Android screens, navigation, view models, and resources |
-| Verification/docs | disjoint firmware tests, Android tests, and active documentation |
+| `contracts/` (protocol.json, schemas, fixtures), port headers, `board.h` | `architect` designs; `firmware-core` lands |
+| `core/` and native tests | `firmware-core` |
+| `platform/`, `boards/`, `main/`, build files, partitions, sdkconfig | `platform-esp` |
+| `adapters/ui_lvgl/`, `sim/lvgl/` scenarios | `ui-lvgl` |
+| `adapters/link/`, `adapters/cli/` | `firmware-core` (protocol logic) with `platform-esp` owning the transport drivers |
+| `sim/device/` | `firmware-core` |
+| `studio/` | `studio-web` |
+| `tools/capture/`, `captures/` reports | `capture-analyst` |
+| `tools/run_pipeline.sh`, CI-style scripts | `build-runner` maintains; `architect` approves gate changes |
+| `_2.Outcomes/`, `_3.User-Verification-Instructions/` | `scribe` |
+| `android/` | Deferred until the master plan's final phase; not built or modified in earlier cycles |
 
-Only the firmware integration owner may edit `src/main.cpp`. A shared interface
-change is a sequential gate: its owner lands it first, the orchestrator freezes
-it, then dependents start. Later interface edits require explicit approval and
-notification to every dependent owner.
+A shared interface change is a sequential gate: its owner lands it first, the
+orchestrator freezes it, then dependents start. Later interface edits require
+explicit approval and notification to every dependent owner.
 
-## Phase 0 — Intake
+## Phase 0 - Intake
 
-1. Read the user requirements, current `AGENTS.md`, latest plan/outcome, working
-   tree state, and relevant Graphify query results.
-2. Compute the cycle number and artifact name.
-3. Ask only for a choice that materially changes the requested outcome.
-4. Map requirements to territories and declare all shared-interface gates.
+1. Read the user requirement, `AGENTS.md`, the master plan, the latest
+   plan/outcome pair, and the working tree state.
+2. Use `scout` (graphify first) for any lookup instead of reading source yourself.
+3. Compute the cycle number and artifact name.
+4. Ask only for a choice that materially changes the requested outcome.
+5. Map requirements to territories and declare all shared-interface gates.
 
-## Phase 1 — Plan
+## Phase 1 - Plan
 
-Run parallel research agents for the affected domains. Each returns structured
-JSON with findings, file references, proposed changes, risks, and open
-questions.
+Run `scout` agents in parallel for the affected areas. Then one `architect` run
+drafts the plan (see the `architecture-contracts` skill for what a plan must
+state).
 
-After the research barrier, use one synthesis agent to draft:
+Then run at least three `refuter` agents in parallel, each with a different
+lens from the `refute-lenses` skill, chosen for what the cycle touches.
+Reconcile every critical or major finding into the plan before writing it.
 
-- context and invariant baseline;
-- decisions and exact contracts;
-- ordered gates and parallel waves;
-- exclusive file ownership;
-- executable acceptance tests;
-- RAM/flash/task budgets;
-- migration and rollback behavior;
-- out-of-scope items and complete file manifest.
+## Phase 2 - Contract gate
 
-Then run at least three independent refuters. Use distinct lenses such as:
-
-- ownership, races, ISR and memory safety;
-- NVS/LittleFS atomicity and migration;
-- firmware/Android protocol parity and reconnect behavior;
-- UI/domain-boundary parity and feature-removal completeness.
-
-Reconcile every critical or major issue into the plan before writing it.
-
-## Phase 2 — Contract gate
-
-When shared contracts change, a dedicated sequential owner creates only the
-contract headers, wire specification, and cross-language fixtures. Freeze:
-
-- pattern IDs, metadata, views, owners, and handles;
-- commands, payload schemas, results, errors, and immutable snapshots;
-- sweep and storage values;
-- adapter ports;
-- hello/command/result/snapshot/list wire frames and limits.
-
-Run native contract and fixture tests. Record hashes of immutable artifacts.
+When shared contracts change, the contract owner creates only the contract
+files and cross-language fixtures. Run the native contract and fixture tests.
 Dependent implementation starts only after this gate is green.
 
-## Phase 3 — Implementation
+## Phase 3 - Implementation
 
-Dispatch one agent per disjoint package. Agents read the plan and frozen
-contracts from disk, edit only their assigned files, and return a compact JSON
+Dispatch one agent per disjoint territory. Agents read the plan and frozen
+contracts from disk, edit only their assigned files, and return the compact JSON
 report rather than source in chat.
 
-Use barriers:
+Barriers, in order:
 
-1. core domain packages;
-2. core signature/build gate;
-3. application and presentation/transport adapters;
-4. firmware and Android integration gate;
-5. tests and active documentation.
+1. core packages;
+2. core native build and tests (`build-runner`, loop C);
+3. platform, boards and adapters;
+4. firmware build for every supported board (`build-runner`, loop D);
+5. UI and Studio verification (loops A and B) where those loops exist;
+6. tests and documentation.
 
-Build agents may repair mechanical compile failures only. Contract redesign goes
-back through the contract owner and dependent notification.
+`build-runner` may repair mechanical compile failures only. Contract redesign
+goes back through the `architect` and dependent notification.
 
-## Phase 4 — Adversarial verification
+## Phase 4 - Adversarial verification
 
 The orchestrator performs:
 
-1. hunk-by-hunk diff review against ownership and plan acceptance criteria;
-2. clean `pio run -e esp32-s3-n4r8`;
-3. `./gradlew testDebugUnitTest assembleDebug` from `android/`;
-4. focused native and fixture suites;
-5. forbidden dependency, stale path, raw transport text, and feature-removal
-   scans;
-6. RAM, flash, heap, payload, result, list, and task-stack reporting;
-7. read-only audits for races, ISR safety, storage recovery, protocol parity,
-   sweep regression, and UI behavior.
+1. hunk-by-hunk diff review against ownership and the plan's acceptance criteria;
+2. `tools/run_pipeline.sh --all` via `build-runner`;
+3. forbidden-dependency scan: no framework include in `core/`, no board macro in
+   `core/` or UI screens, no GPIO number outside a board file;
+4. RAM, flash and task-stack figures against the plan's budget;
+5. `refuter` passes on the diff, lenses chosen for what changed.
 
-Route defects back to the original file owner, then rerun both integration
-builds and affected tests. Never accept a mixed protocol generation.
+A loop that does not exist yet or cannot run is reported as NOT-RUN with the
+reason. It is never reported as passed.
 
-Hardware-only checks are recorded explicitly in the cycle bench guide; they are
-not reported as passed until observed.
+Route defects back to the original file owner, then rerun the affected loops.
 
-## Phase 5 — Outcome
+Hardware-only checks are recorded in the cycle bench guide; they are not
+reported as passed until a capture has been analysed by `capture-analyst`.
 
-Write the matching outcome with:
+## Phase 5 - Outcome
+
+`scribe` writes the matching outcome from the agents' reports, with:
 
 - verdict per requirement;
 - implementation summary with file references;
 - build/test commands and actual results;
 - RAM/flash figures and audit findings;
-- migration/recovery result;
 - deferred hardware checklist;
 - deviations and follow-ups;
 - complete files-touched manifest.
 
-Finish with `graphify update .` and query the resulting graph for the changed
-boundaries. Do not commit unless the user asks.
-
-## Execution fallback
-
-Prefer the dynamic workflow facility when available. If it is unavailable,
-reproduce the same parallel agents, sequential contract gate, barriers,
-structured reports, and refuter passes with the collaboration tools. Never
-collapse a mandated multi-agent cycle into one serial implementer.
+Finish with `graphify update .`. Do not commit unless the user asks or the
+session's standing instructions require it.
 
 ## Quality constraints
 
 - Commands and results are copied values; no borrowed pointer crosses a queue.
 - Adapters depend on ports and copied snapshots, not domain implementations.
-- Serial carries protocol bytes only.
-- Source text is canonical; generated caches are disposable.
+- Profile descriptions are canonical; compiled events are disposable.
 - Persistent replacement is atomic and quota-aware.
 - Sweep OFF, LINEAR, LOG, and WAYPOINT remain independently verified.
-- Hot paths have bounded work and no unbounded allocation.
-- Framework APIs are checked against the vendored versions under `.pio/libdeps/`.
+- ISR paths follow the `isr-rules` skill.
+- Framework APIs are checked against vendored source or the `espressif-docs`
+  MCP server, never recalled from memory.
