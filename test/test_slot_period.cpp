@@ -41,6 +41,19 @@ static const Vec kVectors[] = {
     {800, 0, 360, 0},
 };
 
+// High timer_hz vectors (60 * timer_hz overflows 32 bits above 71.58 MHz). Expected values
+// computed independently with python3 integer rounding, half up, floored at minTicks.
+struct HzVec { uint32_t hz; uint32_t rpm; uint16_t slots; uint16_t deg; uint64_t ticks; };
+
+static const HzVec kHzVectors[] = {
+    {80000000u, 6000, 720, 720, 2222},      {80000000u, 800, 120, 360, 50000},
+    {80000000u, 100, 4, 360, 12000000},     {80000000u, 6000, 24, 720, 66667},
+    {80000000u, 1, 1, 720, 9600000000ULL},
+    {4294967295u, 800, 120, 360, 2684355},  {4294967295u, 6000, 720, 720, 119305},
+    {4294967295u, 6000, 1080, 720, 79536},  {4294967295u, 100, 4, 360, 644245094},
+    {4294967295u, 10, 1, 720, 51539607540ULL},
+};
+
 // Today's formula (microsecond tick, truncating, 0 -> 1), copied for the P2 oracle.
 static uint64_t legacyUs(uint32_t rpm, uint16_t slots, uint16_t deg) {
   uint64_t denom = 360ULL * rpm * slots;
@@ -57,6 +70,14 @@ static void testVectors() {
           (unsigned)v.slots, (unsigned)v.deg, (unsigned long long)t,
           (unsigned long long)v.ticks);
   }
+  for (const HzVec& v : kHzVectors) {
+    uint64_t t = slot_period::ticksPerSlot(v.rpm, v.slots, v.deg, v.hz);
+    CHECK(t == v.ticks, "hz=%u rpm=%u slots=%u deg=%u got %llu want %llu", (unsigned)v.hz,
+          (unsigned)v.rpm, (unsigned)v.slots, (unsigned)v.deg, (unsigned long long)t,
+          (unsigned long long)v.ticks);
+  }
+  static_assert(slot_period::ticksPerSlot(6000, 720, 720, 80000000u) == 2222,
+                "80 MHz must use a 64-bit numerator");
   CHECK(slot_period::minTicks(40000000u) == 40, "minTicks 40MHz");
   CHECK(slot_period::minTicks(1000000u) == 1, "minTicks 1MHz");
   CHECK(slot_period::minTicks(2500000u) == 3, "minTicks 2.5MHz ceil");
@@ -74,15 +95,17 @@ static void testHeadline() {
 }
 
 // P1 / P2 / P3 over the stated domain.
-static void checkPoint(uint32_t rpm, uint32_t slots, uint16_t deg, uint64_t* prev) {
-  const uint64_t N = 60ULL * HZ * deg, D = 360ULL * rpm * slots;
-  uint64_t t = slot_period::ticksPerSlot(rpm, (uint16_t)slots, deg, HZ);
-  if (t > 40) {
+static void checkPoint(uint32_t hz, uint32_t rpm, uint32_t slots, uint16_t deg,
+                       uint64_t* prev) {
+  const uint64_t mult = hz / 1000000u;  // timer ticks per legacy microsecond tick
+  const uint64_t N = 60ULL * hz * deg, D = 360ULL * rpm * slots;
+  uint64_t t = slot_period::ticksPerSlot(rpm, (uint16_t)slots, deg, hz);
+  if (t > mult) {
     CHECK(2 * absDiff(t * D, N) <= D, "P1 nearest rpm=%u slots=%u deg=%u", (unsigned)rpm,
           (unsigned)slots, (unsigned)deg);
   }
   uint64_t old = legacyUs(rpm, (uint16_t)slots, deg);
-  CHECK(t >= 40 * old && t <= 40 * (old + 1), "P2 rpm=%u slots=%u deg=%u t=%llu old=%llu",
+  CHECK(t >= mult * old && t <= mult * (old + 1), "P2 rpm=%u slots=%u deg=%u t=%llu old=%llu",
         (unsigned)rpm, (unsigned)slots, (unsigned)deg, (unsigned long long)t,
         (unsigned long long)old);
   if (*prev != 0) CHECK(t <= *prev, "P3 monotonic rpm=%u slots=%u deg=%u", (unsigned)rpm,
@@ -90,18 +113,18 @@ static void checkPoint(uint32_t rpm, uint32_t slots, uint16_t deg, uint64_t* pre
   *prev = t;
 }
 
-static void testProperties() {
+static void testProperties(uint32_t hz) {
   // slots 1..1100 step 1, then to 24576 step 53, plus 4096, 24576, 65535.
   static const uint16_t degs[2] = {360, 720};
   for (uint16_t deg : degs) {
     for (uint32_t s = 1; s <= 24576; s += (s < 1100 ? 1 : 53)) {
       uint64_t prev = 0;
-      for (uint32_t rpm = 1; rpm <= 7000; ++rpm) checkPoint(rpm, s, deg, &prev);
+      for (uint32_t rpm = 1; rpm <= 7000; ++rpm) checkPoint(hz, rpm, s, deg, &prev);
     }
     static const uint16_t extra[] = {4096, 24576, 65535};
     for (uint16_t s : extra) {
       uint64_t prev = 0;
-      for (uint32_t rpm = 1; rpm <= 7000; ++rpm) checkPoint(rpm, s, deg, &prev);
+      for (uint32_t rpm = 1; rpm <= 7000; ++rpm) checkPoint(hz, rpm, s, deg, &prev);
     }
   }
 }
@@ -123,7 +146,8 @@ static void testBuiltins() {
 int main() {
   testVectors();
   testHeadline();
-  testProperties();
+  testProperties(HZ);
+  testProperties(80000000u);
   testBuiltins();
   if (g_failures == 0) {
     printf("slot-period: %d checks, 0 failure(s)\n", g_checks);
