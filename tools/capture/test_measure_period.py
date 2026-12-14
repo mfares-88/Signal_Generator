@@ -5,6 +5,7 @@ Writes deterministic synthetic CSVs to a temporary directory, runs the tool as a
 subprocess with the same interpreter and checks exit code, verdict line and numbers.
 Prints "measure-period: <n> checks, 0 failure(s)"; exit 1 on any failure.
 """
+import ast
 import os
 import random
 import subprocess
@@ -79,7 +80,7 @@ def write_csv(path, times, cols, names=("Channel A",), delim=",", tscale=1e3,
 
 
 def run(args):
-    p = subprocess.run([sys.executable, TOOL] + args, stdout=subprocess.PIPE,
+    p = subprocess.run([sys.executable, "-I", "-S", TOOL] + args, stdout=subprocess.PIPE,
                        stderr=subprocess.PIPE, universal_newlines=True)
     lines = [ln for ln in p.stdout.splitlines() if ln.strip()]
     kv = {}
@@ -110,7 +111,41 @@ def expect(name, args, code, verdict, kv_checks=()):
     return kv
 
 
+def tool_imports():
+    """Top-level module names the tool imports, plus any dynamic-import use."""
+    with open(TOOL, encoding="utf-8") as f:
+        tree = ast.parse(f.read(), TOOL)
+    mods, dynamic = set(), []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            mods.update(a.name.split(".")[0] for a in node.names)
+        elif isinstance(node, ast.ImportFrom):
+            if node.level:
+                mods.add("." * node.level + (node.module or ""))  # relative: never stdlib
+            else:
+                mods.add((node.module or "").split(".")[0])
+        elif isinstance(node, ast.Call):
+            fn = node.func
+            name = fn.id if isinstance(fn, ast.Name) else getattr(fn, "attr", "")
+            if name in ("__import__", "import_module"):
+                dynamic.append(name)
+    return mods, dynamic
+
+
+def check_stdlib_only():
+    if not hasattr(sys, "stdlib_module_names"):  # Python < 3.10
+        print("NOTE: sys.stdlib_module_names unavailable (Python < 3.10); "
+              "stdlib-only import check skipped, relying on the -I -S child run")
+        return
+    mods, dynamic = tool_imports()
+    extra = sorted(m for m in mods if m not in sys.stdlib_module_names)
+    check(not extra, "tool imports non-stdlib module(s): %s" % ", ".join(extra))
+    check(not dynamic, "tool uses dynamic import (%s); cannot prove stdlib only"
+          % ", ".join(sorted(set(dynamic))))
+
+
 def main():
+    check_stdlib_only()
     rng = random.Random(12345)
     tmp = tempfile.mkdtemp(prefix="measure_period_test_")
 
