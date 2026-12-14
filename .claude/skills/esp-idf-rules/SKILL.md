@@ -5,7 +5,7 @@ description: Project conventions for ESP-IDF work on the ESP32-S3 (Guition JC482
 
 # ESP-IDF conventions for this project
 
-Target framework: ESP-IDF **v6.1.x**, a standard ESP-IDF project that builds with `idf.py` (PlatformIO `framework = espidf` may wrap the same tree if the phase-2 spike confirms it). Dependency decisions and the reasons are in
+Target framework: ESP-IDF **v6.0.x**, a standard ESP-IDF project that builds with `idf.py` (PlatformIO `framework = espidf` may wrap the same tree if the phase-2 spike confirms it). Dependency decisions and the reasons are in
 `_1.Plans/11.Master-Execution_plan.md` section 4. Re-check versions there before adding anything.
 
 ## Layout
