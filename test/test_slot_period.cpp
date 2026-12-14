@@ -1,0 +1,134 @@
+// test_slot_period.cpp - host test for lib/ckp_gen/SlotPeriod.h (cycle 12, G1).
+// Integer-only oracles. Build (repo root):
+//   g++ -std=c++17 -Wall -Wextra -Ilib/ckp_gen -Ilib/patterns test/test_slot_period.cpp
+
+#include <stdint.h>
+#include <stdio.h>
+
+#include "SlotPeriod.h"
+#include "builtin_tables_generated.h"
+
+static int g_checks = 0;
+static int g_failures = 0;
+
+#define CHECK(cond, ...)                                  \
+  do {                                                    \
+    ++g_checks;                                           \
+    if (!(cond)) {                                        \
+      ++g_failures;                                       \
+      if (g_failures <= 20) {                             \
+        printf("FAIL %s:%d: ", __FILE__, __LINE__);       \
+        printf(__VA_ARGS__);                              \
+        printf("\n");                                     \
+      }                                                   \
+    }                                                     \
+  } while (0)
+
+static_assert(slot_period::ticksPerSlot(6000, 720, 720, 40000000u) == 1111,
+              "headline vector must be a constant expression");
+
+static const uint32_t HZ = slot_period::kTimerHz;
+
+struct Vec { uint32_t rpm; uint16_t slots; uint16_t deg; uint64_t ticks; };
+
+static const Vec kVectors[] = {
+    {6000, 720, 720, 1111},      {6000, 120, 360, 3333},   {3000, 120, 360, 6667},
+    {800, 120, 360, 25000},      {800, 720, 720, 8333},    {3000, 240, 720, 6667},
+    {6000, 240, 720, 3333},      {6000, 1080, 720, 741},   {100, 4, 360, 6000000},
+    {10, 1, 720, 480000000ULL},  {1, 1, 720, 4800000000ULL}, {9600, 4000, 360, 63},
+    {6000, 4096, 360, 98},       {6100, 10000, 360, 40},   {6000, 24576, 360, 40},
+    {4294967295u, 65535, 360, 40}, {800, 120, 0, 40},      {0, 120, 360, 0},
+    {800, 0, 360, 0},
+};
+
+// Today's formula (microsecond tick, truncating, 0 -> 1), copied for the P2 oracle.
+static uint64_t legacyUs(uint32_t rpm, uint16_t slots, uint16_t deg) {
+  uint64_t denom = 360ULL * rpm * slots;
+  uint64_t us = 60000000ULL * deg / denom;
+  return us == 0 ? 1 : us;
+}
+
+static uint64_t absDiff(uint64_t a, uint64_t b) { return a > b ? a - b : b - a; }
+
+static void testVectors() {
+  for (const Vec& v : kVectors) {
+    uint64_t t = slot_period::ticksPerSlot(v.rpm, v.slots, v.deg, HZ);
+    CHECK(t == v.ticks, "rpm=%u slots=%u deg=%u got %llu want %llu", (unsigned)v.rpm,
+          (unsigned)v.slots, (unsigned)v.deg, (unsigned long long)t,
+          (unsigned long long)v.ticks);
+  }
+  CHECK(slot_period::minTicks(40000000u) == 40, "minTicks 40MHz");
+  CHECK(slot_period::minTicks(1000000u) == 1, "minTicks 1MHz");
+  CHECK(slot_period::minTicks(2500000u) == 3, "minTicks 2.5MHz ceil");
+  CHECK(slot_period::minTicks(500000u) == 1, "minTicks 0.5MHz");
+  CHECK(slot_period::minTicks(4294967295u) == 4295, "minTicks max hz");
+  CHECK(slot_period::kPlaceholderTicks == 40000, "placeholder");
+  CHECK(slot_period::ticksPerSlot(800, 120, 360, 0) == 0, "timer_hz 0");
+}
+
+static void testHeadline() {
+  const uint64_t N = 60ULL * HZ * 720, D = 360ULL * 6000 * 720;
+  uint64_t t = slot_period::ticksPerSlot(6000, 720, 720, HZ);
+  CHECK(t == 1111, "headline ticks");
+  CHECK(10000 * absDiff(t * D, N) <= N, "headline error > 0.01%%");
+}
+
+// P1 / P2 / P3 over the stated domain.
+static void checkPoint(uint32_t rpm, uint32_t slots, uint16_t deg, uint64_t* prev) {
+  const uint64_t N = 60ULL * HZ * deg, D = 360ULL * rpm * slots;
+  uint64_t t = slot_period::ticksPerSlot(rpm, (uint16_t)slots, deg, HZ);
+  if (t > 40) {
+    CHECK(2 * absDiff(t * D, N) <= D, "P1 nearest rpm=%u slots=%u deg=%u", (unsigned)rpm,
+          (unsigned)slots, (unsigned)deg);
+  }
+  uint64_t old = legacyUs(rpm, (uint16_t)slots, deg);
+  CHECK(t >= 40 * old && t <= 40 * (old + 1), "P2 rpm=%u slots=%u deg=%u t=%llu old=%llu",
+        (unsigned)rpm, (unsigned)slots, (unsigned)deg, (unsigned long long)t,
+        (unsigned long long)old);
+  if (*prev != 0) CHECK(t <= *prev, "P3 monotonic rpm=%u slots=%u deg=%u", (unsigned)rpm,
+                        (unsigned)slots, (unsigned)deg);
+  *prev = t;
+}
+
+static void testProperties() {
+  // slots 1..1100 step 1, then to 24576 step 53, plus 4096, 24576, 65535.
+  static const uint16_t degs[2] = {360, 720};
+  for (uint16_t deg : degs) {
+    for (uint32_t s = 1; s <= 24576; s += (s < 1100 ? 1 : 53)) {
+      uint64_t prev = 0;
+      for (uint32_t rpm = 1; rpm <= 7000; ++rpm) checkPoint(rpm, s, deg, &prev);
+    }
+    static const uint16_t extra[] = {4096, 24576, 65535};
+    for (uint16_t s : extra) {
+      uint64_t prev = 0;
+      for (uint32_t rpm = 1; rpm <= 7000; ++rpm) checkPoint(rpm, s, deg, &prev);
+    }
+  }
+}
+
+static void testBuiltins() {
+  for (size_t i = 0; i < builtin_pattern_count; ++i) {
+    const PatternRef& p = builtin_patterns[i];
+    uint16_t deg = (p.degrees == 720) ? 720 : 360;
+    for (uint32_t rpm = 100; rpm <= 6000; ++rpm) {
+      const uint64_t N = 60ULL * HZ * deg, D = 360ULL * rpm * p.slot_count;
+      uint64_t t = slot_period::ticksPerSlot(rpm, p.slot_count, deg, HZ);
+      if (t > 40) {
+        CHECK(10000 * absDiff(t * D, N) <= 7 * N, "P4 %s rpm=%u", p.name_key, (unsigned)rpm);
+      }
+    }
+  }
+}
+
+int main() {
+  testVectors();
+  testHeadline();
+  testProperties();
+  testBuiltins();
+  if (g_failures == 0) {
+    printf("slot-period: %d checks, 0 failure(s)\n", g_checks);
+    return 0;
+  }
+  printf("slot-period: %d checks, %d failure(s)\n", g_checks, g_failures);
+  return 1;
+}

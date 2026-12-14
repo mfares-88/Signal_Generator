@@ -1,0 +1,8 @@
+# name | compile flags, or the word python | sources or script | run arguments (optional)
+test_dsl_lexer             | -DDSL_LEXER_TEST_HOST -Ilib/dsl | test/test_dsl_lexer.cpp lib/dsl/Lexer.cpp
+test_dsl_validator         | -DDSL_LEXER_TEST_HOST -DDSL_HOST_TEST -Ilib/dsl -Ilib/ckp_gen | test/test_dsl_validator.cpp lib/dsl/Lexer.cpp lib/dsl/Parser.cpp lib/dsl/Validator.cpp lib/dsl/Compiler.cpp
+test_dsl_compiler          | -DDSL_LEXER_TEST_HOST -DDSL_HOST_TEST -Ilib/dsl -Ilib/ckp_gen | test/test_dsl_compiler.cpp lib/dsl/Lexer.cpp lib/dsl/Parser.cpp lib/dsl/Validator.cpp lib/dsl/Compiler.cpp
+test_pattern_migration     | -DPATTERN_MIGRATION_TEST_HOST -Ilib/ckp_gen -Ilib/patterns | test/test_pattern_migration.cpp lib/patterns/PatternLibrary.cpp
+test_slot_period           | -Ilib/ckp_gen -Ilib/patterns | test/test_slot_period.cpp
+test_builtin_tables_golden | -Ilib/ckp_gen -Ilib/patterns | test/test_builtin_tables_golden.cpp
+test_measure_period        | python | tools/capture/test_measure_period.py
