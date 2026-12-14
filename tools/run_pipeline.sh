@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # tools/run_pipeline.sh - single entry point for the automated gates (plan 12, section 6.4).
 #   Loop C (--logic)    native tests listed in test/native_tests.manifest
-#   Loop D (--firmware) PlatformIO build and app-partition size check
+#   Loop D (--firmware) PlatformIO build; app size from the BUILT partition table
 #   Loop A (--sim)      not built yet (NOT-RUN)
 #   Loop B (--studio)   not built yet (NOT-RUN)
 # Exit codes: 0 every requested loop PASS; 1 a loop FAILED; 3 nothing failed but a loop is
-# NOT-RUN; 2 usage error.
+# NOT-RUN; 2 usage error. Each loop runs in a subshell; an unexpected exit becomes a FAIL line.
 set -u
 set -o pipefail
 
@@ -17,7 +17,7 @@ CA_FILE=/root/.ccr/ca-bundle.crt
 TRUST_SCRIPT=tools/cloud/pio_trust_proxy.sh
 OUT=${PIPELINE_OUT:-.pipeline}
 CXX=${CXX:-g++}
-PYTHON=${PYTHON:-python3}
+PY=python3
 
 # Board list. One entry today; Phase 2 appends the P4 env and its image path.
 BOARD_ENVS=(esp32-s3-n4r8)
@@ -71,6 +71,38 @@ if value <= 0:
 print("SIZE %d" % value)
 '
 
+# Reads the BUILT ESP partition table (32-byte entries, magic AA 50, type 00 = app, size LE u32
+# at offset 8). Stops at the first entry without the magic (0xFF fill or the 0xEB MD5 entry).
+# Prefers app0 (subtype 0x10); otherwise the largest app entry. Prints "SIZE <bytes>" or "ERR <message>".
+PY_BUILT='
+import sys
+with open(sys.argv[1], "rb") as fh:
+    data = fh.read()
+apps = []
+for off in range(0, len(data) - 31, 32):
+    ent = data[off:off + 32]
+    if ent[0] != 0xAA or ent[1] != 0x50:
+        break
+    if ent[2] == 0x00:
+        apps.append((ent[3], int.from_bytes(ent[8:12], "little")))
+if not apps:
+    print("ERR no app partition in built table")
+    sys.exit(0)
+app0 = [a for a in apps if a[0] == 0x10]
+size = app0[0][1] if app0 else max(a[1] for a in apps)
+if size <= 0:
+    print("ERR built app partition has size 0")
+    sys.exit(0)
+print("SIZE %d" % size)
+'
+
+# Interpreter check for loop C. Prints a fixed token only on Python 3.8 or newer.
+PY_CHECK='
+import sys
+if sys.version_info[:2] >= (3, 8):
+    print("PY38_OK")
+'
+
 usage() {
   echo "usage: tools/run_pipeline.sh --logic | --firmware | --sim | --studio | --all" >&2
 }
@@ -96,13 +128,14 @@ if [ -z "$OUT" ]; then
   exit 2
 fi
 if [ -n "${PIPELINE_SELFTEST_APP_LIMIT+x}" ]; then
-  case ${PIPELINE_SELFTEST_APP_LIMIT} in
-    ''|*[!0-9]*) echo "PIPELINE_SELFTEST_APP_LIMIT must be a decimal byte count" >&2; exit 2 ;;
-  esac
+  if ! [[ ${PIPELINE_SELFTEST_APP_LIMIT} =~ ^[1-9][0-9]*$ ]] || [ "${#PIPELINE_SELFTEST_APP_LIMIT}" -gt 15 ]; then
+    echo "PIPELINE_SELFTEST_APP_LIMIT must be a decimal byte count without leading zeros" >&2
+    exit 2
+  fi
 fi
 
-n_pass=0; n_fail=0; n_notrun=0
-L_STATUS=""; L_EXIT="-"; L_KEYS=""; L_ARTIFACT="-"; L_MSG=""
+n_req=0; n_lines=0; n_pass=0; n_fail=0; n_notrun=0
+L_STATUS=FAIL; L_EXIT=1; L_KEYS=""; L_ARTIFACT="-"; L_MSG=""
 
 # Replaces double quotes, flattens line breaks, cuts to 160 characters.
 sanitize() {
@@ -156,16 +189,70 @@ pio_fail_msg() {
   printf '%s' "$m"
 }
 
-emit_loop() {  # id name
+# Prints one LOOP line from the current L_* values (no trailing newline when captured).
+emit_line() {  # id name
   local msg
-  if [ "$L_STATUS" = PASS ]; then msg=-; else msg="\"$L_MSG\""; fi
+  if [ "$L_STATUS" = PASS ]; then msg=-; else msg="\"$(sanitize "$L_MSG")\""; fi
   printf 'LOOP %s %s %s exit=%s%s artifact=%s msg=%s\n' \
     "$1" "$2" "$L_STATUS" "$L_EXIT" "$L_KEYS" "$L_ARTIFACT" "$msg"
-  case $L_STATUS in
-    PASS) n_pass=$((n_pass+1)) ;;
-    FAIL) n_fail=$((n_fail+1)) ;;
-    NOT-RUN) n_notrun=$((n_notrun+1)) ;;
+}
+
+# Prints a LOOP line produced by the parent and tallies its status.
+report() {  # line
+  local st
+  printf '%s\n' "$1"
+  n_lines=$((10#$n_lines + 1))
+  read -r _ _ _ st _ <<< "$1"
+  case $st in
+    PASS) n_pass=$((10#$n_pass + 1)) ;;
+    FAIL) n_fail=$((10#$n_fail + 1)) ;;
+    NOT-RUN) n_notrun=$((10#$n_notrun + 1)) ;;
   esac
+}
+
+# Runs one loop in a subshell. The parent prints exactly one LOOP line for it: the loop's own line
+# when it printed exactly one well-formed line and exited 0; otherwise a FAIL line.
+run_loop() {  # id name function artifact-dir
+  local id=$1 name=$2 fn=$3 dir=$4 out rc=0 count line w1 w2 st
+  out="$OUT/.loop-$id.out"
+  L_STATUS=FAIL; L_EXIT=1; L_KEYS=""; L_ARTIFACT=$dir; L_MSG=""
+  if ! mkdir -p -- "$OUT" 2>/dev/null; then
+    L_MSG="cannot create artifact directory $OUT"
+    report "$(emit_line "$id" "$name")"; return 0
+  fi
+  ( "$fn"; emit_line "$id" "$name" ) > "$out" 2> "$out.err" || rc=$?
+  if [ "$rc" -ne 0 ]; then
+    L_MSG="loop $name aborted unexpectedly (rc=$rc): $(last_nonempty "$out.err")"
+    report "$(emit_line "$id" "$name")"; return 0
+  fi
+  count=$(grep -c '^LOOP ' "$out")
+  if [ "$count" -ne 1 ]; then
+    L_MSG="loop $name printed $count LOOP lines (expected 1)"
+    report "$(emit_line "$id" "$name")"; return 0
+  fi
+  line=$(grep '^LOOP ' "$out")
+  read -r w1 w2 _ st _ <<< "$line"
+  if [ "$w1" != LOOP ] || [ "$w2" != "$id" ]; then
+    L_MSG="loop $name printed a malformed LOOP line"
+    report "$(emit_line "$id" "$name")"; return 0
+  fi
+  case $st in
+    PASS|FAIL|NOT-RUN) report "$line" ;;
+    *) L_MSG="loop $name printed an unknown status"; report "$(emit_line "$id" "$name")" ;;
+  esac
+}
+
+# Hash of the tracked-file state (status plus diffs). Empty marker outside a git work tree.
+hash_stream() {
+  if command -v sha256sum >/dev/null 2>&1; then sha256sum | cut -d' ' -f1; else cksum; fi
+}
+tracked_snapshot() {
+  if ! git rev-parse --is-inside-work-tree >/dev/null 2>&1; then printf 'no-git'; return 0; fi
+  {
+    git status --porcelain --untracked-files=no
+    git diff --no-ext-diff --binary
+    git diff --cached --no-ext-diff --binary
+  } 2>/dev/null | hash_stream
 }
 
 # ---------------------------------------------------------------- loop C
@@ -176,59 +263,78 @@ c_stop() {  # exit message: the loop fails before anything is compiled, or a che
 }
 
 run_loop_c() {
-  local dir="$OUT/logic" lineno=0 raw line nm kd sr ar i s n
-  local -a f tok fl aa e_name=() e_kind=() e_flags=() e_srcs=() e_args=()
+  local dir="$OUT/logic" lineno=0 raw line nm kd sr ar i s n rest py_needed=0 py_out py_rc
+  local -a f tok fl aa e_name=() e_kind=() e_flags=() e_srcs=() e_args=() pt
   local -A seen=() listed=()
-  local f2 m last fexit ok bres rres first_msg="" first_exit=""
+  local f2 m last fexit ok bres rres first_msg="" first_exit=1 msg snap_before snap_after
 
   rm -rf -- "$dir"
   mkdir -p -- "$dir"
-  L_ARTIFACT=$dir
+  L_ARTIFACT=$dir; L_STATUS=FAIL; L_EXIT=1; L_MSG=""
   C_TOTAL=0; C_PASS=0
   L_KEYS=" tests=0/0"
 
   # 1. manifest present
   if [ ! -f "$MANIFEST" ]; then
-    c_stop 1 "manifest not found: $MANIFEST"; return
+    c_stop 1 "manifest not found: $MANIFEST"; return 0
   fi
 
-  # 2. parse
+  # 2. parse. Fields are split on every '|', so empty and extra fields are counted exactly.
   while IFS= read -r raw || [ -n "$raw" ]; do
-    lineno=$((lineno+1))
+    lineno=$((10#$lineno + 1))
     raw=${raw%$'\r'}
     line=${raw%%#*}
     line=$(trim "$line")
     [ -z "$line" ] && continue
-    IFS='|' read -r -a f <<< "$line"
+    f=(); rest=$line
+    while :; do
+      case $rest in
+        *'|'*) f+=("${rest%%|*}"); rest=${rest#*|} ;;
+        *) f+=("$rest"); break ;;
+      esac
+    done
     if [ "${#f[@]}" -lt 3 ] || [ "${#f[@]}" -gt 4 ]; then
-      c_stop 1 "manifest line $lineno: expected 3 or 4 fields"; return
+      c_stop 1 "manifest line $lineno: expected 3 or 4 fields"; return 0
     fi
     nm=$(trim "${f[0]}"); kd=$(trim "${f[1]}"); sr=$(trim "${f[2]}")
     ar=""
     if [ "${#f[@]}" -eq 4 ]; then ar=$(trim "${f[3]}"); fi
     if [ -z "$nm" ]; then
-      c_stop 1 "manifest line $lineno: empty name"; return
+      c_stop 1 "manifest line $lineno: empty name"; return 0
     fi
-    e_name+=("$nm")
+    read -r -a pt <<< "$sr"
     if [ "$kd" = python ]; then
+      if [ "${#pt[@]}" -ne 1 ] || [[ ${pt[0]} != *.py ]]; then
+        c_stop 1 "$nm: python entry must list exactly one script"; return 0
+      fi
+      py_needed=1
       e_kind+=(python); e_flags+=("")
     else
+      if [ "${#pt[@]}" -eq 0 ]; then
+        c_stop 1 "$nm: no source files listed"; return 0
+      fi
       e_kind+=(cxx); e_flags+=("$kd")
     fi
-    e_srcs+=("$sr"); e_args+=("$ar")
+    read -r -a aa <<< "$ar"
+    for s in "${aa[@]}"; do
+      case $s in
+        --write*) c_stop 1 "$nm: --write is not allowed in run arguments"; return 0 ;;
+      esac
+    done
+    e_name+=("$nm"); e_srcs+=("$sr"); e_args+=("$ar")
   done < "$MANIFEST"
   C_TOTAL=${#e_name[@]}
   L_KEYS=" tests=0/$C_TOTAL"
 
   # 2. no entries
   if [ "$C_TOTAL" -eq 0 ]; then
-    c_stop 1 "manifest has no entries"; return
+    c_stop 1 "manifest has no entries"; return 0
   fi
 
   # 3. duplicate names
   for nm in "${e_name[@]}"; do
     if [ -n "${seen[$nm]+x}" ]; then
-      c_stop 1 "duplicate manifest entry: $nm"; return
+      c_stop 1 "duplicate manifest entry: $nm"; return 0
     fi
     seen[$nm]=1
   done
@@ -241,7 +347,7 @@ run_loop_c() {
   for f2 in test/test_*.cpp tools/capture/test_*.py; do
     [ -f "$f2" ] || continue
     if [ -z "${listed[$f2]+x}" ]; then
-      c_stop 1 "$f2 is not listed in $MANIFEST"; return
+      c_stop 1 "$f2 is not listed in $MANIFEST"; return 0
     fi
   done
 
@@ -250,22 +356,27 @@ run_loop_c() {
     read -r -a tok <<< "${e_srcs[$i]}"
     for s in "${tok[@]}"; do
       if [ ! -f "$s" ]; then
-        c_stop 1 "${e_name[$i]}: missing file $s"; return
+        c_stop 1 "${e_name[$i]}: missing file $s"; return 0
       fi
     done
   done
 
   # 6. tools
   if ! command -v "$CXX" >/dev/null 2>&1; then
-    L_STATUS=NOT-RUN; L_EXIT=-; L_MSG="no C++ compiler (set CXX)"; return
+    L_STATUS=NOT-RUN; L_EXIT=-; L_MSG="no C++ compiler (set CXX)"; return 0
   fi
-  for i in "${!e_name[@]}"; do
-    if [ "${e_kind[$i]}" = python ] && ! command -v "$PYTHON" >/dev/null 2>&1; then
-      L_STATUS=NOT-RUN; L_EXIT=-; L_MSG="no python3 (set PYTHON)"; return
+  if [ "$py_needed" = 1 ]; then
+    if ! command -v "$PY" >/dev/null 2>&1; then
+      L_STATUS=NOT-RUN; L_EXIT=-; L_MSG="no python3 on PATH (Python 3.8 or newer)"; return 0
     fi
-  done
+    py_out=$("$PY" -I -S -c "$PY_CHECK" 2>/dev/null); py_rc=$?
+    if [ "$py_rc" -ne 0 ] || [ "$py_out" != PY38_OK ]; then
+      L_STATUS=NOT-RUN; L_EXIT=-; L_MSG="python3 is older than 3.8 or does not run"; return 0
+    fi
+  fi
 
   # 7. build and run every entry; all are attempted
+  snap_before=$(tracked_snapshot)
   : > "$dir/summary.txt"
   for i in "${!e_name[@]}"; do
     nm=${e_name[$i]}
@@ -273,7 +384,7 @@ run_loop_c() {
     read -r -a aa <<< "${e_args[$i]}"
     bres="-"; rres="-"
     if [ "${e_kind[$i]}" = python ]; then
-      "$PYTHON" -I -S "${tok[0]}" "${aa[@]}" > "$dir/$nm.run.log" 2>&1
+      "$PY" -I -S "${tok[0]}" "${aa[@]}" > "$dir/$nm.run.log" 2>&1
       rres=$?
     else
       read -r -a fl <<< "${e_flags[$i]}"
@@ -305,11 +416,18 @@ run_loop_c() {
     printf '%s %s build=%s run=%s last=%s\n' "$nm" "${e_kind[$i]}" "$bres" "$rres" "$last" >> "$dir/summary.txt"
 
     if [ "$ok" -eq 1 ]; then
-      C_PASS=$((C_PASS+1))
+      C_PASS=$((10#$C_PASS + 1))
     elif [ -z "$first_msg" ]; then
       first_msg=$msg; first_exit=$fexit
     fi
   done
+
+  # 8. tracked files must not be changed by the tests (no test may rewrite a golden fixture)
+  snap_after=$(tracked_snapshot)
+  if [ "$snap_before" != "$snap_after" ]; then
+    git status --porcelain --untracked-files=no > "$dir/tracked-changed.txt" 2>/dev/null
+    c_stop 1 "loop C modified tracked files"; return 0
+  fi
 
   L_KEYS=" tests=$C_PASS/$C_TOTAL"
   if [ -n "$first_msg" ]; then
@@ -324,23 +442,24 @@ run_loop_c() {
 B_STATUS=""; B_EXIT=1; B_IMG="-"; B_LIM="-"; B_RAM="-"; B_FLASH="-"; B_MSG=""
 
 board_build() {  # env image dir
-  local env=$1 img=$2 dir=$3 rc csv_val msg marker final ram_line flash_line
-  local ram="" flash="" sz csv_size limit img_bytes warnings headroom pct10 attempts=1
+  local env=$1 img=$2 dir=$3 rc csv_val msg marker final ram_line flash_line built_tbl
+  local ram="" flash="" sz csv_size bsz built_sz limit img_bytes warnings headroom pct10 attempts=1
   local re_used='used ([0-9]+) bytes'
   local res_msg="cannot resolve board_build.partitions for $env"
 
   B_STATUS=FAIL; B_EXIT=1; B_IMG="-"; B_LIM="-"; B_RAM="-"; B_FLASH="-"; B_MSG=""
+  built_tbl="$(dirname -- "$img")/partitions.bin"
 
-  # 2. partition file named by PlatformIO
+  # 2. partition file named by PlatformIO (used only for the cross-check)
   pio project config --json-output > "$dir/config.json" 2> "$dir/config.err"
   rc=$?
   if [ "$rc" -ne 0 ]; then
-    B_EXIT=$rc; B_MSG=$res_msg; return
+    B_EXIT=$rc; B_MSG=$res_msg; return 0
   fi
-  csv_val=$("$PYTHON" -I -S -c "$PY_RESOLVE" "$dir/config.json" "$env" 2> "$dir/resolve.err")
+  csv_val=$("$PY" -I -S -c "$PY_RESOLVE" "$dir/config.json" "$env" 2> "$dir/resolve.err")
   rc=$?
   if [ "$rc" -ne 0 ] || [ -z "$csv_val" ] || [ ! -f "$csv_val" ]; then
-    B_EXIT=1; B_MSG=$res_msg; return
+    B_EXIT=1; B_MSG=$res_msg; return 0
   fi
 
   # 3. trust the cloud proxy CA for PlatformIO's certificate bundle
@@ -348,18 +467,18 @@ board_build() {  # env image dir
     "$TRUST_SCRIPT" > "$dir/trust.log" 2>&1
   fi
 
-  # 4. optional clean, start marker, delete the old image
+  # 4. optional clean, start marker, delete the old image and the old built partition table
   if [ "${PIPELINE_CLEAN:-0}" = 1 ]; then
     pio run -e "$env" -t clean > "$dir/$env.clean.log" 2>&1
     rc=$?
     if [ "$rc" -ne 0 ]; then
-      B_EXIT=$rc; B_MSG=$(sanitize "$(pio_fail_msg "$dir/$env.clean.log")"); return
+      B_EXIT=$rc; B_MSG=$(sanitize "$(pio_fail_msg "$dir/$env.clean.log")"); return 0
     fi
   fi
   marker="$dir/$env.start"
   : > "$marker"
   sleep 1
-  rm -f -- "$img"
+  rm -f -- "$img" "$built_tbl"
 
   # 5. build, one retry only for a certificate failure
   final="$dir/$env.build.log"
@@ -367,7 +486,7 @@ board_build() {  # env image dir
   rc=$?
   if [ "$rc" -ne 0 ] && grep -q -F CERTIFICATE_VERIFY_FAILED "$final" && [ -f "$CA_FILE" ]; then
     "$TRUST_SCRIPT" > "$dir/trust.retry.log" 2>&1
-    rm -f -- "$img"
+    rm -f -- "$img" "$built_tbl"
     final="$dir/$env.build.retry.log"
     pio run -e "$env" > "$final" 2>&1
     rc=$?
@@ -376,12 +495,12 @@ board_build() {  # env image dir
 
   # 6. final status
   if [ "$rc" -ne 0 ]; then
-    B_EXIT=$rc; B_MSG=$(sanitize "$(pio_fail_msg "$final")"); return
+    B_EXIT=$rc; B_MSG=$(sanitize "$(pio_fail_msg "$final")"); return 0
   fi
 
   # 7. image must exist and be newer than the start marker
   if ! { [ -f "$img" ] && [ "$img" -nt "$marker" ]; }; then
-    B_EXIT=1; B_MSG="image missing or not produced by this build"; return
+    B_EXIT=1; B_MSG="image missing or not produced by this build"; return 0
   fi
 
   # 8. RAM and flash figures from the final log (reported, not gated)
@@ -390,12 +509,12 @@ board_build() {  # env image dir
   if [[ $ram_line =~ $re_used ]]; then ram=${BASH_REMATCH[1]}; fi
   if [[ $flash_line =~ $re_used ]]; then flash=${BASH_REMATCH[1]}; fi
   if [ -z "$ram" ] || [ -z "$flash" ]; then
-    B_EXIT=1; B_MSG="size lines not found in build log"; return
+    B_EXIT=1; B_MSG="size lines not found in build log"; return 0
   fi
   B_RAM=$ram; B_FLASH=$flash
 
-  # 9. app partition size from the partition CSV, optionally tightened by the self-test variable
-  sz=$("$PYTHON" -I -S -c "$PY_SIZE" "$csv_val" 2> "$dir/partition_parse.err")
+  # 9. app partition size named by the CSV (cross-check only)
+  sz=$("$PY" -I -S -c "$PY_SIZE" "$csv_val" 2> "$dir/partition_parse.err")
   if [[ $sz =~ ^SIZE\ ([0-9]+)$ ]]; then
     csv_size=${BASH_REMATCH[1]}
   else
@@ -403,58 +522,77 @@ board_build() {  # env image dir
       ERR\ *) msg=${sz#ERR } ;;
       *) msg="cannot read partition file $csv_val" ;;
     esac
-    B_EXIT=1; B_MSG=$(sanitize "$msg"); return
+    B_EXIT=1; B_MSG=$(sanitize "$msg"); return 0
   fi
-  limit=$csv_size
-  if [ -n "${PIPELINE_SELFTEST_APP_LIMIT+x}" ] && [ "$PIPELINE_SELFTEST_APP_LIMIT" -lt "$limit" ]; then
-    limit=$PIPELINE_SELFTEST_APP_LIMIT
+
+  # 10. app partition size from the BUILT partition table; it must equal the CSV value
+  bsz=$("$PY" -I -S -c "$PY_BUILT" "$built_tbl" 2> "$dir/built_table.err")
+  if [ ! -f "$built_tbl" ] || ! [ "$built_tbl" -nt "$marker" ]; then
+    B_EXIT=1; B_MSG="built partition table not produced by this build"; return 0
   fi
+  if [[ $bsz =~ ^SIZE\ ([0-9]+)$ ]]; then
+    built_sz=${BASH_REMATCH[1]}
+  else
+    B_EXIT=1; B_MSG=$(sanitize "cannot read built partition table $built_tbl: ${bsz#ERR }"); return 0
+  fi
+  if [ "$((10#$built_sz))" -ne "$((10#$csv_size))" ]; then
+    B_EXIT=1; B_MSG=$(sanitize "built partition table differs from $csv_val"); return 0
+  fi
+  limit=$((10#$built_sz))
+  # The self-test variable can only tighten the limit: effective = min(built, value).
+  if [ -n "${PIPELINE_SELFTEST_APP_LIMIT+x}" ] && [ "$((10#$PIPELINE_SELFTEST_APP_LIMIT))" -lt "$limit" ]; then
+    limit=$((10#$PIPELINE_SELFTEST_APP_LIMIT))
+  fi
+
   img_bytes=$(wc -c < "$img")
   img_bytes=${img_bytes//[[:space:]]/}
-  B_IMG=$img_bytes; B_LIM=$limit
+  if [ "$((10#$img_bytes))" -eq 0 ]; then
+    B_EXIT=1; B_MSG="image is empty"; return 0
+  fi
+  B_IMG=$((10#$img_bytes)); B_LIM=$limit
 
-  # 10. size summary
+  # 11. size summary
   warnings=$(grep -c -F 'warning:' "$final")
   warnings=${warnings:-0}
-  headroom=$((limit - img_bytes))
-  pct10=$((img_bytes * 1000 / limit))
+  headroom=$((limit - 10#$img_bytes))
+  pct10=$((10#$img_bytes * 1000 / limit))
   {
     printf 'ram_used=%s\n' "$ram"
     printf 'flash_used=%s\n' "$flash"
     printf 'image_bytes=%s\n' "$img_bytes"
     printf 'app_partition_bytes=%s\n' "$limit"
     printf 'partition_file=%s\n' "$csv_val"
+    printf 'built_partition_table=%s\n' "$built_tbl"
     printf 'headroom_bytes=%s\n' "$headroom"
     printf 'percent_of_partition=%s.%s\n' "$((pct10 / 10))" "$((pct10 % 10))"
     printf 'warnings=%s\n' "$warnings"
     printf 'attempts=%s\n' "$attempts"
   } > "$dir/$env.size.txt"
 
-  if [ "$img_bytes" -gt "$limit" ]; then
-    B_EXIT=1; B_MSG="image $img_bytes B exceeds app partition $limit B"; return
+  if [ "$((10#$img_bytes))" -gt "$limit" ]; then
+    B_EXIT=1; B_MSG="image $((10#$img_bytes)) B exceeds app partition $limit B"; return 0
   fi
   B_STATUS=PASS; B_EXIT=0; B_MSG=""
 }
 
 run_loop_d() {
   local dir="$OUT/firmware" i j_env="" j_img="" j_lim="" j_ram="" j_flash=""
-  local first_msg="" first_exit=""
+  local first_msg="" first_exit=1
   local -a b_env=() b_img=() b_lim=() b_ram=() b_flash=()
 
   rm -rf -- "$dir"
   mkdir -p -- "$dir"
-  L_ARTIFACT=$dir
-  L_KEYS=""
+  L_ARTIFACT=$dir; L_KEYS=""; L_STATUS=FAIL; L_EXIT=1; L_MSG=""
 
   if ! command -v pio >/dev/null 2>&1; then
-    L_STATUS=NOT-RUN; L_EXIT=-; L_MSG="pio not installed (pip install -r requirements.txt)"; return
+    L_STATUS=NOT-RUN; L_EXIT=-; L_MSG="pio not installed (pip install -r requirements.txt)"; return 0
   fi
 
   # 2. project config, once for the loop
   pio project config --json-output > "$dir/config.json" 2> "$dir/config.err"
   if [ "$?" -ne 0 ]; then
     L_STATUS=FAIL; L_EXIT=1; L_MSG=$(sanitize "cannot resolve board_build.partitions for ${BOARD_ENVS[0]}")
-    return
+    return 0
   fi
 
   for i in "${!BOARD_ENVS[@]}"; do
@@ -463,6 +601,7 @@ run_loop_d() {
     b_ram+=("$B_RAM"); b_flash+=("$B_FLASH")
     if [ "$B_STATUS" != PASS ] && [ -z "$first_msg" ]; then
       first_msg=$B_MSG; first_exit=$B_EXIT
+      [ "$first_exit" -eq 0 ] 2>/dev/null && first_exit=1
     fi
   done
 
@@ -482,19 +621,30 @@ run_loop_d() {
 }
 
 # ---------------------------------------------------------------- main
+if [ "$want_c" -eq 1 ]; then n_req=$((n_req + 1)); fi
+if [ "$want_d" -eq 1 ]; then n_req=$((n_req + 1)); fi
+if [ "$want_a" -eq 1 ]; then n_req=$((n_req + 1)); fi
+if [ "$want_b" -eq 1 ]; then n_req=$((n_req + 1)); fi
+
 if [ "$want_c" -eq 1 ]; then
-  run_loop_c; emit_loop C logic
+  run_loop C logic run_loop_c "$OUT/logic"
 fi
 if [ "$want_d" -eq 1 ]; then
-  run_loop_d; emit_loop D firmware
+  run_loop D firmware run_loop_d "$OUT/firmware"
 fi
 if [ "$want_a" -eq 1 ]; then
   L_STATUS=NOT-RUN; L_EXIT=-; L_KEYS=""; L_ARTIFACT=-; L_MSG="loop not built (Phase 2)"
-  emit_loop A sim
+  report "$(emit_line A sim)"
 fi
 if [ "$want_b" -eq 1 ]; then
   L_STATUS=NOT-RUN; L_EXIT=-; L_KEYS=""; L_ARTIFACT=-; L_MSG="loop not built (Phases 5-6)"
-  emit_loop B studio
+  report "$(emit_line B studio)"
+fi
+
+# Exactly one LOOP line per requested loop; any other count is a failure.
+if [ "$n_lines" -ne "$n_req" ]; then
+  echo "pipeline: expected $n_req LOOP lines, printed $n_lines" >&2
+  n_fail=$((n_fail + 1))
 fi
 
 if [ "$n_fail" -gt 0 ]; then
