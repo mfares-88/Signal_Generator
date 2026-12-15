@@ -1097,7 +1097,7 @@ function cbEmitDsl(){return cbEnabled().map(cbEmitWheel).join(':');}        // c
 function cbEmitDslSpaced(){return cbEnabled().map(cbEmitWheel).join(' : ');} // on-screen display
 
 /* ---- expand one wheel to a 0/1 vector (mirrors Compiler.cpp expandWheel) ----
-   For the crank ('C') in a 720 group it is doubled (Compiler.cpp:220-224).
+   For the crank ('C') in a 720 group it is doubled (Compiler.cpp dslCompileAst(), "Cam-doubling for CW wheels" step).
    Cam wheels are NEVER doubled. */
 function cbExpandWheel(ch,groupIs720){
   const c=state.cb,p=c.p[ch],sub=c.sub[ch];

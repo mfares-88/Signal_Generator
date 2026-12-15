@@ -2594,7 +2594,7 @@ static bool cb_validate(int ch, char* err, size_t errn) {
 
 // Expand one wheel to a 0/1 vector into `out` (cap 4096). Returns the length
 // (0 on overflow). Mirrors Compiler.cpp expandWheel + the crank-only doubling
-// for a 720 group (Compiler.cpp:219-224). Cam wheels are NEVER doubled.
+// for a 720 group (Compiler.cpp dslCompileAst(), "Cam-doubling for CW wheels" step). Cam wheels are NEVER doubled.
 // The compiler applies no cam reversal (cycle 13); this expansion and Compiler.cpp
 // expandWheel produce the same slot order. APPLY uses the real compiler.
 static int cb_expand_wheel(int ch, bool group_is_720, uint8_t* out) {
