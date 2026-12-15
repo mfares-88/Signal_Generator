@@ -344,7 +344,7 @@ run_loop_c() {
     read -r -a tok <<< "${e_srcs[$i]}"
     for s in "${tok[@]}"; do listed[$s]=1; done
   done
-  for f2 in test/test_*.cpp tools/capture/test_*.py; do
+  for f2 in test/test_*.cpp tools/capture/test_*.py test/*.py $(find contracts -name '*.py' 2>/dev/null | sort); do
     [ -f "$f2" ] || continue
     if [ -z "${listed[$f2]+x}" ]; then
       c_stop 1 "$f2 is not listed in $MANIFEST"; return 0
