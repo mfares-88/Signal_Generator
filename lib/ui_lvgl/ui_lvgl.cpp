@@ -2595,8 +2595,8 @@ static bool cb_validate(int ch, char* err, size_t errn) {
 // Expand one wheel to a 0/1 vector into `out` (cap 4096). Returns the length
 // (0 on overflow). Mirrors Compiler.cpp expandWheel + the crank-only doubling
 // for a 720 group (Compiler.cpp:219-224). Cam wheels are NEVER doubled.
-// NOTE: the compiler's CCW cam reversal (Compiler.cpp:207-217) is OMITTED here
-// — the preview is phase-only (D13); APPLY uses the real compiler.
+// The compiler applies no cam reversal (cycle 13); this expansion and Compiler.cpp
+// expandWheel produce the same slot order. APPLY uses the real compiler.
 static int cb_expand_wheel(int ch, bool group_is_720, uint8_t* out) {
   const CbParams* p = &s_cb.p[ch];
   CbSub sub = s_cb.sub[ch];
@@ -3301,9 +3301,7 @@ static void cb_render_step4() {
   lv_obj_t* rl = cb_readout(card, ro);
   lv_obj_set_style_text_color(rl, lv_color_hex(COL_ACCENT), 0);
 
-  cb_readout(cb_body, "Cam edge order is indicative only for CCW-asymmetric patterns "
-                      "(preview omits the compiler CCW reversal). Slots / span and validity "
-                      "are exact; APPLY uses the real compiler.");
+  cb_readout(cb_body, "Slots / span and validity are exact; APPLY uses the real compiler.");
 }
 
 // =====================================================
