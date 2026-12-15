@@ -9,3 +9,7 @@ test_measure_period        | python | tools/capture/test_measure_period.py
 # G1
 test_core_purity          | python | test/check_core_purity.py
 test_sig_model            | -O2 -Icore | test/test_sig_model.cpp core/sig_model/Profile.cpp
+# G2
+test_sig_codec            | -O2 -Icore | test/test_sig_codec.cpp core/sig_model/Profile.cpp core/sig_codec/Crc32.cpp core/sig_codec/Record.cpp
+test_sig_codec_fuzz       | -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -Icore | test/test_sig_codec_fuzz.cpp core/sig_model/Profile.cpp core/sig_codec/Crc32.cpp core/sig_codec/Record.cpp
+test_sig_reference        | python | contracts/signal_model/reference_model.py | --check-fixtures

@@ -1,0 +1,45 @@
+{
+  "status": "ok",
+  "edits": [
+    "contracts/signal_model/reference_model.py (new, byte-identical copy, sha256 38c28ef6...a779a)",
+    "contracts/fixtures/builtin_events/builtin_events.json (new, reference --emit, sha256 bb161406...fc768, 76 lines, 59415 B)",
+    "contracts/fixtures/profile_records/profile_records.json (new, reference --emit, sha256 ffd48202...16e31, 77 lines, 20714 B)",
+    "contracts/fixtures/builtin_events/README.md, contracts/fixtures/profile_records/README.md (new)",
+    "contracts/signal_model/README.md, contracts/profile_record/README.md (new, awk extracts of 6.1-6.7 and 6.8)",
+    "test/sig_golden_profiles.h, test/test_sig_codec.cpp, test/test_sig_codec_fuzz.cpp (new)",
+    "core/sig_codec/Crc32.h, Crc32.cpp, Record.h, Record.cpp (new)",
+    "test/native_tests.manifest (+4 lines: '# G2' comment and test_sig_codec, test_sig_codec_fuzz, test_sig_reference)"
+  ],
+  "interfaces_consumed": [
+    "_1.Plans/13.Phase3-Signal-Core_plan.md sections 3, 5, 6 common rules, 6.1, 6.2, 6.4, 6.5, 6.8, 6.9, 6.10, 6.11, 7 (G2), 8.2, 16",
+    "core/sig_model Status.h, Profile.h, Profile.cpp (G1) - unchanged"
+  ],
+  "deviations": [
+    "sig_golden_profiles.h also holds the fixture reader (loadRecordFixture, hex), xorshift32 and the random-valid-profile generator shared by the two codec tests; sig_test_util.h (G1) was left untouched.",
+    "crc32 is declared in Crc32.h; Record.h includes it and declares the rest of 6.8 (kMin/kMaxRecordBytes, encodedSize, encodeProfile, decodeProfile).",
+    "Unspecified null handling: decodeProfile out==nullptr -> BadArgument, rec==nullptr is treated as len 0 (RecTooShort); encodeProfile validates first, then out/len null -> BadArgument.",
+    "decodeProfile checks the text extent and content sequentially per text (key, then name, then tags), per the 'each' wording of step 6.",
+    "The fuzz insert mutation occasionally inserts 1250 bytes so RecTooLong is reached (plan: 'total up to 1,300 B'); result: 180 RecTooLong in 20000 cases.",
+    "No change to any core/sig_model header or Profile.cpp."
+  ],
+  "risks": [
+    "Fuzz mix (seed 0xF0221E55): 903 Ok, 19097 rejected, 16 distinct rejection statuses (thresholds 2000 / 6 met with margin); BadTeeth=1 and NotCanonical=5 are thinly covered by fuzz but covered by fixture negatives.",
+    "Fuzz runtime and sanitiser availability depend on the host compiler; entry fails (not skips) without ASan/UBSan.",
+    "Frame size / static storage of Record.cpp and Crc32.cpp are proven by test_core_purity P10 (9 files, 0 violations)."
+  ],
+  "verification": [
+    "RED 1: g++ ... test/test_sig_codec.cpp core/sig_model/Profile.cpp -> 'test/test_sig_codec.cpp:14:10: fatal error: sig_codec/Record.h: No such file or directory' (same for the fuzz test)",
+    "RED 2 (real headers, stub Crc32/Record returning wrong values): 'test_sig_codec: 19505 checks, 14806 failure(s)', exit 1; 'test_sig_codec_fuzz: 20277 checks, 20244 failure(s)', exit 1",
+    "A2.1: sha256sum of the three files = 38c28ef6...a779a / bb161406...fc768 / ffd48202...16e31 (all match 6.10); cmp reference_model.py vs _1.Plans/13.Phase3-Signal-Core_reference.py exit 0; wc: 76 lines 59415 B, 77 lines 20714 B",
+    "A2.2: python3 -I -S contracts/signal_model/reference_model.py --check-fixtures -> 'sig-reference: 2 fixtures, 0 failure(s)', exit 0",
+    "A2.3: g++ -std=c++17 -Wall -Wextra -O2 ...: warnings file 0 bytes; 'test_sig_codec: 19505 checks, 0 failure(s)'; exit 0",
+    "A2.4: sed key a->b in min_symmetric, $T/c --fixture bad.json -> 8 FAIL lines incl. 'FAIL test/test_sig_codec.cpp:74 record min_symmetric'; exit 1",
+    "A2.5: python3 -I -S test/check_core_purity.py -> 'core-purity-selftest: 36 checks, 0 failure(s)'; 'core-purity: 9 files, 0 violation(s)'; exit 0",
+    "A2.6: tools/run_pipeline.sh --logic -> 'LOOP C logic PASS exit=0 tests=12/12 artifact=.pipeline/logic msg=-'; 'PIPELINE PASS pass=1 fail=0 not-run=0'; exit 0",
+    "A2.7: g++ -std=c++17 -Wall -Wextra -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all ...: warnings file 0 bytes; 'test_sig_codec_fuzz: 31100 checks, 0 failure(s)'; no sanitizer report; exit 0",
+    "A2.8: both awk|diff extracts -> no diff output, exit 0 and 0",
+    "Extra: Crc32.cpp and Record.cpp -std=c++17/20/23 -pedantic -Wall -Wextra -Werror -fno-exceptions -fno-rtti -> all exit 0",
+    "Cleanup: no __pycache__ present after the runs (find returned nothing); graphify not run, no firmware build, nothing committed, tools/ untouched",
+    "Timing/jitter/display/touch: not applicable to this gate (no hardware item); hardware-deferred: none"
+  ]
+}
