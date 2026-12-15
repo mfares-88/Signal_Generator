@@ -17,3 +17,5 @@ test_sig_reference        | python | contracts/signal_model/reference_model.py |
 test_sig_table_events     | -O2 -Icore | test/test_sig_table_events.cpp core/sig_codec/Crc32.cpp core/sig_compile/Events.cpp
 # G4
 test_sig_compile          | -O2 -Icore | test/test_sig_compile.cpp core/sig_model/Profile.cpp core/sig_codec/Crc32.cpp core/sig_compile/Events.cpp core/sig_compile/Compile.cpp
+# G5
+test_sig_vr               | -O2 -Icore | test/test_sig_vr.cpp core/sig_model/Profile.cpp core/sig_codec/Crc32.cpp core/sig_compile/Events.cpp core/sig_compile/Compile.cpp

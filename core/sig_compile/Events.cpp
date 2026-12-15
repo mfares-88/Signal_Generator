@@ -177,11 +177,108 @@ Status shiftLines(EdgeEvent* ev, size_t n, size_t cap,
   return Status::Ok;
 }
 
+namespace {
+
+// Calls f(rise_angle, width) for every maximal cyclic tooth of the source level, in list order.
+// A tooth is a rising event followed (cyclically) by the next event where the source is LOW.
+template <class F>
+inline void forEachTooth(const EdgeEvent* ev, size_t n, uint8_t src, bool inv, F f) noexcept {
+  for (size_t i = 0; i < n; ++i) {
+    const bool high = ((ev[i].state & src) != 0) != inv;
+    const size_t pi = i == 0 ? n - 1 : i - 1;
+    if (!high || (((ev[pi].state & src) != 0) != inv)) continue;
+    size_t j = i;
+    do { j = j + 1 == n ? 0 : j + 1; } while (((ev[j].state & src) != 0) != inv);
+    f(uint32_t(ev[i].angle), (uint32_t(ev[j].angle) - uint32_t(ev[i].angle)) & 0xFFFFu);
+  }
+}
+
+}  // namespace
+
 Status addVrLines(EdgeEvent* ev, size_t n, size_t cap,
                   const VrSpec& spec, size_t* count) noexcept {
-  // The derivation arrives in gate G5 (plan 13, section 7); until then every call is refused.
-  (void)ev; (void)n; (void)cap; (void)spec; (void)count;
-  return Status::BadArgument;
+  if (count == nullptr) return Status::BadArgument;
+  *count = 0;
+  if (ev == nullptr) return Status::BadArgument;
+  const uint8_t src = spec.src_line;
+  if (src != line::kHallCkp && src != line::kHallCmp1 && src != line::kHallCmp2)
+    return Status::BadArgument;
+  const Status chk = checkEvents(ev, n);
+  if (chk != Status::Ok) return chk;
+  const bool cmp = spec.pair == VrPair::Cmp;
+  const uint8_t pos = cmp ? line::kVrCmpPos : line::kVrCkpPos;
+  const uint8_t neg = cmp ? line::kVrCmpNeg : line::kVrCkpNeg;
+  const uint8_t pairMask = uint8_t(pos | neg);
+  for (size_t i = 0; i < n; ++i)
+    if ((ev[i].state & pairMask) != 0) return Status::BadEvents;
+  const bool inv = spec.src_inverted;
+  const uint8_t first = spec.polarity == VrPolarity::Normal ? pos : neg;    // first half of a tooth
+  const uint8_t second = spec.polarity == VrPolarity::Normal ? neg : pos;
+
+  // Pass 1 (read only): count teeth, refuse a one-unit tooth, size the work.
+  size_t teeth = 0;
+  bool narrow = false;
+  forEachTooth(ev, n, src, inv, [&](uint32_t, uint32_t w) noexcept {
+    ++teeth;
+    if (w / 2 == 0) narrow = true;
+  });
+  if (narrow) return Status::VrToothTooNarrow;
+  if (teeth == 0) {                                  // constant source: nothing to derive
+    if (cap < n) return Status::TooManyEvents;
+    *count = n;
+    return Status::Ok;
+  }
+  const size_t records = n + 3u * teeth;             // change records: the list, then 3 per tooth
+  if (cap < records) return Status::TooManyEvents;
+
+  // Pass 2: append the VR change records after the list. `vr_before` is the pair level just
+  // before angle 0 (the pulse that covers angle 65535, if any).
+  const uint8_t last = ev[n - 1].state;
+  uint8_t vr_before = 0;
+  size_t w_at = n;
+  forEachTooth(ev, n, src, inv, [&](uint32_t r, uint32_t w) noexcept {
+    const uint32_t hw = w / 2;
+    const uint32_t back = (65535u - r) & 0xFFFFu;    // distance from the rise to angle 65535
+    if (back < hw) vr_before = first;
+    else if (back < 2u * hw) vr_before = second;
+    ev[w_at].angle = uint16_t(r);
+    ev[w_at].state = first;
+    ev[w_at].rsvd = 0;
+    ++w_at;
+    ev[w_at].angle = uint16_t(r + hw);
+    ev[w_at].state = uint8_t(first | second);
+    ev[w_at].rsvd = 0;
+    ++w_at;
+    ev[w_at].angle = uint16_t(r + 2u * hw);
+    ev[w_at].state = second;
+    ev[w_at].rsvd = 0;
+    ++w_at;
+  });
+
+  // Pass 3: the list's states become change bits (backwards, so the previous state is intact).
+  for (size_t i = n - 1; i >= 1; --i) ev[i].state = uint8_t(ev[i].state ^ ev[i - 1].state);
+  ev[0].state = uint8_t(ev[0].state ^ last);
+
+  // Pass 4: sort, merge records on one angle by XOR, rebuild the states from the level before 0.
+  std::sort(ev, ev + records, byAngle);
+  uint8_t state = uint8_t(last | vr_before);
+  size_t out = 0;
+  for (size_t i = 0; i < records;) {
+    const uint16_t a = ev[i].angle;
+    uint8_t bits = 0;
+    while (i < records && ev[i].angle == a) {
+      bits = uint8_t(bits ^ ev[i].state);
+      ++i;
+    }
+    if (bits == 0) continue;
+    state = uint8_t(state ^ bits);
+    ev[out].angle = a;
+    ev[out].state = state;
+    ev[out].rsvd = 0;
+    ++out;
+  }
+  *count = out;
+  return Status::Ok;
 }
 
 }  // namespace sig

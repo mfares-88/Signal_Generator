@@ -129,9 +129,6 @@ Status compileProfile(const Profile& p, const CompileOptions& opt,
   if (v != Status::Ok) return v;
   if (opt.vr_cam > 2) return Status::BadArgument;
   if (out == nullptr || cap == 0) return Status::BadArgument;
-  // The VR pairs arrive with gate G5.
-  if (opt.vr_ckp || opt.vr_cam != 0) return Status::BadArgument;
-
   const uint16_t cycle = cycleDegrees(p);
   Sink sink = {out, cap, 0, false};
   uint8_t base = 0;                                  // state just before angle 0
@@ -167,6 +164,19 @@ Status compileProfile(const Profile& p, const CompileOptions& opt,
     out[0].state = base;
     out[0].rsvd = 0;
     w = 1;
+  }
+
+  // VR pairs (section 6.7): CKP first, then the selected cam; a disabled channel adds nothing.
+  if (opt.vr_ckp && p.ch[0].enabled) {
+    const VrSpec spec = {line::kHallCkp, p.ch[0].invert, VrPair::Ckp, p.ch[0].sensor.polarity};
+    const Status s = addVrLines(out, w, cap, spec, &w);
+    if (s != Status::Ok) return s;
+  }
+  if (opt.vr_cam != 0 && p.ch[opt.vr_cam].enabled) {
+    const Channel& c = p.ch[opt.vr_cam];
+    const VrSpec spec = {uint8_t(1u << opt.vr_cam), c.invert, VrPair::Cmp, c.sensor.polarity};
+    const Status s = addVrLines(out, w, cap, spec, &w);
+    if (s != Status::Ok) return s;
   }
   info->count = w;
   info->cycle_deg = cycle;
