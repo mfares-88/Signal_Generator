@@ -5,11 +5,12 @@ description: Loop C - native unit and property tests for the signal core plus a 
 
 # signal-verify
 
-> **Status: partly built (cycle 12).** `tools/run_pipeline.sh --logic` exists and runs every
-> entry of `test/native_tests.manifest`. The parts of the contract below that are **not built**
-> are: the property over the 64 built-in tables, the listed cases, and the virtual-timer run
-> (Phase 3 and Phase 4 of `_1.Plans/11.Master-Execution_plan.md`). Report those parts as
-> NOT-RUN with the reason "not built". A green `--logic` proves only the tests in the manifest.
+> **Status: partly built (cycle 13).** `tools/run_pipeline.sh --logic` runs every entry of
+> `test/native_tests.manifest`. Built: the property over the 64 built-in tables
+> (`test_sig_table_events`) and the listed cases (`test_sig_compile`, `test_sig_vr`,
+> `test_dsl_profile_parity`). **Not built:** the virtual-timer run of the engine scheduling
+> (Phase 4 of `_1.Plans/11.Master-Execution_plan.md`). Report that part as NOT-RUN with the
+> reason "not built". A green `--logic` proves only the tests in the manifest.
 
 ## Purpose
 

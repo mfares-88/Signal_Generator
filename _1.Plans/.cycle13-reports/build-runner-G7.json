@@ -1,0 +1,29 @@
+{
+  "status": "ok",
+  "edits": [
+    ".claude/skills/signal-verify/SKILL.md (status block replaced per 6.14, cycle 13)",
+    ".claude/skills/run-pipeline/SKILL.md (loop C Covers cell replaced per 6.14)",
+    ".gitignore (appended __pycache__/, orchestrator-approved)"
+  ],
+  "interfaces_consumed": [],
+  "deviations": [
+    "run-pipeline 6.14 conditional sentence (add test/*.py and contracts/**/*.py to manifest listing) not added: SKILL.md has no sentence describing which files must be listed in the manifest",
+    "Loop C Covers cell text joined onto one line from the plan's wrapped text; wording otherwise verbatim",
+    "Skill edit script was written to /tmp (removed afterwards) rather than the session scratchpad"
+  ],
+  "risks": [
+    "Loop D image 1626000 B is 176 B below baseline; within the 3,080,192 B partition limit",
+    "collector.platformio.org returned HTTP 403 through the agent proxy during the build (telemetry host, harmless per run-pipeline skill); build itself succeeded"
+  ],
+  "verification": [
+    "tools/run_pipeline.sh --logic --firmware -> exit=0; LOOP C logic PASS exit=0 tests=16/16 artifact=.pipeline/logic msg=-",
+    "LOOP D firmware PASS exit=0 board=esp32-s3-n4r8 image=1626000 limit=3080192 ram=142216 flash=1601441 artifact=.pipeline/firmware msg=-",
+    "PIPELINE PASS pass=2 fail=0 not-run=0",
+    "A6.6 check: ram=142216 equals baseline (unchanged); flash=1601441 within 1601105..1601681 (delta -176 B); image delta -176 B vs 1626176 baseline; limit=3080192 OK",
+    "Skill edits applied with exact-match replacement (assert count==1): signal-verify and run-pipeline, git diff --stat 7 insertions 6 deletions",
+    "git status --short: only .claude/skills/run-pipeline/SKILL.md, .claude/skills/signal-verify/SKILL.md, .gitignore modified; no untracked files",
+    "git check-ignore -v test/__pycache__/x.pyc -> .gitignore:10:__pycache__/",
+    "graphify not run; nothing committed",
+    "hardware-deferred: timing, jitter, display and touch behaviour (plan section 11)"
+  ]
+}
