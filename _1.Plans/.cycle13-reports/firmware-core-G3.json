@@ -1,0 +1,36 @@
+{
+  "status": "ok",
+  "edits": [
+    "test/test_sig_table_events.cpp (new, written first)",
+    "core/sig_compile/Events.h (new, complete as plan 6.3; includes Profile.h for VrPolarity)",
+    "core/sig_compile/Events.cpp (new; addVrLines body returns BadArgument until G5)",
+    "test/native_tests.manifest (+2 lines: '# G3' comment and test_sig_table_events)"
+  ],
+  "interfaces_consumed": [
+    "plan 13 sections 3, 5, 6 common rules, 6.3, 6.5, 6.9, 6.11, 7 (G3), 8.3, 16",
+    "core/sig_model Angle.h, EdgeEvent.h, Status.h, Profile.h; core/sig_codec Crc32.h (frozen, unchanged)",
+    "contracts/fixtures/builtin_tables/builtin_tables.json, contracts/fixtures/builtin_events/builtin_events.json (read only)"
+  ],
+  "deviations": [
+    "Test also covers the fourth raster vector (golden odd_seven, 5 slots) beyond the three T7 lists, and asserts that the slot-start column differs, so each vector discriminates the sampling rule.",
+    "shiftLines returns BadArgument for cap < n and for mask bits outside 0x7F; BadEvents for an invalid list; TooManyEvents when the split record count exceeds cap (list left intact). These cases are not fixed by 6.3 beyond the cap rule."
+  ],
+  "risks": [
+    "shiftLines uses std::sort (allowed by the common rules); purity P10 frame check passed (11 files, 0 violations).",
+    "addVrLines is a stub; a G5 test must replace the BadArgument behaviour.",
+    "Frame measurement is host x86-64 only; the xtensa A7.9 frame check is not run here."
+  ],
+  "verification": [
+    "RED 1 (missing header): g++ ... test/test_sig_table_events.cpp core/sig_codec/Crc32.cpp -> fatal error: sig_compile/Events.h: No such file or directory",
+    "RED 2 (Events.h plus failing stub): test_sig_table_events: 5817 checks, 4190 failure(s); exit 1",
+    "A3.1 g++ -std=c++17 -Wall -Wextra -O2 -Icore ...: 0 bytes of warnings; 'built-ins: 64 tables, 14205 slots, 6100 events, round trip exact'; 'test_sig_table_events: 6115 checks, 0 failure(s)'; exit 0",
+    "A3.2 --events with the edited dizzy_four_cylinder line: FAIL ... T4 event bytes equal fixture [dizzy_four_cylinder]; 2 failure(s); exit 1",
+    "A3.3 tools/run_pipeline.sh --logic: LOOP C logic PASS exit=0 tests=13/13; PIPELINE PASS pass=1 fail=0 not-run=0; exit 0",
+    "for c++17/20/23: g++ -pedantic -Wall -Wextra -Werror -fno-exceptions -fno-rtti -Icore -fsyntax-only core/sig_*/*.cpp: no output",
+    "ASan+UBSan build of the new test (-O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all): 6115 checks, 0 failure(s)",
+    "python3 -I -S test/check_core_purity.py: core-purity-selftest: 36 checks, 0 failure(s); core-purity: 11 files, 0 violation(s)",
+    "no __pycache__ left; git status: M test/native_tests.manifest, ?? core/sig_compile/, ?? test/test_sig_table_events.cpp",
+    "xtensa A7.5 / A7.9, firmware build, graphify, loops A/B/D: NOT-RUN (out of G3 scope by instruction)",
+    "timing, display, touch: hardware-deferred"
+  ]
+}
