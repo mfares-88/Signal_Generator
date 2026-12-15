@@ -6,13 +6,36 @@
 // level just before angle 0. The result is the unique normal-form list of the state function.
 #include "sig_compile/Compile.h"
 
-#include <algorithm>
-
 namespace sig {
 
 namespace {
 
-inline bool byAngle(const EdgeEvent& a, const EdgeEvent& b) noexcept { return a.angle < b.angle; }
+// In-place heap sort by angle: no recursion, O(1) stack. (std::sort is introsort and recurses;
+// its worst-case stack at the largest record counts is about 2.4 KB.) The order of records on one
+// angle is not defined; the merge step that follows is commutative.
+inline void siftDown(EdgeEvent* a, size_t root, size_t n) noexcept {
+  const EdgeEvent v = a[root];
+  for (;;) {
+    size_t c = 2 * root + 1;
+    if (c >= n) break;
+    if (c + 1 < n && a[c].angle < a[c + 1].angle) ++c;
+    if (!(v.angle < a[c].angle)) break;
+    a[root] = a[c];
+    root = c;
+  }
+  a[root] = v;
+}
+
+inline void sortByAngle(EdgeEvent* a, size_t n) noexcept {
+  if (n < 2) return;
+  for (size_t i = n / 2; i-- > 0;) siftDown(a, i, n);
+  for (size_t end = n - 1; end > 0; --end) {
+    const EdgeEvent t = a[0];
+    a[0] = a[end];
+    a[end] = t;
+    siftDown(a, 0, end);
+  }
+}
 
 struct Sink {
   EdgeEvent* out;
@@ -142,7 +165,7 @@ Status compileProfile(const Profile& p, const CompileOptions& opt,
     if (sink.over) return Status::TooManyEvents;
   }
 
-  std::sort(out, out + sink.n, byAngle);
+  sortByAngle(out, sink.n);
   uint8_t state = base;
   size_t w = 0;
   for (size_t i = 0; i < sink.n;) {

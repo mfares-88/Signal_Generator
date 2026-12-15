@@ -19,18 +19,23 @@ ALLOWED_DIRS = {"sig_model", "sig_compile", "sig_codec"}
 ALLOWED_SYSTEM_INCLUDES = {"stdint.h", "stddef.h", "string.h", "type_traits", "algorithm"}
 SOURCE_EXT = (".h", ".cpp")
 FRAME_LIMIT = 512
+# P10b: sections that may be non-empty in a core object (code, constants, toolchain metadata).
+ALLOWED_SECTIONS = (".text", ".rodata", ".comment", ".note", ".eh_frame", ".group",
+                    ".gnu.warning", ".gcc_except_table")
 
 # P7. Prefix entries match the start of an identifier; the rest match a whole identifier.
 P7_PREFIX = ["ESP_", "esp_", "lv_", "LV_", "CONFIG_", "BOARD_", "gpio_", "__builtin_",
              "Arduino", "ARDUINO", "GPIO", "freertos", "FreeRTOS", "IRAM_ATTR", "DRAM_ATTR",
-             "_Float", "__float", "_Decimal"]
+             "_Float", "__float", "_Decimal",
+             "__attribute", "__atomic_", "__sync_"]
 P7_WHOLE = ["malloc", "calloc", "realloc", "free", "new", "delete", "strdup", "strndup",
             "wcsdup", "aligned_alloc", "posix_memalign", "memalign", "valloc", "pvalloc",
             "alloca", "asprintf", "vasprintf", "getline", "getdelim", "realpath", "fopen",
             "fmemopen", "open_memstream", "tmpfile", "make_unique", "make_shared", "allocator",
             "get_temporary_buffer", "stable_sort", "stable_partition", "inplace_merge",
             "float", "double", "float_t", "double_t",
-            "virtual", "throw", "try", "catch", "printf", "thread_local", "mutable"]
+            "virtual", "throw", "try", "catch", "printf", "thread_local", "mutable",
+            "asm", "__asm", "__asm__", "__declspec"]
 # Words that are banned only as a std:: name (std::string, std::function, std::map, std::vector).
 P7_STD = ["vector", "string", "function", "map"]
 
@@ -43,7 +48,14 @@ P9_TYPES = {"bool", "char", "int", "unsigned", "uint8_t", "uint16_t", "uint32_t"
             "int8_t", "int16_t", "int32_t", "int64_t", "size_t"}
 
 IDENT = re.compile(r"(?<![\w])[A-Za-z_]\w*")
-INCLUDE = re.compile(r'^[ \t]*#[ \t]*include[ \t]*([<"])([^>"\n]*)[>"]', re.M)
+INCLUDE = re.compile(r'^[ \t]*#[ \t]*include[ \t]*([<"])([^>"\n]*)[>"][ \t]*$', re.M)
+# Any include-like directive; whatever is not exactly <...> or "..." is rejected (P4).
+INCLUDE_ANY = re.compile(r'^[ \t]*#[ \t]*(?:include_next|include|import)\b[^\n]*', re.M)
+# Attribute namespaces (`[[gnu::section]]`, `[[clang::...]]`).
+ATTR_NS = re.compile(r"(?<![\w])(?:gnu|__gnu__|clang|__clang__)\s*::")
+# P9 helpers: namespace-scope `inline` and `extern` variables.
+KW_INLINE = re.compile(r"(?<![\w])inline(?![\w])")
+KW_EXTERN = re.compile(r"(?<![\w])extern(?![\w])")
 PP_COND = re.compile(r"^[ \t]*#[ \t]*(if|ifdef|ifndef|elif|else|endif)\b", re.M)
 
 
@@ -111,10 +123,53 @@ def p9_violations(code):
         yield m.start(), "static storage or plain static function"
 
 
+def _const_ok(head):
+    """True when a declaration head declares an immutable object: constexpr, or const with every
+    pointer level const too."""
+    if re.search(r"(?<![\w])constexpr(?![\w])", head):
+        return True
+    if not re.search(r"(?<![\w])const(?![\w])", head):
+        return False
+    if "&" in head:
+        return False
+    if "*" in head:
+        return all(re.match(r"\s*const(?![\w])", q) for q in head.split("*")[1:])
+    return True
+
+
+def p9_inline_extern(code):
+    """Yield (pos, reason) for namespace-scope mutable `inline` and `extern` variables. The
+    declaration head is the text up to the first `;`, `{`, `=` or `(`. A head ended by `(` is a
+    function unless the parenthesis opens with a digit, quote, `*` or `&` (constructor-form
+    initialiser, function pointer)."""
+    for m in KW_INLINE.finditer(code):
+        rest = code[m.end():]
+        mh = re.search(r"[;{=(]", rest)
+        if mh is None or re.match(r"\s*namespace(?![\w])", rest):
+            continue
+        head = rest[:mh.start()]
+        if mh.group(0) == "(" and not re.match(r"\(\s*[\d'\"*&]", rest[mh.start():]):
+            continue                                        # a function
+        if not _const_ok(head):
+            yield m.start(), "mutable inline variable"
+    for m in KW_EXTERN.finditer(code):
+        rest = code[m.end():]
+        if re.match(r"\s*\"", rest):
+            continue                                        # linkage specification
+        mh = re.search(r"[;{=]", rest)
+        head = rest[:mh.start()] if mh else rest
+        if not _const_ok(head):
+            yield m.start(), "extern declaration of a mutable object or function"
+
+
 def scan_text_rules(rel, text, add):
     code = strip(text)
     kept = strip(text, keep_strings=True)
     # P4 / P5 on the comment-free text with strings kept
+    for m in INCLUDE_ANY.finditer(kept):
+        if not INCLUDE.match(m.group(0)):
+            add(rel, line_of(kept, m.start()), "P4",
+                "include is not a literal <...> or \"...\": " + m.group(0).strip())
     for m in INCLUDE.finditer(kept):
         kind, name = m.group(1), m.group(2)
         ln = line_of(kept, m.start())
@@ -125,7 +180,7 @@ def scan_text_rules(rel, text, add):
     for m in PP_COND.finditer(code):
         add(rel, line_of(code, m.start()), "P6", "#%s" % m.group(1))
     # P7 (include lines are P4/P5 business)
-    no_inc = INCLUDE.sub(lambda m: " " * len(m.group(0)), code)
+    no_inc = INCLUDE_ANY.sub(lambda m: " " * len(m.group(0)), code)
     for m in IDENT.finditer(no_inc):
         w = m.group(0)
         hit = None
@@ -139,6 +194,8 @@ def scan_text_rules(rel, text, add):
             hit = "std::" + w
         if hit:
             add(rel, line_of(no_inc, m.start()), "P7", hit)
+    for m in ATTR_NS.finditer(no_inc):
+        add(rel, line_of(no_inc, m.start()), "P7", "attribute namespace " + m.group(0).strip())
     # P8
     for ln, line in enumerate(code.split("\n"), 1):
         for m in P8_FLOAT.finditer(line):
@@ -148,14 +205,31 @@ def scan_text_rules(rel, text, add):
     # P9
     for pos, why in p9_violations(code):
         add(rel, line_of(code, pos), "P9", why + ": " + first_line(code, pos))
+    for pos, why in p9_inline_extern(code):
+        add(rel, line_of(code, pos), "P9", why + ": " + first_line(code, pos))
 
 
 def check_includes_resolve(root, rel, text, add):
     kept = strip(text, keep_strings=True)
     for m in INCLUDE.finditer(kept):
         if m.group(1) == '"':
-            if not os.path.isfile(os.path.join(root, m.group(2))):
-                add(rel, line_of(kept, m.start()), "P5", '#include "%s" does not resolve' % m.group(2))
+            name = m.group(2)
+            target = os.path.realpath(os.path.join(root, name))
+            top = os.path.realpath(root)
+            if os.path.commonpath([target, top]) != top:
+                add(rel, line_of(kept, m.start()), "P5", '#include "%s" leaves the core root' % name)
+            elif not os.path.isfile(target):
+                add(rel, line_of(kept, m.start()), "P5", '#include "%s" does not resolve' % name)
+
+
+def check_sections(rel, size_output, add):
+    """Allowlist: a non-empty section is accepted only when it is code or read-only data."""
+    for line in size_output.split("\n"):
+        f = line.split()
+        if len(f) >= 2 and f[0] not in ("section", "Total") and f[1].isdigit() and int(f[1]) != 0:
+            name = f[0]
+            if not any(name == a or name.startswith(a + ".") for a in ALLOWED_SECTIONS):
+                add(rel, 0, "P10", "section %s (%s B) is not in the allowed set" % (name, f[1]))
 
 
 def p10(root, cpps, add):
@@ -197,13 +271,7 @@ def p10(root, cpps, add):
             if r.returncode != 0:
                 add(rel, 0, "P10", "size failed: " + r.stderr.strip()[:200])
                 continue
-            for line in r.stdout.split("\n"):
-                f = line.split()
-                if len(f) >= 2 and f[0].startswith((".data", ".bss", ".tdata", ".tbss",
-                                                    ".init_array", ".fini_array", ".ctors",
-                                                    ".dtors")):
-                    if f[1].isdigit() and int(f[1]) != 0:
-                        add(rel, 0, "P10", "static storage: section %s is %s B" % (f[0], f[1]))
+            check_sections(rel, r.stdout, add)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
 
@@ -281,6 +349,51 @@ int useIt(const P& p) noexcept {
 }
 }
 """
+
+# Gap cases (G8 independence review): each must be rejected with the named rule. Each one was
+# accepted by the checker at bda0429. (name, rule, files)
+def _h(body):
+    return {"sig_model/X.h": "#pragma once\n#include <stdint.h>\n" + body + "\n"}
+
+
+def _c(body):
+    return {"sig_model/X.cpp": "#include <stdint.h>\n" + body + "\n"}
+
+
+GAP_CASES = [
+    ("P10 .noinit section", "P10",
+     _c('__attribute__((section(".noinit"))) int c;\nint g() { return ++c; }')),
+    ("P10 custom section", "P10",
+     _c('__attribute__((section(".mydata"))) int c = 5;\nint g() { return ++c; }')),
+    ("P10 section name without a dot", "P10",
+     _c('__attribute__((section("noinit"))) int c;\nint g() { return ++c; }')),
+    ("P9 inline function pointer variable", "P9", _h("inline int (*fp)(int) = 0;")),
+    ("P5 include escapes core root", "P5",
+     {"sig_model/X.h": '#pragma once\n#include "../outside.h"\n', "../outside.h": "#pragma once\n"}),
+    ("P5 absolute include", "P5",
+     {"sig_model/X.h": '#pragma once\n#include "/proc/self/cmdline"\n'}),
+    ("P9 header inline variable", "P9", _h("inline int g = 0;")),
+    ("P9 header inline braced variable", "P9", _h("inline uint32_t g{5};")),
+    ("P9 header inline variable, constructor form", "P9", _h("inline int g(5);")),
+    ("P9 inline pointer to mutable data", "P9", _h("inline const char* p = 0;")),
+    ("P9 header extern variable", "P9", _h("extern int g;")),
+    ("P9 header extern array", "P9", _h("extern uint8_t buf[4];")),
+    ("P9 source extern variable", "P9", _c("extern int g;\nint f() { return g; }")),
+    ("P7 __attribute__", "P7", _h("struct A { int x; } __attribute__((packed));")),
+    ("P7 [[gnu::", "P7", _h('[[gnu::section(".x")]] inline int f() { return 1; }')),
+    ("P7 __atomic builtin", "P7", _h("inline int f(int* x) { return __atomic_load_n(x, 0); }")),
+    ("P7 __sync builtin", "P7", _h("inline int f(int* x) { return __sync_fetch_and_add(x, 1); }")),
+    ("P7 asm", "P7", _h('inline void f() { asm volatile("nop"); }')),
+    ("P4 include of a macro", "P4", _h("#include HEADER_NAME")),
+    ("P4 include of a macro that names a banned header", "P4", _h("#define H <stdio.h>\n#include H")),
+    ("P4 include with line continuation", "P4", _h("#include \\\n<stdio.h>")),
+]
+
+GAP_CLEAN = [
+    ("const inline and extern variables are allowed",
+     _h("inline constexpr int kA = 1;\ninline const int kB = 2;\nextern const int kC;\n"
+        "inline const char* const kD = 0;\ninline int f() { return kA; }")),
+]
 
 
 def run_selftest():
@@ -373,6 +486,10 @@ def run_selftest():
     results.append(("violation carries file and line", ok))
     if not ok:
         print("SELFTEST FAIL violation carries file and line: %s" % viol)
+    for name, rule, files in GAP_CASES:
+        expect_rule("gap: " + name, rule, files)
+    for name, files in GAP_CLEAN:
+        expect_clean("gap: " + name, files)
     shutil.rmtree(base, ignore_errors=True)
     failures = sum(1 for _, ok in results if not ok)
     print("core-purity-selftest: %d checks, %d failure(s)" % (len(results), failures))

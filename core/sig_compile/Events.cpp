@@ -1,14 +1,37 @@
 // Event-list functions (plan 13, section 6.3). Standard library only, no heap, no static storage.
 #include "sig_compile/Events.h"
 
-#include <algorithm>
-
 namespace sig {
 
 namespace {
 constexpr uint32_t kMaxSlots = 32768u;
 
-inline bool byAngle(const EdgeEvent& a, const EdgeEvent& b) noexcept { return a.angle < b.angle; }
+// In-place heap sort by angle: no recursion, O(1) stack. (std::sort is introsort and recurses;
+// its worst-case stack at the largest record counts is about 2.4 KB.) The order of records on one
+// angle is not defined; the merge step that follows is commutative.
+inline void siftDown(EdgeEvent* a, size_t root, size_t n) noexcept {
+  const EdgeEvent v = a[root];
+  for (;;) {
+    size_t c = 2 * root + 1;
+    if (c >= n) break;
+    if (c + 1 < n && a[c].angle < a[c + 1].angle) ++c;
+    if (!(v.angle < a[c].angle)) break;
+    a[root] = a[c];
+    root = c;
+  }
+  a[root] = v;
+}
+
+inline void sortByAngle(EdgeEvent* a, size_t n) noexcept {
+  if (n < 2) return;
+  for (size_t i = n / 2; i-- > 0;) siftDown(a, i, n);
+  for (size_t end = n - 1; end > 0; --end) {
+    const EdgeEvent t = a[0];
+    a[0] = a[end];
+    a[end] = t;
+    siftDown(a, 0, end);
+  }
+}
 }  // namespace
 
 Status checkEvents(const EdgeEvent* ev, size_t n) noexcept {
@@ -151,7 +174,7 @@ Status shiftLines(EdgeEvent* ev, size_t n, size_t cap,
   }
 
   // 3. Sort by angle, merge records on one angle, and rebuild the states from `base`.
-  std::sort(ev, ev + records, byAngle);
+  sortByAngle(ev, records);
   uint8_t state = base;
   size_t out = 0;
   for (size_t i = 0; i < records;) {
@@ -260,7 +283,7 @@ Status addVrLines(EdgeEvent* ev, size_t n, size_t cap,
   ev[0].state = uint8_t(ev[0].state ^ last);
 
   // Pass 4: sort, merge records on one angle by XOR, rebuild the states from the level before 0.
-  std::sort(ev, ev + records, byAngle);
+  sortByAngle(ev, records);
   uint8_t state = uint8_t(last | vr_before);
   size_t out = 0;
   for (size_t i = 0; i < records;) {
