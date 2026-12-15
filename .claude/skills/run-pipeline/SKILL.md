@@ -50,9 +50,17 @@ test or a check.
 Interpreter: `python3` from `PATH`, must be Python 3.8 or newer (checked with `python3 -I -S`).
 Otherwise loop C is NOT-RUN with the reason; it is never passed.
 
-Fail-closed checks: loop C FAILs if a test modifies tracked files, if a manifest `python` entry
-does not list exactly one `.py` file, or if a manifest run argument starts with `--write`. Any
-loop that prints other than exactly one `LOOP` line makes the pipeline FAIL.
+Fail-closed checks: loop C FAILs if a test modifies tracked files. Any loop that prints other
+than exactly one `LOOP` line makes the pipeline FAIL. Manifest rules (`tools/run_pipeline.sh`):
+
+- Listing: every file matched by `test/test_*.cpp`, `tools/capture/test_*.py`, `test/*.py` or
+  `contracts/**/*.py` (`find contracts -name '*.py'`) must appear in field 3 (sources or script)
+  of an entry in `test/native_tests.manifest`. An unlisted file FAILs loop C with
+  `<file> is not listed in test/native_tests.manifest`. Flags and run arguments do not count.
+- A `python` entry must list exactly one `.py` file in field 3, else FAIL with
+  `<name>: python entry must list exactly one script`.
+- A run argument (field 4) starting with `--write` FAILs with
+  `<name>: --write is not allowed in run arguments`.
 
 Cloud sessions: loop D trusts the session's proxy CA through `tools/cloud/pio_trust_proxy.sh`
 and retries once on `CERTIFICATE_VERIFY_FAILED`. Certificate verification is never disabled.
