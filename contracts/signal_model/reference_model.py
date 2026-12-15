@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Reference model of the signal core - executable form of plan 13 (revision 2), section 6.
+"""Reference model of the signal core - executable form of plan 13 (revision 3), section 6.
 
 Design-time original, written by the architect as an attachment of
 `_1.Plans/13.Phase3-Signal-Core_plan.md`. At the contract gate (plan 13, G2) `firmware-core`
@@ -12,12 +12,17 @@ What it is for
       contracts/fixtures/profile_records/profile_records.json
     The C++ tests only compare against them; they have no way to rewrite them.
   * Loop C runs the landed copy with --check-fixtures, so a hand-edited fixture fails the gate.
+    That run also checks this model's one input, contracts/fixtures/builtin_tables/
+    builtin_tables.json: every field it can recompute, and the SHA-256 of the whole file.
 
 What it is not
   * It is not a second compiler for any product. Nothing ships it, nothing imports it. The one
     compiler is `core/sig_compile` (master plan, section 2).
   * It is not a template for the C++ code. It paints a 65,536-entry level array per output line,
     which the firmware core cannot and must not do; the core works on edge lists.
+  * It has no in-memory Profile struct. The rules for the bytes a record does not carry (text
+    bytes after the terminator, unused pool words, struct padding: plan 13, section 6.4) exist
+    only in the C++ and are tested there.
 
 Owner: the architect. A change here is a contract change (skill `architecture-contracts`).
 Python 3.8+, standard library only. Run from the repository root (FILE = this file's path):
@@ -25,7 +30,8 @@ Python 3.8+, standard library only. Run from the repository root (FILE = this fi
   python3 -I -S FILE --selfcheck                    every number quoted in plan 13
   python3 -I -S FILE --emit builtin_events          fixture bytes on standard output
   python3 -I -S FILE --emit profile_records         fixture bytes on standard output
-  python3 -I -S FILE --check-fixtures               committed fixtures equal the reference
+  python3 -I -S FILE --check-fixtures               the three fixtures: the built-in tables are
+                                                    intact, the two golden files equal this model
 """
 import hashlib
 import json
@@ -38,6 +44,8 @@ HALF = 32768
 # Output line bits of EdgeEvent.state (plan 13, section 6.2).
 HALL_CKP, HALL_CMP1, HALL_CMP2 = 0x01, 0x02, 0x04
 VR_CKP_P, VR_CKP_N, VR_CMP_P, VR_CMP_N = 0x08, 0x10, 0x20, 0x40
+VR_PAIRS = (VR_CKP_P | VR_CKP_N, VR_CMP_P | VR_CMP_N)      # 0x18, 0x60
+ALL_LINES = 0x7F
 
 # Status codes (plan 13, section 6.1). VrOverlap is reserved: v1 cannot produce it.
 ST = {
@@ -142,11 +150,32 @@ def expand(ev):
     return out
 
 
-def shift_lines(ev, line_mask, delta):
-    """Delay the lines in line_mask by delta binary-angle units; other lines unchanged."""
+def shift_levels(ev, line_mask, delta):
+    """The bare transform S'(a) = (S(a) & ~mask) | (S(a - delta) & mask), with no check at all."""
     lv = expand(ev)
     out = [(lv[a] & ~line_mask) | (lv[(a - delta) & 0xFFFF] & line_mask) for a in range(CYCLE)]
     return events_from_levels(out)
+
+
+def mask_splits_vr_pair(line_mask):
+    """True if the mask holds exactly one of the two lines of a VR pair."""
+    return any((line_mask & pair) not in (0, pair) for pair in VR_PAIRS)
+
+
+def shift_lines(ev, line_mask, delta):
+    """Delay the lines in line_mask by delta binary-angle units; other lines unchanged.
+
+    Order of checks is part of the contract (plan 13, section 6.3). The two lines of a VR pair
+    move together or not at all: with one of them delayed, a list that satisfies EV6 can turn
+    into one with both pins HIGH. With the mask rule and a valid input the result is always a
+    valid list, because both bits of a pair then come from the same input state."""
+    if line_mask & ~ALL_LINES or mask_splits_vr_pair(line_mask):
+        raise SigError("BadArgument")
+    if not check_events(ev):
+        raise SigError("BadEvents")
+    out = shift_levels(ev, line_mask, delta & 0xFFFF)
+    assert check_events(out)
+    return out
 
 
 # ---------------------------------------------------------------- profile model
@@ -510,6 +539,9 @@ def recrc(body):
 # ---------------------------------------------------------------- fixtures
 
 TABLES = "contracts/fixtures/builtin_tables/builtin_tables.json"
+# The input of this model. A new or changed built-in table is a contract change: this constant,
+# builtin_events.json and plan 13 section 6.10 change together.
+TABLES_SHA256 = "d881886aec39c63cffa85caf4dc51dca39856eaf6b479d582a9abfb8c90c36bc"
 EVENTS_FIXTURE = "contracts/fixtures/builtin_events/builtin_events.json"
 RECORDS_FIXTURE = "contracts/fixtures/profile_records/profile_records.json"
 
@@ -517,6 +549,55 @@ RECORDS_FIXTURE = "contracts/fixtures/profile_records/profile_records.json"
 def load_tables():
     with open(TABLES, "rb") as fh:
         return json.loads(fh.read().decode("ascii"))["patterns"]
+
+
+def check_tables():
+    """Defects of builtin_tables.json, one text each; an empty list means the file is intact.
+
+    The file is written by cycle 12 and compared with lib/patterns by test_builtin_tables_golden.
+    This model only reads it. Every field that the table bytes determine is recomputed here, and
+    the whole file is compared with a pinned hash: a change of any byte, also in a field the
+    derivation never looks at (rpm_scaler_f32, a crc32 field), is reported by --check-fixtures."""
+    try:
+        with open(TABLES, "rb") as fh:
+            raw = fh.read()
+    except OSError as e:
+        return ["cannot read %s: %s" % (TABLES, e)]
+    bad = []
+    try:
+        doc = json.loads(raw.decode("ascii"))
+        pats = doc["patterns"]
+        if doc["format"] != "siggen.builtin_tables" or doc["version"] != 1:
+            bad.append("format / version is not siggen.builtin_tables 1")
+        if doc["count"] != len(pats):
+            bad.append("count %d, but %d patterns" % (doc["count"], len(pats)))
+        if doc["total_slots"] != sum(x["slot_count"] for x in pats):
+            bad.append("total_slots %d, but the slot counts add up to %d"
+                       % (doc["total_slots"], sum(x["slot_count"] for x in pats)))
+        if len(set(x["name_key"] for x in pats)) != len(pats):
+            bad.append("name_key values are not unique")
+        for i, x in enumerate(pats):
+            who = "pattern %d (%s)" % (i, x["name_key"])
+            tbl = bytes.fromhex(x["table_hex"])
+            if x["legacy_index"] != i:
+                bad.append("%s: legacy_index %d" % (who, x["legacy_index"]))
+            if not 1 <= len(tbl) <= 32768 or x["slot_count"] != len(tbl):
+                bad.append("%s: slot_count %d, table has %d bytes" % (who, x["slot_count"], len(tbl)))
+            if x["degrees"] not in (360, 720):
+                bad.append("%s: degrees %d" % (who, x["degrees"]))
+            lines = 0
+            for b in tbl:
+                lines |= b
+            if lines & ~0x07 or x["channel_mask"] != lines:
+                bad.append("%s: channel_mask %d, table bytes use lines 0x%02x" % (who, x["channel_mask"], lines))
+            if x["crc32"] != "%08x" % zlib.crc32(tbl):
+                bad.append("%s: crc32 field %s, table bytes give %08x" % (who, x["crc32"], zlib.crc32(tbl)))
+    except (ValueError, KeyError, TypeError) as e:
+        bad.append("not a siggen.builtin_tables document: %s: %s" % (type(e).__name__, e))
+    have = hashlib.sha256(raw).hexdigest()
+    if have != TABLES_SHA256:
+        bad.append("sha256 %s, pinned %s (%d bytes)" % (have, TABLES_SHA256, len(raw)))
+    return ["%s: %s" % (TABLES, t) for t in bad]
 
 
 def render_builtin_events():
@@ -666,6 +747,36 @@ def negative_records():
     mut("sym_fields_past_body", "min_symmetric", "RecBadLayout", lambda b: b[:-2])
     mut("edge_count_past_body", "min_record_17", "RecBadLayout", lambda b: b[:-1])
     mut("run_count_past_body", "sixty_minus_two", "RecBadLayout", lambda b: b[:-5])
+    # Revision 3: a field that runs past the body but NOT past the record. A decoder that lacks
+    # one "past the body" check then reads CRC bytes as content. Nothing is read outside the
+    # record, so no sanitizer is needed to see it: the status is no longer RecBadLayout. Where
+    # the wrong status depends on a CRC byte, the phase of the first channel is the free value:
+    # the lowest phase whose CRC has the stated property is taken.
+    mut("name_past_body", "min_record_16", "RecBadLayout", setb(4, 7))
+
+    def raw(name, make, crc_ok):
+        for phase in range(CYCLE):
+            rec = recrc(make(bytes((phase & 0xFF, phase >> 8))))
+            if crc_ok(rec[-4:]):
+                out.append((name, rec, "RecBadLayout"))
+                return
+        raise AssertionError("no phase gives %s its CRC property" % name)
+
+    two = bytes((0x50, 0x01, 0x03, 0x01, 0x00, 0x00, 0x61))         # CKP and CMP1 present, key "a"
+    # CMP1 has no byte at all: its cfg would be CRC byte 0, whose mode bits say 3 (BadMode)
+    raw("second_channel_absent", lambda ph: two + b"\x00" + ph + b"\x01\x00\x01\x02",
+        lambda crc: crc[0] & 3 == 3)
+    # CKP symmetric ends after `teeth`: duty would be CRC bytes 0-1 and CMP1's cfg CRC byte 2
+    raw("sym_cut_second_channel_absent", lambda ph: two + b"\x00" + ph + b"\x01\x00",
+        lambda crc: crc[2] & 3 == 3)
+    # CKP windows, 2 edges claimed, 1 present: edge 2 would be CRC bytes 0-1, CMP1's cfg byte 2
+    raw("edges_cut_second_channel_absent", lambda ph: two + b"\x02" + ph + b"\x02\x00\x10\x00",
+        lambda crc: crc[2] & 3 == 3)
+    # CKP fills the pool (512 edges); CMP1 missing-tooth without its run count: the count would
+    # be CRC byte 0, and any count above 0 is then a PoolOverflow
+    full = b"\x02\x00\x00\x00\x02" + b"".join(bytes((k & 0xFF, k >> 8)) for k in range(512))
+    raw("run_count_absent_pool_full", lambda ph: two + full + b"\x01" + ph + b"\x01\x00\x01\x02",
+        lambda crc: crc[0] >= 1)
     # texts
     mut("key_bad_char", hm, "BadKey", setb(6, 0x2D))
     mut("key_nul", hm, "BadKey", setb(7, 0x00))
@@ -703,6 +814,11 @@ def negative_records():
         b += b"".join(bytes((k & 0xFF, k >> 8)) for k in range(400))
         b += bytes((0x02, 0, 0, 200, 0)) + b"".join(bytes((k & 0xFF, k >> 8)) for k in range(200))
     mut("pool_overflow_second_channel", "min_record_16", "PoolOverflow", two_channels)
+    # The same property for a record that was already in revision 2: with the "edge count past
+    # the body" check missing, the count's high byte is CRC byte 0 and must exceed the pool.
+    by_name = dict((n, b) for n, b, _ in out)
+    assert by_name["edge_count_past_body"][-4] >= 3
+    assert len(by_name) == len(out)
     return out
 
 
@@ -767,6 +883,43 @@ def raster_vectors():
             ("win_3000_30000", win([3000, 30000]), 8),
             ("win_9000_17000", win([9000, 17000]), 4),
             ("odd_seven", dict(golden_profiles())["odd_seven"], 5)]
+
+
+def shift_vectors():
+    """Rows of the shift table in plan 13, section 6.9: name, events, line mask, delta."""
+    pair = [(0, 0x08), (100, 0x10), (200, 0x00)]                   # a bare VR CKP pulse
+    vr = [(0, 0x09), (16384, 0x11), (32768, 0x00)]                 # small vector "VR centre"
+    cam = [(0, 0x01), (8192, 0x25), (12288, 0x45), (16384, 0x00), (32768, 0x01), (49152, 0x00)]
+    wrap = [(5000, 0x00), (60000, 0x09), (65268, 0x11)]            # small vector, tooth across the wrap
+    both = [(0, 0x18), (100, 0x00)]                                # violates EV6
+    return [
+        ("pair_whole", pair, 0x18, 150),
+        ("pair_whole_across_wrap", pair, 0x18, 65436),
+        ("pair_pos_only", pair, 0x08, 150),
+        ("pair_neg_only", pair, 0x10, 150),
+        ("pair_pos_only_delta_0", pair, 0x08, 0),
+        ("mask_bit_7", pair, 0x98, 150),
+        ("hall_only", vr, 0x01, 100),
+        ("ckp_pair_only", vr, 0x18, 8192),
+        ("ckp_hall_and_pair", vr, 0x19, 8192),
+        ("ckp_hall_and_pos_only", vr, 0x09, 8192),
+        ("cmp_pair_and_cmp2", cam, 0x64, 60000),
+        ("cmp_pair_only", cam, 0x60, 4096),
+        ("cmp_pos_only", cam, 0x20, 1),
+        ("cmp2_and_neg_only", cam, 0x44, 1),
+        ("wrap_tooth_all_lines", wrap, 0x7F, 1000),
+        ("input_both_pins_high", both, 0x7F, 1),
+        ("input_both_pins_high_mask_0", both, 0x00, 1),
+        ("input_not_increasing", [(100, 0x01), (50, 0x00)], 0x01, 1),
+        ("split_mask_and_bad_input", both, 0x08, 1),
+    ]
+
+
+def shift_result(ev, mask, delta):
+    try:
+        return "Ok", shift_lines(ev, mask, delta)
+    except SigError as e:
+        return e.name, None
 
 
 def crank_lane_720(tbl):
@@ -908,12 +1061,64 @@ def selfcheck():
             if len(t) % 2 or lane0[:h] != lane0[h:]:
                 odd.append(x["name_key"])
     print("  720-degree built-ins whose crank lane is not 360-periodic: %s" % odd)
+    # 10. shiftLines on lists that carry VR lines (revision 3)
+    pair = [(0, 0x08), (100, 0x10), (200, 0x00)]
+    broken = shift_levels(pair, 0x08, 150)        # the bare transform, one pin of the pair delayed
+    assert broken == [(100, 0x10), (150, 0x18), (200, 0x08), (250, 0x00)] and not check_events(broken)
+    print("  shift without the mask rule: %s -> EV6 violated" % " ".join("%d:%02x" % e for e in broken))
+    for name, ev, mask, delta in shift_vectors():
+        status, got = shift_result(ev, mask, delta)
+        txt = " ".join("%d:%02x" % e for e in got) if got else "status %s (%d)" % (status, ST[status])
+        print("  shift %-28s %-44s mask=%02x delta=%-5d  %s"
+              % (name, " ".join("%d:%02x" % e for e in ev), mask, delta, txt))
+    tally = {}
+    for mask in range(256):
+        want = "BadArgument" if (mask & 0x80 or mask_splits_vr_pair(mask)) else "Ok"
+        for delta in (0, 1, 150):
+            status, got = shift_result(pair, mask, delta)
+            assert status == want, (mask, delta, status)
+            if got is not None and (delta == 0 or mask == 0):
+                assert got == pair
+            if got is not None:
+                back = shift_lines(got, mask, (CYCLE - delta) & 0xFFFF)
+                assert back == pair, (mask, delta)
+        tally[want] = tally.get(want, 0) + 1
+    print("  shift masks 0..255 on the bare pulse: %d Ok (every result a valid list, and restored by "
+          "the opposite shift), %d BadArgument" % (tally["Ok"], tally["BadArgument"]))
+    shifted = 0
+    for name, p in golden_profiles():
+        vck, vcam = vr_options(name)
+        try:
+            _, evv = compile_profile(p, vr_ckp=vck, vr_cam=vcam)
+        except SigError:
+            continue
+        for mask in (0x18, 0x60, 0x19, 0x78, 0x7F):
+            assert check_events(shift_lines(evv, mask, 32768 + 1))
+            shifted += 1
+    print("  golden profiles with VR lines, pair-whole masks: %d shifts, every result a valid list" % shifted)
+    # 11. the input of this model
+    tb = check_tables()
+    for t in tb:
+        print("  FAIL " + t)
+    assert not tb
+    with open(TABLES, "rb") as fh:
+        raw = fh.read()
+    print("builtin_tables bytes=%d lines=%d sha256=%s" % (len(raw), raw.count(b"\n"), hashlib.sha256(raw).hexdigest()))
     print("selfcheck ok")
 
 
 def check_fixtures():
     failures = 0
-    for path, data in ((EVENTS_FIXTURE, render_builtin_events()), (RECORDS_FIXTURE, render_profile_records())):
+    for text in check_tables():
+        print("FAIL " + text)
+        failures += 1
+    for path, render in ((EVENTS_FIXTURE, render_builtin_events), (RECORDS_FIXTURE, render_profile_records)):
+        try:
+            data = render()
+        except (SigError, AssertionError, ValueError, KeyError, TypeError, OSError) as e:
+            print("FAIL %s cannot be derived: %s: %s" % (path, type(e).__name__, e))
+            failures += 1
+            continue
         try:
             with open(path, "rb") as fh:
                 have = fh.read()
@@ -936,7 +1141,7 @@ def check_fixtures():
         if got != status:
             print("FAIL negative record %s: %s, expected %s" % (name, got, status))
             failures += 1
-    print("sig-reference: 2 fixtures, %d failure(s)" % failures)
+    print("sig-reference: 3 fixtures, %d failure(s)" % failures)
     return 1 if failures else 0
 
 

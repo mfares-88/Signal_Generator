@@ -45,4 +45,5 @@ bool            utf8WellFormed(const uint8_t* s, size_t len) noexcept;
 Status          checkKeyBytes(const uint8_t* s, size_t len) noexcept;    // Ok or BadKey
 Status          checkTextBytes(const uint8_t* s, size_t len) noexcept;   // Ok or BadText
 Status          validateProfile(const Profile& p) noexcept;
+bool            profilesEqual(const Profile& a, const Profile& b) noexcept;   // field by field; never memcmp two Profiles
 }  // namespace sig

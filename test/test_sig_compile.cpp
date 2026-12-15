@@ -647,6 +647,25 @@ static void testCapacity() {
   bad = p;
   bad.ch[0].teeth = 0;
   CHECK(compileProfile(bad, o, buf, 16, &info) == Status::BadTeeth);
+  // Revision 3 (I17, D34): a dirty text tail or a dirty unused pool word is NotCanonical, with
+  // info {0, 0} and a work bound of 0.
+  Profile h;
+  CHECK(buildGolden(4, &h));                    // sixty_minus_two_halfmoon
+  CHECK(compileWorkBound(h, o) > 0);
+  Profile dirty = h;
+  dirty.key[strlen(dirty.key) + 1] = 'x';       // one byte after the key terminator
+  info = {5, 5};
+  CHECK(compileProfile(dirty, o, buf, 16, &info) == Status::NotCanonical);
+  CHECK_EQ(info.count, 0);
+  CHECK_EQ(info.cycle_deg, 0);
+  CHECK_EQ(compileWorkBound(dirty, o), 0);
+  dirty = h;
+  dirty.pool[511] = 1;                          // an unused pool word
+  info = {5, 5};
+  CHECK(compileProfile(dirty, o, buf, 16, &info) == Status::NotCanonical);
+  CHECK_EQ(info.count, 0);
+  CHECK_EQ(info.cycle_deg, 0);
+  CHECK_EQ(compileWorkBound(dirty, o), 0);
   // A VR channel selector out of range.
   CompileOptions vo;
   vo.vr_cam = 3;

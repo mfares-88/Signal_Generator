@@ -1,6 +1,6 @@
 # profile_records fixture
 
-`profile_records.json` holds the golden encodings of the 13 golden profiles (`records`) and 52
+`profile_records.json` holds the golden encodings of the 13 golden profiles (`records`) and 57
 CRC-valid or deliberately damaged records with the status the decoder must return
 (`negative_records`), for the profile record format of
 `contracts/profile_record/README.md` (plan 13, sections 6.8 to 6.10). It is produced only by the
@@ -8,12 +8,12 @@ reference model `contracts/signal_model/reference_model.py`; no C++ program can 
 
 ## Format
 
-ASCII, LF line endings, written and read in binary mode, 77 lines, 20,714 bytes. One record per
+ASCII, LF line endings, written and read in binary mode, 82 lines, 23,315 bytes. One record per
 line: `records` carry `name`, `length`, `record_hex`; `negative_records` carry `name`, `status`
 (the numeric `Status` of section 6.1) and `record_hex`. Every negative record has a valid CRC
 unless its name says otherwise, so each reaches the decoder check it is meant for.
 
-SHA-256: `ffd48202976ae293332677c8b46df8e409fcfd91f1ddb4f2ee40bf3429216e31`.
+SHA-256: `dcc5c4be0fd555c0211a5a89002e180491f77bd3202978123659b092a254f5e2`.
 
 ## Emit and check
 

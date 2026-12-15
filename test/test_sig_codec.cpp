@@ -46,6 +46,31 @@ static std::string hexOf(const uint8_t* b, size_t n) {
 static Profile g_p, g_q;                // too large for small stacks: static test storage
 static uint8_t g_buf[kMaxRecordBytes + 64];
 
+// X4 (D38): the profile that the negatives, the bit flips and the prefixes are decoded into is
+// the first member of this struct; a decoder that writes past the Profile changes the guard and
+// the test prints FAIL lines instead of crashing.
+static struct Guarded { Profile p; uint8_t guard[2048]; } g_gd;
+
+static Status decodeGuarded(const uint8_t* b, size_t n, const char* name) {
+  memset(&g_gd.p, 0x55, sizeof g_gd.p);
+  memset(g_gd.guard, 0xC3, sizeof g_gd.guard);
+  const Status s = decodeProfile(b, n, &g_gd.p);
+  int changed = 0;
+  for (uint8_t v : g_gd.guard) changed += v != 0xC3;
+  ++checks();
+  if (changed != 0) {
+    char msg[200];
+    snprintf(msg, sizeof msg, "%s: write past the Profile (%d guard bytes changed)", name, changed);
+    fail(__FILE__, __LINE__, msg);
+  }
+  return s;
+}
+
+static bool allBytes(const uint8_t* b, size_t n, uint8_t v) {
+  for (size_t i = 0; i < n; ++i) if (b[i] != v) return false;
+  return true;
+}
+
 static int goldenIndex(const std::string& name) {
   for (int i = 0; i < kGoldenCount; ++i) if (name == goldenName(i)) return i;
   return -1;
@@ -53,7 +78,8 @@ static int goldenIndex(const std::string& name) {
 
 static void testRecords(const RecordFixture& fx) {
   CHECK_EQ(fx.records.size(), kGoldenCount);
-  CHECK_EQ(fx.negatives.size(), 52);
+  CHECK_EQ(fx.records.size(), 13);                               // X1
+  CHECK_EQ(fx.negatives.size(), 57);
   for (const FixtureRecord& r : fx.records) {
     const int gi = goldenIndex(r.name);
     if (gi < 0) { FAILMSG("fixture record has no golden profile"); continue; }
@@ -80,7 +106,7 @@ static void testRecords(const RecordFixture& fx) {
     memset(&g_p, 0x55, sizeof g_p);
     const Status ds = decodeProfile(r.bytes.data(), r.bytes.size(), &g_p);
     CHECK_EQ((int)ds, (int)Status::Ok);
-    CHECK(memcmp(&g_p, &golden, sizeof g_p) == 0);
+    CHECK(profilesEqual(g_p, golden));                  // X2: never memcmp over a Profile
     size_t len2 = 0;
     CHECK_EQ((int)encodeProfile(g_p, g_buf, sizeof g_buf, &len2), (int)Status::Ok);
     CHECK(len2 == r.bytes.size() && memcmp(g_buf, r.bytes.data(), len2) == 0);
@@ -89,8 +115,7 @@ static void testRecords(const RecordFixture& fx) {
 
 static void testNegatives(const RecordFixture& fx) {
   for (const FixtureRecord& r : fx.negatives) {
-    memset(&g_p, 0x55, sizeof g_p);
-    const Status s = decodeProfile(r.bytes.data(), r.bytes.size(), &g_p);
+    const Status s = decodeGuarded(r.bytes.data(), r.bytes.size(), r.name.c_str());
     ++checks();
     if ((int)s != (int)r.status) {
       char msg[200];
@@ -99,7 +124,7 @@ static void testNegatives(const RecordFixture& fx) {
       fail(__FILE__, __LINE__, msg);
     }
     ++checks();
-    if (!allZero(&g_p, sizeof g_p)) {
+    if (!allZero(&g_gd.p, sizeof g_gd.p)) {
       char msg[200];
       snprintf(msg, sizeof msg, "negative %s: output profile not all-zero", r.name.c_str());
       fail(__FILE__, __LINE__, msg);
@@ -116,19 +141,19 @@ static void testFlipsAndPrefixes(const RecordFixture& fx) {
         b[i] ^= uint8_t(1u << bit);
         ++flips;
         ++checks();
-        const Status s = decodeProfile(b.data(), b.size(), &g_p);
+        const Status s = decodeGuarded(b.data(), b.size(), r.name.c_str());
         if (s == Status::Ok) {
           char msg[160];
           snprintf(msg, sizeof msg, "bit flip accepted: %s byte %zu bit %d", r.name.c_str(), i, bit);
           fail(__FILE__, __LINE__, msg);
-        } else if (!allZero(&g_p, sizeof g_p)) {
+        } else if (!allZero(&g_gd.p, sizeof g_gd.p)) {
           fail(__FILE__, __LINE__, "bit flip: output not all-zero");
         }
         b[i] ^= uint8_t(1u << bit);
       }
     for (size_t n = 0; n < r.bytes.size(); ++n) {          // every proper prefix
       ++checks();
-      if (decodeProfile(r.bytes.data(), n, &g_p) == Status::Ok) {
+      if (decodeGuarded(r.bytes.data(), n, r.name.c_str()) == Status::Ok) {
         char msg[160];
         snprintf(msg, sizeof msg, "prefix accepted: %s length %zu", r.name.c_str(), n);
         fail(__FILE__, __LINE__, msg);
@@ -150,9 +175,63 @@ static void testRandomRoundTrip() {
     CHECK_EQ((int)encodeProfile(g_p, a, sizeof a, &la), (int)Status::Ok);
     CHECK_EQ(la, need);
     CHECK_EQ((int)decodeProfile(a, la, &g_q), (int)Status::Ok);
-    CHECK(memcmp(&g_p, &g_q, sizeof g_p) == 0);
+    CHECK(profilesEqual(g_p, g_q));                      // X2
     CHECK_EQ((int)encodeProfile(g_q, b, sizeof b, &lb), (int)Status::Ok);
     CHECK(la == lb && memcmp(a, b, la) == 0);
+  }
+}
+
+// X3: decode(encode(p)) equals p; a profile with a dirty text tail or a dirty unused pool word
+// neither validates nor encodes (I17, D34).
+static void checkDirty(const Profile& clean, const char* what) {
+  Profile d;
+  uint8_t out[kMaxRecordBytes + 16];
+  size_t len = 4242;
+  for (int f = 0; f < 3; ++f) {
+    d = clean;
+    char* t = f == 0 ? d.key : f == 1 ? d.name : d.tags;
+    const size_t tl = strlen(t);
+    if (tl > 62) continue;                                   // no byte after the terminator
+    t[tl + 1] = 'x';
+    CHECK_EQ((int)validateProfile(d), (int)Status::NotCanonical);
+    CHECK_EQ(encodedSize(d), 0);
+    memset(out, 0x77, sizeof out);
+    CHECK_EQ((int)encodeProfile(d, out, sizeof out, &len), (int)Status::NotCanonical);
+    CHECK(allBytes(out, sizeof out, 0x77));
+  }
+  size_t usedWords = 0;
+  for (int i = 0; i < kChannels; ++i) usedWords += clean.ch[i].enabled ? clean.ch[i].word_count : 0;
+  if (usedWords < kMaxPoolWords) {
+    d = clean;
+    d.pool[usedWords] = 1;
+    CHECK_EQ((int)validateProfile(d), (int)Status::NotCanonical);
+    CHECK_EQ(encodedSize(d), 0);
+    memset(out, 0x77, sizeof out);
+    CHECK_EQ((int)encodeProfile(d, out, sizeof out, &len), (int)Status::NotCanonical);
+    CHECK(allBytes(out, sizeof out, 0x77));
+  }
+  (void)what;
+}
+
+static void testRoundTripAndDirty() {
+  Profile golden;
+  uint8_t a[kMaxRecordBytes];
+  size_t la = 0;
+  for (int i = 0; i < kGoldenCount; ++i) {
+    CHECK(buildGolden(i, &golden));
+    CHECK_EQ((int)encodeProfile(golden, a, sizeof a, &la), (int)Status::Ok);
+    CHECK_EQ((int)decodeProfile(a, la, &g_q), (int)Status::Ok);
+    CHECK(profilesEqual(g_q, golden));
+    checkDirty(golden, goldenName(i));
+  }
+  Xorshift32 r(0x13C0FFEEu);
+  for (int i = 0; i < 2000; ++i) {
+    randomProfile(r, &g_p);
+    if (validateProfile(g_p) != Status::Ok) { FAILMSG("generator made an invalid profile"); continue; }
+    CHECK_EQ((int)encodeProfile(g_p, a, sizeof a, &la), (int)Status::Ok);
+    CHECK_EQ((int)decodeProfile(a, la, &g_q), (int)Status::Ok);
+    CHECK(profilesEqual(g_q, g_p));
+    checkDirty(g_p, "random");
   }
 }
 
@@ -209,6 +288,7 @@ int main(int argc, char** argv) {
   testNegatives(fx);
   testFlipsAndPrefixes(fx);
   testRandomRoundTrip();
+  testRoundTripAndDirty();
   testCapacityAndInvalid();
   return sigtest::finish("test_sig_codec");
 }

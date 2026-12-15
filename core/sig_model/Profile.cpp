@@ -128,17 +128,28 @@ Status checkTextBytes(const uint8_t* s, size_t len) noexcept {
   return utf8WellFormed(s, len) ? Status::Ok : Status::BadText;
 }
 
+namespace {
+// Every byte after the terminator, up to the end of the 64-byte field, is zero (I17, D34).
+bool tailIsZero(const char* t, size_t len) noexcept {
+  for (size_t i = len + 1; i <= kMaxTextLen; ++i)
+    if (t[i] != 0) return false;
+  return true;
+}
+}  // namespace
+
 Status validateProfile(const Profile& p) noexcept {
   const size_t klen = boundedLen(p.key, kMaxTextLen + 1);
   if (klen > kMaxTextLen) return Status::BadKey;
   const Status k = checkKeyBytes(reinterpret_cast<const uint8_t*>(p.key), klen);
   if (k != Status::Ok) return k;
+  if (!tailIsZero(p.key, klen)) return Status::NotCanonical;
   const char* texts[2] = {p.name, p.tags};
   for (const char* t : texts) {
     const size_t n = boundedLen(t, kMaxTextLen + 1);
     if (n > kMaxTextLen) return Status::BadText;
     const Status s = checkTextBytes(reinterpret_cast<const uint8_t*>(t), n);
     if (s != Status::Ok) return s;
+    if (!tailIsZero(t, n)) return Status::NotCanonical;
   }
   if (!p.ch[0].enabled && !p.ch[1].enabled && !p.ch[2].enabled) return Status::NoChannel;
   size_t words = 0;
@@ -152,7 +163,26 @@ Status validateProfile(const Profile& p) noexcept {
     if (s != Status::Ok) return s;
     words += c.word_count;
   }
+  for (size_t i = words; i < kMaxPoolWords; ++i)
+    if (p.pool[i] != 0) return Status::NotCanonical;
   return Status::Ok;
+}
+
+bool profilesEqual(const Profile& a, const Profile& b) noexcept {
+  if (memcmp(a.key, b.key, sizeof a.key) != 0) return false;
+  if (memcmp(a.name, b.name, sizeof a.name) != 0) return false;
+  if (memcmp(a.tags, b.tags, sizeof a.tags) != 0) return false;
+  for (int i = 0; i < kChannels; ++i) {
+    const Channel& x = a.ch[i];
+    const Channel& y = b.ch[i];
+    if (x.enabled != y.enabled || x.mode != y.mode || x.sensor.type != y.sensor.type ||
+        x.sensor.polarity != y.sensor.polarity || x.sensor.ref != y.sensor.ref ||
+        x.invert != y.invert || x.initial_high != y.initial_high || x.phase != y.phase ||
+        x.teeth != y.teeth || x.duty_num != y.duty_num || x.duty_den != y.duty_den ||
+        x.word_count != y.word_count)
+      return false;
+  }
+  return memcmp(a.pool, b.pool, sizeof a.pool) == 0;
 }
 
 }  // namespace sig

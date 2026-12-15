@@ -146,6 +146,54 @@ static uint8_t swapPair(uint8_t s, VrPair pr) {
   return o;
 }
 
+// Total angle (out of 65536) over which `bit` is HIGH in a valid list.
+static uint32_t highAngle(const EvList& ev, uint8_t bit) {
+  uint32_t total = 0;
+  for (size_t i = 0; i < ev.size(); ++i) {
+    if (!(ev[i].state & bit)) continue;
+    const uint32_t next = i + 1 < ev.size() ? ev[i + 1].angle : uint32_t(ev[0].angle) + 65536u;
+    total += next - ev[i].angle;
+  }
+  return total;
+}
+
+// V8 (revision 3): shiftLines on a list that carries VR lines moves a pair whole or not at all.
+static void checkShiftVr(const EvList& in, const char* label) {
+  char b[200];
+  static const uint8_t kOk[5] = {0x18, 0x60, 0x19, 0x78, 0x7F};
+  static const uint8_t kBad[8] = {0x08, 0x10, 0x20, 0x40, 0x09, 0x38, 0x58, 0x77};
+  static const uint16_t kDelta[3] = {1, 32768, 65535};
+  const size_t cap = 7 * in.size();
+  for (uint8_t m : kOk)
+    for (uint16_t d : kDelta) {
+      EvList a(in);
+      a.resize(cap + 1, EdgeEvent{0xFFFF, 0xFF, 0xFF});
+      size_t n = 0;
+      const Status st = shiftLines(a.data(), in.size(), cap, m, d, &n);
+      snprintf(b, sizeof b, "%s: V8 shiftLines mask %02x delta %u gives Ok (got %s)", label, m, unsigned(d), statusName(st));
+      ++checks();
+      if (st != Status::Ok) { fail(__FILE__, __LINE__, b); continue; }
+      a.resize(n);
+      snprintf(b, sizeof b, "%s: V8 mask %02x delta %u: V1 checkEvents", label, m, unsigned(d));
+      ++checks(); if (checkEvents(a.data(), a.size()) != Status::Ok) fail(__FILE__, __LINE__, b);
+      snprintf(b, sizeof b, "%s: V8 mask %02x delta %u: V2 Pos angle equals Neg angle per pair", label, m, unsigned(d));
+      ++checks();
+      if (highAngle(a, line::kVrCkpPos) != highAngle(a, line::kVrCkpNeg) ||
+          highAngle(a, line::kVrCmpPos) != highAngle(a, line::kVrCmpNeg))
+        fail(__FILE__, __LINE__, b);
+    }
+  for (uint8_t m : kBad) {
+    EvList a(in);
+    a.resize(cap + 1, EdgeEvent{0xFFFF, 0xFF, 0xFF});
+    const EvList before = a;
+    size_t n = 99;
+    const Status st = shiftLines(a.data(), in.size(), cap, m, 1000, &n);
+    snprintf(b, sizeof b, "%s: V8 shiftLines mask %02x is BadArgument, list unchanged (got %s)", label, m, statusName(st));
+    ++checks();
+    if (st != Status::BadArgument || n != 0 || !sameEvents(a, before)) fail(__FILE__, __LINE__, b);
+  }
+}
+
 // One application of addVrLines with every property of section 8.5. Returns the status; on Ok the
 // list in `*out`. `label` names the case in failure lines.
 static Status runVr(const EvList& in, const VrSpec& spec, const char* label, EvList* out) {
@@ -266,6 +314,7 @@ static Status runVr(const EvList& in, const VrSpec& spec, const char* label, EvL
   }
   snprintf(b, sizeof b, "%s: V7 shifting the source shifts the pair", label);
   ++checks(); if (!v7) fail(__FILE__, __LINE__, b);
+  checkShiftVr(buf, label);                                              // V8
   return s;
 }
 

@@ -1,0 +1,62 @@
+{
+ "status": "ok",
+ "gate": "G8.1 (plan 13 revision 3, contract amendment)",
+ "edits": [
+  "_1.Plans/13.Phase3-Signal-Core_plan.md (revision 3: header note; I5, I6, I17, I18; D33-D38; section 6.3 shiftLines row and note; section 6.4 profilesEqual, one in-memory form, validateProfile steps 1, 2, 5; section 6.9 shift vectors; section 6.10 rows, five negatives, over-read table; section 8 rows N1-N5, X1-X4, T8-T11, V8, C9, A2.2, A2.9; section 9 M22, M24, M25, M38-M43; section 10; sections 12-16; new section 18)",
+  "_1.Plans/13.Phase3-Signal-Core_reference.py (revision 3)",
+  "contracts/signal_model/reference_model.py (byte-identical copy)",
+  "contracts/fixtures/profile_records/profile_records.json (regenerated with --emit profile_records: 13 records unchanged, 52 old negatives unchanged, 5 new negatives)",
+  "_1.Plans/.cycle13-reports/architect-G8-amend.json"
+ ],
+ "interfaces_consumed": [
+  "core/sig_compile/Events.h shiftLines, checkEvents (read only; signatures unchanged)",
+  "core/sig_model/Profile.h Profile, Channel, validateProfile (read only; profilesEqual is added by firmware-core)",
+  "core/sig_codec/Record.cpp decodeProfile bound checks at lines 42, 57, 61, 67, 72, 168, 173, 178 (read only; mutated in scratch copies)",
+  "contracts/fixtures/builtin_tables/builtin_tables.json (read only; its SHA-256 is now pinned in the reference)",
+  "test/native_tests.manifest entry test_sig_reference (unchanged; the script now reports 3 fixtures)"
+ ],
+ "deviations": [
+  "The task named HEAD bda0429. Two commits landed while this run was in progress (d24816c, af8f0fa: purity hardening with heap sort, comment fix). The amendment is written and verified against af8f0fa; rollback commands in the plan name af8f0fa.",
+  "Defect 4 (M25) was widened from one negative row to five new negative records: scratch mutants showed that four of the eight 'field past the body' checks (name, symmetric fields, run count, words) had no status-level detector, not one.",
+  "A scratch prototype of the C++ changes and a scratch patch of test_sig_codec (guard region) were built to check that the contract is implementable and that the vectors detect the mutants. Nothing under core/, test/, lib/ or tools/ was edited.",
+  "The fixture README (contracts/fixtures/profile_records/README.md) and the contract README (contracts/signal_model/README.md) were not updated: the task limited my writes to the plan, the reference and regenerated fixtures. Both are now stale and are firmware-core work (plan 18.6 item 1).",
+  "An untracked, git-ignored contracts/signal_model/__pycache__ directory that existed before this run was deleted during cleanup. It is a bytecode cache and is recreated on import.",
+  "Section 6 'common rules' (std::sort as the one permitted recursion) and section 6.11 still describe the state before af8f0fa. Not corrected here; recorded as FU-14."
+ ],
+ "risks": [
+  "The tree is red on purpose until firmware-core runs G8.2: test_sig_codec and test_sig_codec_fuzz expect 52 negatives (fixture has 57); the first A2.8 command shows a README difference (32 lines); the fixture README quotes the old size and hash (K17).",
+  "sym_cut_second_channel_absent and edges_cut_second_channel_absent detect the removed check by status only while the decoder's next bound test has the unsigned form 'end - at < k', as at af8f0fa. After a rewrite of parseChannels re-run M25 (a)-(h); the sanitised fuzz stays the fallback (A14).",
+  "The pinned SHA-256 of builtin_tables.json makes any regeneration of that fixture (for example Phase 2 moving lib/patterns) a change of the reference, of builtin_events.json and of plan 6.10 together (K16). Intended.",
+  "validateProfile now rejects a profile with a stale text byte or pool word. Any future builder that edits a Profile in place must clear what it frees, or gets NotCanonical (K15, FU-13).",
+  "shiftLines still allows a VR pair to be shifted apart from its Hall line; I15 does not describe such a list (K18). Phase 4 decides whether that is ever wanted.",
+  "Not done: the firmware-core implementation, the new test rows, the README re-lands, the mutant run on the real implementation (M38-M43, M24 with the guard, M25 a-h), tools/run_pipeline.sh --logic on the finished tree. The scratch prototype is evidence that the design works, not the implementation.",
+  "Not done: sizeof(Channel) == 16 was checked on host g++ and xtensa-esp32s3-elf-g++ only; the ESP32-P4 (RISC-V) toolchain was not available (A16).",
+  "Not done: an independent re-read of the full rendered plan after the edits; three command texts in the new rows were corrected for table escaping, others were not re-checked by rendering."
+ ],
+ "verification": [
+  "cmp _1.Plans/13.Phase3-Signal-Core_reference.py contracts/signal_model/reference_model.py -> exit 0 (byte-identical)",
+  "sha256sum both reference copies -> 0a1776cf6abafbaff73aafcc920303cc86e2602d4a239a8a50a5cfca5448f4b3 (53,199 B, 1,165 lines; revision 2 was 38c28ef6...779a)",
+  "sha256sum contracts/fixtures/profile_records/profile_records.json -> dcc5c4be0fd555c0211a5a89002e180491f77bd3202978123659b092a254f5e2 (23,315 B, 82 lines; revision 2 was ffd48202...6e31, 20,714 B)",
+  "sha256sum builtin_events.json -> bb161406bd02a0c47f74831e79557d34742cb9f3e6400991366346230bcfc768 (unchanged); builtin_tables.json -> d881886aec39c63cffa85caf4dc51dca39856eaf6b479d582a9abfb8c90c36bc (unchanged)",
+  "python3 -I -S contracts/signal_model/reference_model.py --check-fixtures -> 'sig-reference: 3 fixtures, 0 failure(s)', exit 0 (also with python3 -I)",
+  "Same command before regenerating the records fixture -> 'FAIL ... profile_records.json differs from the reference at byte 224', 'sig-reference: 3 fixtures, 1 failure(s)', exit 1 (intended red)",
+  "python3 -I -S _1.Plans/13.Phase3-Signal-Core_reference.py --selfcheck -> exit 0, last line 'selfcheck ok'; 57 negatives each with its status; 4568 single-bit flips rejected; 'shift without the mask rule: 100:10 150:18 200:08 250:00 -> EV6 violated'; mask sweep 32 Ok / 224 BadArgument; grep -cE '^  shift |^selfcheck ok' -> 22",
+  "Old fixture versus new (python json compare): 13 records identical; first 27 and last 25 negatives identical; 5 new in between",
+  "A2.9 (one digit of a crc32 field in a scratch copy of builtin_tables.json) -> two FAIL lines naming builtin_tables.json (crc32 field of pattern 0; sha256), 'sig-reference: 3 fixtures, 2 failure(s)', exit 1",
+  "M22 in scratch: (a) events digit, (b) records digit, (c) tables crc32 field, table_hex digit, rpm_scaler_f32 digit, a byte with bit 3, broken JSON -> exit 1 each, FAIL lines, no traceback",
+  "M25 in scratch, decoder of af8f0fa, each bound check removed alone, revision-2 fixture: lines 61, 67, 72, 173 survive test_sig_codec (exit 0); lines 42, 57, 168, 178 exit 1",
+  "M25 in scratch with the revision-3 fixture: all eight exit 1 by status (key_past_body 11, name_past_body 12, tags_len_lie 12, second_channel_absent 13, sym_cut_second_channel_absent 13, edge_count_past_body 20, run_count_absent_pool_full 20, edges_cut_second_channel_absent 13)",
+  "Unmodified decoder with the revision-3 fixture, negative count set to 57 in a scratch copy: test_sig_codec 19515 checks 0 failures; test_sig_codec_fuzz (ASan+UBSan) 31120 checks 0 failures",
+  "M24 in scratch: exit 139 without a guard (ASan: write 0 bytes after g_p); with the X4 guard region patched into a scratch copy of the test: exit 1 with 'write past the Profile (204 / 206 / 175 guard bytes changed)' and a status FAIL for pool_overflow_count_only",
+  "Scratch prototype of plan 18.6 items 3-5: test_sig_model 6477, test_sig_codec 19505, test_sig_codec_fuzz 31100, test_sig_table_events 6115, test_sig_compile 18050, test_sig_vr 5792, test_dsl_profile_parity 99 checks, 0 failures each (tests unchanged, revision-2 fixture); check_core_purity.py -> selftest 58 checks 0 failures, 'core-purity: 13 files, 0 violation(s)'",
+  "Scratch probe on the prototype: 19 shift vectors, mask sweep (96 Ok, 672 BadArgument over three deltas), tail / pool / padding cases -> 895 checks, 0 failures; sizeof(Channel)=16, sizeof(Profile)=1264",
+  "Scratch mutants on the prototype against the probe: M38 exit 1 (pair_pos_only returns Ok), M39 exit 1, M40 exit 1, M41 exit 1, M42 exit 1 (padding row)",
+  "Prototype: g++ -std=c++17/20/23 -pedantic -Wall -Wextra -Werror -fsyntax-only -> no output; xtensa-esp32s3-elf-g++ -std=gnu++2b -Werror -fsyntax-only -> exit 0; static_assert(sizeof(Channel)==16) on both -> exit 0",
+  "A2.8 on the tree after the plan edit: signal_model README differs from the plan extract (32 changed lines, expected until re-landed); profile_record README diff exit 0 (section 6.8 untouched)",
+  "Tree test_sig_codec built to scratch against the new fixture -> 'FAIL test/test_sig_codec.cpp:56 fx.negatives.size() == 52 (got 57, want 52)', 1 failure, exit 1 (expected red, K17)",
+  "grep -rnE for memcmp on a whole Profile in test and core -> test/test_sig_codec.cpp:83 and :153 (the two lines firmware-core replaces)",
+  "git status --short -> only the four files listed in edits are modified (plus this report); HEAD af8f0fa; nothing committed; graphify not run",
+  "NOT-RUN: tools/run_pipeline.sh (loop C would be red by design until G8.2; loops A, B, D out of scope for a contract amendment)",
+  "hardware-deferred: none new; H4 (VR levels on the pins, minimum edge spacing) unchanged, Phase 4 bench gate"
+ ]
+}

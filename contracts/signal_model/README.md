@@ -101,11 +101,16 @@ Status   addVrLines(EdgeEvent* ev, size_t n, size_t cap,
 | `stateAt` | state of the last event with `angle ≤ θ`; if none, the state of the last event |
 | `tableToEvents` | `slot_count` 1…32768 else `BadArgument`; a byte with a bit outside `0x07` → `BadTable`. Slot `i` starts at `bamOfFraction(i, slot_count)`. Event at slot `i` iff `table[i] ≠ table[(i − 1) mod N]`; none → `{0, table[0]}`. More events than `cap` → `TooManyEvents` |
 | `eventsToTable` | `slot_count` 1…32768; list must pass `checkEvents` (else `BadEvents`). `table_out[j] = stateAt(bamOfFraction(2j + 1, 2·slot_count))` — the slot centre; all seven bits are written. An edge strictly inside a slot therefore takes effect in that slot iff it lies at or before the centre (raster vectors, §6.9). Runs in O(slot_count + n) |
-| `shiftLines` | new state: `S'(θ) = (S(θ) & ~mask) | (S(θ − delta) & mask)`. `line_mask` within `0x7F`. Succeeds whenever `cap ≥` Σ over events of the number of lines that change at that event (cyclic); result in normal form. `delta == 0` or `mask == 0` returns the list unchanged |
+| `shiftLines` | new state: `S'(θ) = (S(θ) & ~mask) | (S(θ − delta) & mask)`. The first failing check wins, whatever `delta` is: (1) `ev` or `count` null → `BadArgument`; (2) `line_mask` has a bit outside `0x7F`, or holds **exactly one line of a VR pair** — `line_mask & 0x18` is `0x08` or `0x10`, or `line_mask & 0x60` is `0x20` or `0x40` → `BadArgument`: the two pins of a pair are shifted together or not at all (I6); (3) the list does not pass `checkEvents` → `BadEvents`; (4) `cap < n` → `BadArgument`; (5) too little room for the result → `TooManyEvents` (D24: never when `cap ≥` Σ over events of the number of lines that change at that event, cyclic). On every status other than `Ok` the list is unchanged and `*count` is 0. On `Ok` the result is in normal form and passes `checkEvents` (I5), EV6 included: both bits of a pair come from the same input state. `delta == 0` or `mask == 0` returns the list unchanged, after the checks |
 | `minEventGap` | minimum over consecutive events (cyclic) of `(angle[i] − angle[i−1]) mod 65536` |
 
 Reference values: `minEventGap` of the events of `dizzy_four_cylinder` 16384, `sixty_minus_two`
 546, `optispark_lt1` 91, `audi_135_with_cam` 60, `dizzy_four_trigger_return` 29127.
+
+`shiftLines` may move a VR pair without its source Hall line, or the Hall line without the pair:
+the pulse then no longer sits on the tooth of that list, and I15 describes only what `addVrLines`
+and `compileProfile` return and lists that were shifted with the pair and its source line together.
+Vectors: §6.9 (shift vectors).
 
 ### 6.4 Profile model (`core/sig_model/Profile.h`, `Profile.cpp`)
 
@@ -150,11 +155,28 @@ bool            utf8WellFormed(const uint8_t* s, size_t len) noexcept;   // tabl
 Status          checkKeyBytes(const uint8_t* s, size_t len) noexcept;    // Ok or BadKey
 Status          checkTextBytes(const uint8_t* s, size_t len) noexcept;   // Ok or BadText
 Status          validateProfile(const Profile& p) noexcept;
+bool            profilesEqual(const Profile& a, const Profile& b) noexcept;   // field by field; never memcmp two Profiles
 }
 ```
 
 A zero-filled `Profile` is "nothing enabled" (invalid: `BadKey`). A `Profile` is about 1.27 KB:
 keep it static or in PSRAM, not on a small task stack.
+
+**One in-memory form (I17, D34, D35).** A valid `Profile` has exactly one content for every byte
+that is not struct padding: in `key`, `name` and `tags` every byte after the terminator is zero,
+and every pool word from the used count (the sum of `word_count` over the enabled channels) up to
+index 511 is zero. Anything else is `NotCanonical`. So a profile is built in zero-filled storage
+(`Profile p{}` or `memset`), and storage that held another profile is cleared before it is used
+again. `decodeProfile` always returns this form.
+
+The padding inside `Channel` cannot be checked and cannot be relied on (a struct copy need not
+preserve it). Two profiles are therefore compared with `profilesEqual`, never with `memcmp`. It
+returns true iff all 64 bytes of `key`, of `name` and of `tags` are equal, every named field of
+every `Channel` is equal (`enabled`, `mode`, `sensor.type`, `sensor.polarity`, `sensor.ref`,
+`invert`, `initial_high`, `phase`, `teeth`, `duty_num`, `duty_den`, `word_count`) and all 512 pool
+words are equal. It reads no padding and is defined for any two profiles, valid or not. For
+valid profiles `profilesEqual(a, b)` holds iff `encodeProfile` gives the same bytes for both, and
+the profile decoded from `encodeProfile(p)` is `profilesEqual` to `p`.
 
 **Text checks (D27).** They work on `len` bytes, wherever those are — a struct field or a
 record — so the decoder can apply them before copying.
@@ -179,8 +201,10 @@ record — so the decoder can apply them before copying.
 
 **`validateProfile` — the first failing check wins, in this order:**
 
-1. `key`: no NUL within 64 bytes → `BadKey`; else `checkKeyBytes(key, strlen(key))`.
-2. `name`, then `tags`: no NUL within 64 bytes → `BadText`; else `checkTextBytes`.
+1. `key`: no NUL within 64 bytes → `BadKey`; else `checkKeyBytes(key, strlen(key))`; then a
+   non-zero byte after the terminator, up to the end of the 64-byte field → `NotCanonical`.
+2. `name` completely, then `tags`: no NUL within 64 bytes → `BadText`; else `checkTextBytes`;
+   then a non-zero byte after the terminator → `NotCanonical`.
 3. No channel enabled → `NoChannel`.
 4. For channel 0, 1, 2 in order:
    - disabled: any other field of the `Channel` non-zero → `NotCanonical`; next channel.
@@ -193,6 +217,8 @@ record — so the decoder can apply them before copying.
    - Windows: `teeth`, `duty_num` or `duty_den` non-zero → `NotCanonical`; `word_count` odd →
      `BadEdges`; words so far + `word_count` > 512 → `PoolOverflow`; edges not strictly
      increasing → `BadEdges`.
+5. Pool: a non-zero word at an index from `used` to 511, where `used` is the sum of `word_count`
+   over the enabled channels → `NotCanonical`.
 
 ### 6.5 Level functions — what each mode means
 

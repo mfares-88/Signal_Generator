@@ -11,6 +11,7 @@
 #include "sig_model/EdgeEvent.h"
 #include "sig_model/Profile.h"
 #include "sig_model/Status.h"
+#include "sig_golden_profiles.h"
 #include "sig_test_util.h"
 
 using namespace sig;
@@ -631,6 +632,161 @@ static void testValidateChannels() {
   EXPECT(p, Status::Ok);
 }
 
+// ---- revision 3: one in-memory form (I17, D34, D35); rows N1-N5 -------------------------------
+
+static Profile goldenH() {                       // H = sixty_minus_two_halfmoon (golden 4), 4 pool words
+  Profile h;
+  sigtest::buildGolden(4, &h);
+  return h;
+}
+
+static void testTextTails() {                    // N1
+  Profile h = goldenH();
+  EXPECT(h, Status::Ok);
+  char* const fields[3] = {h.key, h.name, h.tags};
+  for (int f = 0; f < 3; ++f) {
+    const size_t len = strlen(fields[f]);
+    Profile p = goldenH();
+    char* const t[3] = {p.key, p.name, p.tags};
+    t[f][len + 1] = 'x';
+    EXPECT(p, Status::NotCanonical);
+    p = goldenH();
+    t[f][63] = 0x01;
+    EXPECT(p, Status::NotCanonical);
+  }
+  Profile m;
+  sigtest::buildGolden(0, &m);                   // min_record_16: empty name and tags
+  EXPECT(m, Status::Ok);
+  m.name[1] = 'x';
+  EXPECT(m, Status::NotCanonical);
+  sigtest::buildGolden(0, &m);
+  m.tags[63] = char(0x80);
+  EXPECT(m, Status::NotCanonical);
+  sigtest::buildGolden(0, &m);                   // 63 bytes each, no tail: valid
+  memset(m.key, 'k', 63);
+  memset(m.name, 'n', 63);
+  memset(m.tags, 't', 63);
+  EXPECT(m, Status::Ok);
+}
+
+static void testTailCheckOrder() {               // N2
+  Profile p = goldenH();
+  strcpy(p.key, "a-b");
+  memset(p.key + 4, 0, 60);
+  p.key[5] = 'x';
+  EXPECT(p, Status::BadKey);                     // key content before key tail
+  p = goldenH();
+  memset(p.name, 0, sizeof p.name);
+  setBytes(p.name, {'a', 0x1F});
+  p.name[3] = 'x';
+  EXPECT(p, Status::BadText);                    // name content before name tail
+  p = goldenH();
+  p.key[strlen(p.key) + 1] = 'x';
+  setBytes(p.name, {'a', 0x1F});
+  EXPECT(p, Status::NotCanonical);               // key tail before name content
+  p = goldenH();
+  p.name[strlen(p.name) + 1] = 'x';
+  setBytes(p.tags, {0xC3, 0x28});
+  EXPECT(p, Status::NotCanonical);               // name tail before tags content
+  p = goldenH();
+  p.tags[strlen(p.tags) + 1] = 'x';
+  p.ch[0].enabled = p.ch[1].enabled = p.ch[2].enabled = false;
+  EXPECT(p, Status::NotCanonical);               // tags tail before NoChannel
+  p = goldenH();
+  p.tags[strlen(p.tags) + 1] = 'x';
+  p.ch[0].mode = static_cast<Mode>(3);
+  EXPECT(p, Status::NotCanonical);               // tags tail before BadMode
+}
+
+static void testUnusedPool() {                   // N3
+  Profile p = goldenH();
+  p.pool[4] = 1;
+  EXPECT(p, Status::NotCanonical);
+  p = goldenH();
+  p.pool[511] = 0x8000;
+  EXPECT(p, Status::NotCanonical);
+  sigtest::buildGolden(2, &p);                   // min_symmetric: no word used
+  EXPECT(p, Status::Ok);
+  p.pool[0] = 1;
+  EXPECT(p, Status::NotCanonical);
+  sigtest::buildGolden(0, &p);                   // one windows channel using all 512 words
+  p.ch[0].word_count = 512;
+  for (int i = 0; i < 512; ++i) p.pool[i] = uint16_t(i * 100);
+  EXPECT(p, Status::Ok);
+  p = goldenH();                                 // step 4 before step 5
+  p.pool[4] = 1;
+  p.pool[2] = 40000;                             // cam edges 40000, 32768: not increasing
+  EXPECT(p, Status::BadEdges);
+}
+
+static bool eqBoth(const Profile& a, const Profile& b) { return profilesEqual(a, b) && profilesEqual(b, a); }
+static bool neBoth(const Profile& a, const Profile& b) { return !profilesEqual(a, b) && !profilesEqual(b, a); }
+
+static void testProfilesEqual() {                // N4
+  for (int i = 0; i < sigtest::kGoldenCount; ++i) {
+    Profile a, b;
+    sigtest::buildGolden(i, &a);
+    sigtest::buildGolden(i, &b);
+    CHECK(eqBoth(a, b));
+  }
+  const Profile h = goldenH();
+  Profile c;
+#define DIFFERS(stmt) do { c = h; stmt; CHECK(neBoth(h, c)); } while (0)
+  DIFFERS(c.key[0] ^= 1);
+  DIFFERS(c.name[0] ^= 1);
+  DIFFERS(c.tags[0] ^= 1);
+  DIFFERS(c.key[strlen(c.key) + 1] = 1);
+  DIFFERS(c.name[strlen(c.name) + 1] = 1);
+  DIFFERS(c.tags[strlen(c.tags) + 1] = 1);
+  DIFFERS(c.key[63] = 1);
+  DIFFERS(c.name[63] = 1);
+  DIFFERS(c.tags[63] = 1);
+  DIFFERS(c.ch[0].enabled = !c.ch[0].enabled);
+  DIFFERS(c.ch[0].mode = Mode::Symmetric);
+  DIFFERS(c.ch[0].sensor.type = SensorType::Vr);
+  DIFFERS(c.ch[0].sensor.polarity = VrPolarity::Inverted);
+  DIFFERS(c.ch[0].sensor.ref = static_cast<ToothRef>(1));
+  DIFFERS(c.ch[0].invert = true);
+  DIFFERS(c.ch[0].initial_high = true);
+  DIFFERS(c.ch[0].phase = 1);
+  DIFFERS(c.ch[0].teeth = 61);
+  DIFFERS(c.ch[0].duty_num = 2);
+  DIFFERS(c.ch[0].duty_den = 3);
+  DIFFERS(c.ch[0].word_count = 3);
+  DIFFERS(c.ch[1].phase = 1);
+  DIFFERS(c.ch[2].enabled = true);
+  DIFFERS(c.pool[0] ^= 1);
+  DIFFERS(c.pool[511] = 1);
+#undef DIFFERS
+}
+
+static void testPaddingIgnored() {               // N5
+  CHECK_EQ(sizeof(Channel), 16);                 // the named fields take 15 bytes: there is padding
+  const Profile h = goldenH();
+  Profile q;
+  memset(&q, 0xFF, sizeof q);                    // only padding may keep 0xFF
+  memcpy(q.key, h.key, sizeof q.key);
+  memcpy(q.name, h.name, sizeof q.name);
+  memcpy(q.tags, h.tags, sizeof q.tags);
+  memcpy(q.pool, h.pool, sizeof q.pool);
+  for (int i = 0; i < kChannels; ++i) {
+    q.ch[i].enabled = h.ch[i].enabled;
+    q.ch[i].mode = h.ch[i].mode;
+    q.ch[i].sensor.type = h.ch[i].sensor.type;
+    q.ch[i].sensor.polarity = h.ch[i].sensor.polarity;
+    q.ch[i].sensor.ref = h.ch[i].sensor.ref;
+    q.ch[i].invert = h.ch[i].invert;
+    q.ch[i].initial_high = h.ch[i].initial_high;
+    q.ch[i].phase = h.ch[i].phase;
+    q.ch[i].teeth = h.ch[i].teeth;
+    q.ch[i].duty_num = h.ch[i].duty_num;
+    q.ch[i].duty_den = h.ch[i].duty_den;
+    q.ch[i].word_count = h.ch[i].word_count;
+  }
+  CHECK(eqBoth(h, q));
+  CHECK_EQ(int(validateProfile(q)), int(Status::Ok));
+}
+
 static void testFixtureScanner() {
   const std::string line = "{\"name\": \"abc\", \"length\": 42, \"neg\": -7, \"record_hex\": \"0a0b\"}";
   std::string s;
@@ -654,6 +810,11 @@ int main() {
   testValidateOk();
   testValidateTexts();
   testValidateChannels();
+  testTextTails();
+  testTailCheckOrder();
+  testUnusedPool();
+  testProfilesEqual();
+  testPaddingIgnored();
   testFixtureScanner();
   return sigtest::finish("test_sig_model");
 }

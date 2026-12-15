@@ -125,6 +125,10 @@ Status shiftLines(EdgeEvent* ev, size_t n, size_t cap,
   if (ev == nullptr || count == nullptr) return Status::BadArgument;
   *count = 0;
   if ((line_mask & ~line::kAllMask) != 0) return Status::BadArgument;
+  // A VR pair is shifted whole or not at all (I6, D33): exactly one line of a pair is refused.
+  const uint8_t ckpPair = uint8_t(line_mask & 0x18u), cmpPair = uint8_t(line_mask & 0x60u);
+  if (ckpPair == 0x08u || ckpPair == 0x10u || cmpPair == 0x20u || cmpPair == 0x40u)
+    return Status::BadArgument;
   const Status chk = checkEvents(ev, n);
   if (chk != Status::Ok) return chk;
   if (cap < n) return Status::BadArgument;

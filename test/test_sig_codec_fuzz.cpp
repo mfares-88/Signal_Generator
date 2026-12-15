@@ -121,7 +121,7 @@ static void mutate(Xorshift32& r, std::vector<uint8_t>* body, const std::vector<
 
 static void testFixtureOnHeap(const RecordFixture& fx, Profile* out) {
   CHECK_EQ(fx.records.size(), kGoldenCount);
-  CHECK_EQ(fx.negatives.size(), 52);
+  CHECK_EQ(fx.negatives.size(), 57);
   for (size_t offset = 0; offset < 2; ++offset) {
     for (const FixtureRecord& r : fx.records) {
       memset(out, 0x77, sizeof *out);

@@ -565,7 +565,217 @@ static void testErrors() {
   CHECK_EQ(int(VrPair::Cmp), 1);
 }
 
+
+// ---------------------------------------------------------------------------------------------
+// Revision 3: shiftLines with VR lines (T8-T11, D33, I5, I6)
+// ---------------------------------------------------------------------------------------------
+
+typedef std::pair<unsigned, unsigned> AS;                       // angle, state
+static EvList L(std::initializer_list<AS> l) {
+  EvList ev;
+  for (const AS& e : l) ev.push_back(mk(uint16_t(e.first), uint8_t(e.second)));
+  return ev;
+}
+
+struct ShiftRun {
+  Status st = Status::Ok;
+  size_t cnt = 12345;
+  bool unchanged = false;        // failure: the whole buffer, spare room included, is as before
+  EvList out;                    // Ok: the first cnt events
+};
+static ShiftRun runShift(const EvList& in, size_t cap, uint8_t mask, Bam delta) {
+  ShiftRun r;
+  const size_t room = (cap > in.size() ? cap : in.size()) + 8;
+  EvList buf(room);
+  memset(buf.data(), 0xEE, room * sizeof(EdgeEvent));
+  for (size_t i = 0; i < in.size(); ++i) buf[i] = in[i];
+  const EvList before = buf;
+  r.st = shiftLines(buf.data(), in.size(), cap, mask, delta, &r.cnt);
+  if (r.st == Status::Ok) r.out.assign(buf.begin(), buf.begin() + (r.cnt <= room ? r.cnt : room));
+  else r.unchanged = memcmp(buf.data(), before.data(), room * sizeof(EdgeEvent)) == 0 && r.cnt == 0;
+  return r;
+}
+
+static bool pairSplit(uint8_t m) {
+  return (m & 0x18) == 0x08 || (m & 0x18) == 0x10 || (m & 0x60) == 0x20 || (m & 0x60) == 0x40;
+}
+
+static void testShiftVectors() {                                // T8
+  const EvList pulse = L({{0, 0x08}, {100, 0x10}, {200, 0x00}});
+  const EvList centre = L({{0, 0x09}, {16384, 0x11}, {32768, 0x00}});
+  const EvList cam2 = L({{0, 0x01}, {8192, 0x25}, {12288, 0x45}, {16384, 0x00}, {32768, 0x01}, {49152, 0x00}});
+  struct Row { const char* name; const EvList* in; EvList own; unsigned mask; unsigned delta; Status st; EvList want; };
+  const EvList wrapT = L({{5000, 0x00}, {60000, 0x09}, {65268, 0x11}});
+  const EvList bothHigh = L({{0, 0x18}, {100, 0x00}});
+  const EvList notInc = L({{100, 0x01}, {50, 0x00}});
+  const Row rows[] = {
+      {"pair_whole", &pulse, {}, 0x18, 150, Status::Ok, L({{150, 0x08}, {250, 0x10}, {350, 0x00}})},
+      {"pair_whole_across_wrap", &pulse, {}, 0x18, 65436, Status::Ok, L({{0, 0x10}, {100, 0x00}, {65436, 0x08}})},
+      {"pair_pos_only", &pulse, {}, 0x08, 150, Status::BadArgument, {}},
+      {"pair_neg_only", &pulse, {}, 0x10, 150, Status::BadArgument, {}},
+      {"pair_pos_only_delta_0", &pulse, {}, 0x08, 0, Status::BadArgument, {}},
+      {"mask_bit_7", &pulse, {}, 0x98, 150, Status::BadArgument, {}},
+      {"hall_only", &centre, {}, 0x01, 100, Status::Ok, L({{0, 0x08}, {100, 0x09}, {16384, 0x11}, {32768, 0x01}, {32868, 0x00}})},
+      {"ckp_pair_only", &centre, {}, 0x18, 8192, Status::Ok, L({{0, 0x01}, {8192, 0x09}, {24576, 0x11}, {32768, 0x10}, {40960, 0x00}})},
+      {"ckp_hall_and_pair", &centre, {}, 0x19, 8192, Status::Ok, L({{8192, 0x09}, {24576, 0x11}, {40960, 0x00}})},
+      {"ckp_hall_and_pos_only", &centre, {}, 0x09, 8192, Status::BadArgument, {}},
+      {"cmp_pair_and_cmp2", &cam2, {}, 0x64, 60000, Status::Ok,
+       L({{0, 0x01}, {2656, 0x25}, {6752, 0x45}, {10848, 0x01}, {16384, 0x00}, {32768, 0x01}, {49152, 0x00}})},
+      {"cmp_pair_only", &cam2, {}, 0x60, 4096, Status::Ok,
+       L({{0, 0x01}, {8192, 0x05}, {12288, 0x25}, {16384, 0x40}, {20480, 0x00}, {32768, 0x01}, {49152, 0x00}})},
+      {"cmp_pos_only", &cam2, {}, 0x20, 1, Status::BadArgument, {}},
+      {"cmp2_and_neg_only", &cam2, {}, 0x44, 1, Status::BadArgument, {}},
+      {"wrap_tooth_all_lines", &wrapT, {}, 0x7F, 1000, Status::Ok, L({{732, 0x11}, {6000, 0x00}, {61000, 0x09}})},
+      {"input_both_pins_high", &bothHigh, {}, 0x7F, 1, Status::BadEvents, {}},
+      {"input_both_pins_high_mask_0", &bothHigh, {}, 0x00, 1, Status::BadEvents, {}},
+      {"input_not_increasing", &notInc, {}, 0x01, 1, Status::BadEvents, {}},
+      {"split_mask_and_bad_input", &bothHigh, {}, 0x08, 1, Status::BadArgument, {}},
+  };
+  CHECK_EQ(sizeof rows / sizeof rows[0], 19);
+  for (const Row& r : rows) {
+    const ShiftRun run = runShift(*r.in, 32, uint8_t(r.mask), Bam(r.delta));
+    char msg[160];
+    snprintf(msg, sizeof msg, "T8 %s: status %d, want %d", r.name, int(run.st), int(r.st));
+    ++checks();
+    if (run.st != r.st) { fail(__FILE__, __LINE__, msg); continue; }
+    if (r.st == Status::Ok) {
+      NCHECK(run.cnt == r.want.size(), "T8 count", r.name);
+      NCHECK(sameEvents(run.out, r.want), "T8 events", r.name);
+      NCHECK(checkEvents(run.out.data(), run.out.size()) == Status::Ok, "T8 checkEvents", r.name);
+    } else {
+      NCHECK(run.unchanged, "T8 list unchanged and count 0", r.name);
+    }
+  }
+}
+
+static void testShiftMaskSweep() {                              // T9
+  const EvList pulse = L({{0, 0x08}, {100, 0x10}, {200, 0x00}});
+  int accepted = 0, refused = 0;
+  const unsigned deltas[3] = {0, 1, 150};
+  for (unsigned m = 0; m < 256; ++m) {
+    const bool bad = (m & 0x80) != 0 || pairSplit(uint8_t(m));
+    for (unsigned d : deltas) {
+      const ShiftRun run = runShift(pulse, 32, uint8_t(m), Bam(d));
+      char nm[40];
+      snprintf(nm, sizeof nm, "mask %02x delta %u", m, d);
+      if (bad) {
+        NCHECK(run.st == Status::BadArgument && run.unchanged, "T9 refused, list unchanged", nm);
+      } else {
+        NCHECK(run.st == Status::Ok, "T9 accepted", nm);
+        if (run.st != Status::Ok) continue;
+        NCHECK(checkEvents(run.out.data(), run.out.size()) == Status::Ok, "T9 checkEvents", nm);
+        const ShiftRun back = runShift(run.out, 32, uint8_t(m), Bam(65536u - d));
+        NCHECK(back.st == Status::Ok && sameEvents(back.out, pulse), "T9 opposite shift restores", nm);
+      }
+    }
+    if (bad) ++refused; else ++accepted;
+  }
+  CHECK_EQ(accepted, 32);
+  CHECK_EQ(refused, 224);
+}
+
+static void testShiftPaintingOracle() {                         // T10
+  uint32_t rs = 0x5B1F7u;
+  auto next = [&rs]() { rs ^= rs << 13; rs ^= rs >> 17; rs ^= rs << 5; return rs; };
+  std::vector<uint8_t> states72, masks32;
+  for (unsigned h = 0; h < 8; ++h)
+    for (unsigned c = 0; c < 3; ++c)
+      for (unsigned m = 0; m < 3; ++m)
+        states72.push_back(uint8_t(h | (c == 0 ? 0 : c == 1 ? 0x08 : 0x10) | (m == 0 ? 0 : m == 1 ? 0x20 : 0x40)));
+  for (unsigned m = 0; m < 128; ++m) if (!pairSplit(uint8_t(m))) masks32.push_back(uint8_t(m));
+  CHECK_EQ(states72.size(), 72);
+  CHECK_EQ(masks32.size(), 32);
+  std::vector<uint8_t> A(65536), B(65536);
+  auto paint = [](const EvList& ev, std::vector<uint8_t>* out) {
+    // S(theta): state of the last event with angle <= theta, else the state of the last event
+    size_t k = 0;
+    uint8_t cur = ev.back().state;
+    for (uint32_t a = 0; a < 65536; ++a) {
+      while (k < ev.size() && ev[k].angle <= a) cur = ev[k++].state;
+      (*out)[a] = cur;
+    }
+  };
+  for (int iter = 0; iter < 300; ++iter) {
+    const size_t n = (iter % 10 == 0) ? 1 : 1 + next() % 40;
+    EvList in;
+    if (n == 1) {
+      in.push_back(mk(0, states72[next() % 72]));
+    } else {
+      std::vector<uint16_t> ang;
+      while (ang.size() < n) {
+        const uint16_t a = uint16_t(next());
+        if (std::find(ang.begin(), ang.end(), a) == ang.end()) ang.push_back(a);
+      }
+      std::sort(ang.begin(), ang.end());
+      for (size_t i = 0; i < n; ++i) {
+        uint8_t st;
+        do {
+          st = states72[next() % 72];
+        } while ((i > 0 && st == in[i - 1].state) || (i == n - 1 && st == in[0].state));
+        in.push_back(mk(ang[i], st));
+      }
+    }
+    CHECK(checkEvents(in.data(), in.size()) == Status::Ok);
+    const uint8_t mask = masks32[next() % 32];
+    const Bam delta = Bam(next());
+    const ShiftRun run = runShift(in, 7 * n, mask, delta);
+    char nm[48];
+    snprintf(nm, sizeof nm, "iter %d mask %02x delta %u", iter, mask, unsigned(delta));
+    NCHECK(run.st == Status::Ok, "T10 Ok", nm);
+    if (run.st != Status::Ok) continue;
+    NCHECK(checkEvents(run.out.data(), run.out.size()) == Status::Ok, "T10 checkEvents", nm);
+    paint(in, &A);
+    paint(run.out, &B);
+    bool same = true;
+    for (uint32_t a = 0; a < 65536 && same; ++a) {
+      const uint8_t want = uint8_t((A[a] & ~mask) | (A[uint16_t(a - delta)] & mask));
+      if (B[a] != want) same = false;
+    }
+    NCHECK(same, "T10 equals S' at every angle", nm);
+    const ShiftRun back = runShift(run.out, 7 * n, mask, Bam(65536u - delta));
+    NCHECK(back.st == Status::Ok && sameEvents(back.out, in), "T10 opposite shift restores", nm);
+  }
+}
+
+static void testShiftErrorsAndOrder() {                         // T11
+  EdgeEvent w[4] = {mk(0, 1), mk(100, 0)};
+  size_t c = 777;
+  CHECK(shiftLines(nullptr, 2, 8, 1, 5, &c) == Status::BadArgument);
+  CHECK(shiftLines(w, 2, 8, 1, 5, nullptr) == Status::BadArgument);
+  struct Bad { const char* name; EvList ev; };
+  EvList noEvents;
+  EvList rsvd = L({{0, 0x01}, {100, 0x00}});
+  rsvd[1].rsvd = 1;
+  const Bad bad[] = {
+      {"EV1 empty", noEvents},
+      {"EV2 equal angles", L({{10, 0x01}, {10, 0x00}})},
+      {"EV2 decreasing", L({{100, 0x01}, {50, 0x00}})},
+      {"EV3 single not at 0", L({{5, 0x01}})},
+      {"EV4 equal neighbours", L({{0, 0x01}, {100, 0x01}})},
+      {"EV4 cyclic", L({{0, 0x01}, {100, 0x00}, {200, 0x01}})},
+      {"EV5 bit 7", L({{0, 0x01}, {100, 0x81}})},
+      {"EV5 rsvd", rsvd},
+      {"EV6 0x18", L({{0, 0x18}, {100, 0x00}})},
+      {"EV6 0x60", L({{0, 0x60}, {100, 0x00}})},
+  };
+  for (const Bad& b : bad) {
+    const struct { uint8_t mask; Bam delta; } calls[] = {{0x7F, 1}, {0x00, 1}, {0x7F, 0}};
+    for (const auto& call : calls) {
+      const ShiftRun run = runShift(b.ev, 16, call.mask, call.delta);
+      char nm[64];
+      snprintf(nm, sizeof nm, "%s mask %02x delta %u", b.name, call.mask, unsigned(call.delta));
+      NCHECK(run.st == Status::BadEvents && run.unchanged, "T11 BadEvents, list unchanged, count 0", nm);
+    }
+  }
+  const EvList ok = L({{0, 0x01}, {100, 0x00}, {200, 0x03}, {300, 0x02}});
+  const ShiftRun tight = runShift(ok, ok.size() - 1, 0x01, 5);
+  NCHECK(tight.st == Status::BadArgument && tight.unchanged, "T11 cap = n - 1", "valid list");
+  const ShiftRun room = runShift(L({{0, 0x03}, {100, 0x00}}), 2, 0x02, 30);
+  NCHECK(room.st == Status::TooManyEvents && room.unchanged, "T11 too little room", "two lines");
+}
+
 int main(int argc, char** argv) {
+  setvbuf(stdout, nullptr, _IOLBF, 0);   // a crashing mutant must still leave its FAIL lines (R3.11)
   const char* tablesPath = kDefaultTables;
   const char* eventsPath = kDefaultEvents;
   for (int i = 1; i + 1 < argc; ++i) {
@@ -584,5 +794,9 @@ int main(int argc, char** argv) {
   testGaps(fix);
   testStateAt();
   testErrors();
+  testShiftVectors();
+  testShiftMaskSweep();
+  testShiftPaintingOracle();
+  testShiftErrorsAndOrder();
   return finish("test_sig_table_events");
 }
