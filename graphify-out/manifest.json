@@ -240,10 +240,10 @@
     "semantic_hash": ""
   },
   "lib/dsl/Compiler.cpp": {
-    "mtime": 1797285845.3060703,
-    "seen": 1797292265.1155255,
-    "ast_hash": "7ab80afa9c0489d04f78e3a1c18f139c",
-    "semantic_hash": "7ab80afa9c0489d04f78e3a1c18f139c"
+    "mtime": 1797297708.3765278,
+    "seen": 1797300975.1754532,
+    "ast_hash": "3af4819ae9676b02bc02958dfcd61cce",
+    "semantic_hash": ""
   },
   "lib/dsl/Compiler.h": {
     "mtime": 1797285845.3060703,
@@ -276,10 +276,10 @@
     "semantic_hash": "fc72b297b9c9ae8f6e6aa36aed9915eb"
   },
   "lib/dsl/Parser.h": {
-    "mtime": 1797285845.3060703,
-    "seen": 1797292265.115535,
-    "ast_hash": "907e8b3500a943b9eb2f9cb2a43c6599",
-    "semantic_hash": "907e8b3500a943b9eb2f9cb2a43c6599"
+    "mtime": 1797297714.610857,
+    "seen": 1797300975.1754587,
+    "ast_hash": "179f9ddfd240660b0177e40519a61cbc",
+    "semantic_hash": ""
   },
   "lib/dsl/Validator.cpp": {
     "mtime": 1797285845.3060703,
@@ -396,10 +396,10 @@
     "semantic_hash": "3e3dfab398cab4381045e0ebf0c82082"
   },
   "lib/ui_lvgl/ui_lvgl.cpp": {
-    "mtime": 1797285845.307202,
-    "seen": 1797292265.1155694,
-    "ast_hash": "01b454a78e55d0fcf05f0254cadf8ccb",
-    "semantic_hash": "01b454a78e55d0fcf05f0254cadf8ccb"
+    "mtime": 1797298487.791054,
+    "seen": 1797300975.1754768,
+    "ast_hash": "b3e84a0747b0638b57fd57e404bc463c",
+    "semantic_hash": ""
   },
   "lib/ui_lvgl/ui_lvgl.h": {
     "mtime": 1797285845.307202,
@@ -456,10 +456,10 @@
     "semantic_hash": "163a1e8b5c7966abf14b8781b21eb79a"
   },
   "test/test_dsl_compiler.cpp": {
-    "mtime": 1797285845.3085792,
-    "seen": 1797292265.115589,
-    "ast_hash": "3a1e9104048d4637c4ac81f24e29d10b",
-    "semantic_hash": "3a1e9104048d4637c4ac81f24e29d10b"
+    "mtime": 1797297702.1057072,
+    "seen": 1797300975.17549,
+    "ast_hash": "88456bce344632c83cee3387e2fbf9c2",
+    "semantic_hash": ""
   },
   "test/test_dsl_lexer.cpp": {
     "mtime": 1797285845.3085792,
@@ -552,15 +552,195 @@
     "semantic_hash": ""
   },
   "tools/run_pipeline.sh": {
-    "mtime": 1797291392.352831,
-    "seen": 1797292265.1156025,
-    "ast_hash": "9f44d9a710ced9669a09a02e655e6af6",
+    "mtime": 1797296164.0798445,
+    "seen": 1797300975.1755028,
+    "ast_hash": "979f339bfda8715a68c186e06fb83576",
     "semantic_hash": ""
   },
   "contracts/fixtures/builtin_tables/README.md": {
     "mtime": 1797289943.9796467,
     "seen": 1797292265.1156075,
     "ast_hash": "2c14649d12c9623e09aac5466f472ae4",
+    "semantic_hash": ""
+  },
+  "contracts/fixtures/builtin_events/builtin_events.json": {
+    "mtime": 1797296519.9278572,
+    "seen": 1797300975.1754262,
+    "ast_hash": "a68819e43ce7729ab06c784a2429792b",
+    "semantic_hash": ""
+  },
+  "contracts/fixtures/profile_records/profile_records.json": {
+    "mtime": 1797299087.8060715,
+    "seen": 1797300975.1754298,
+    "ast_hash": "172d1630bc5127c4b1d8fc6778d1eb43",
+    "semantic_hash": ""
+  },
+  "contracts/signal_model/reference_model.py": {
+    "mtime": 1797299223.398954,
+    "seen": 1797300975.1754308,
+    "ast_hash": "5311c8c4aecbe5c932a6011bd7c66050",
+    "semantic_hash": ""
+  },
+  "core/sig_codec/Crc32.cpp": {
+    "mtime": 1797296681.1885493,
+    "seen": 1797300975.1754315,
+    "ast_hash": "b0fbc57a57525b21a32bfaba5d20a423",
+    "semantic_hash": ""
+  },
+  "core/sig_codec/Crc32.h": {
+    "mtime": 1797296641.3825333,
+    "seen": 1797300975.1754322,
+    "ast_hash": "b011dd8e4f8b2088c1c4950eeb9b298d",
+    "semantic_hash": ""
+  },
+  "core/sig_codec/Record.cpp": {
+    "mtime": 1797296681.1905005,
+    "seen": 1797300975.1754332,
+    "ast_hash": "bff47dedead7f4aec5620520651a48fb",
+    "semantic_hash": ""
+  },
+  "core/sig_codec/Record.h": {
+    "mtime": 1797296641.3838615,
+    "seen": 1797300975.1754339,
+    "ast_hash": "15f900c8ea77d14572682dad87a6c6bd",
+    "semantic_hash": ""
+  },
+  "core/sig_compile/Compile.cpp": {
+    "mtime": 1797298573.6527271,
+    "seen": 1797300975.175435,
+    "ast_hash": "7f9d58a26d0ee6c59af534551f700546",
+    "semantic_hash": ""
+  },
+  "core/sig_compile/Compile.h": {
+    "mtime": 1797297281.7194824,
+    "seen": 1797300975.1754358,
+    "ast_hash": "404b32b2b3b87f2e3cd8c40a21c8b411",
+    "semantic_hash": ""
+  },
+  "core/sig_compile/Events.cpp": {
+    "mtime": 1797299975.132701,
+    "seen": 1797300975.1754365,
+    "ast_hash": "40dc3493ca80fa4bf13a41679061ff0f",
+    "semantic_hash": ""
+  },
+  "core/sig_compile/Events.h": {
+    "mtime": 1797296907.9545405,
+    "seen": 1797300975.1754375,
+    "ast_hash": "f691b0c5c600cf93b2c12f2e8cf52d3d",
+    "semantic_hash": ""
+  },
+  "core/sig_model/Angle.h": {
+    "mtime": 1797296423.1499157,
+    "seen": 1797300975.1754384,
+    "ast_hash": "b63d92d02c386ca4410e7e4ce266f4ae",
+    "semantic_hash": ""
+  },
+  "core/sig_model/EdgeEvent.h": {
+    "mtime": 1797296423.1514525,
+    "seen": 1797300975.1754391,
+    "ast_hash": "c138bb4ae8d4ab74a445aa9cd4ef1173",
+    "semantic_hash": ""
+  },
+  "core/sig_model/Profile.cpp": {
+    "mtime": 1797299975.1324153,
+    "seen": 1797300975.1754396,
+    "ast_hash": "aec5512ea822ec5ead107c6dba3c2b6f",
+    "semantic_hash": ""
+  },
+  "core/sig_model/Profile.h": {
+    "mtime": 1797299802.6594553,
+    "seen": 1797300975.1754403,
+    "ast_hash": "92b499f5201974f13c959a6eaa2038a1",
+    "semantic_hash": ""
+  },
+  "core/sig_model/Status.h": {
+    "mtime": 1797296423.1481986,
+    "seen": 1797300975.1754408,
+    "ast_hash": "9d3037eb2da534450b9af32fb60f57fd",
+    "semantic_hash": ""
+  },
+  "test/check_core_purity.py": {
+    "mtime": 1797298566.6339993,
+    "seen": 1797300975.1754866,
+    "ast_hash": "fedb50762a8878c0988f27f3f094e2f5",
+    "semantic_hash": ""
+  },
+  "test/sig_golden_profiles.h": {
+    "mtime": 1797296582.1751688,
+    "seen": 1797300975.1754873,
+    "ast_hash": "bf90319ce9db64da271306269195ab39",
+    "semantic_hash": ""
+  },
+  "test/sig_test_util.h": {
+    "mtime": 1797296293.610471,
+    "seen": 1797300975.175488,
+    "ast_hash": "ff27c434999b6f476f1053629ea7ede5",
+    "semantic_hash": ""
+  },
+  "test/test_dsl_profile_parity.cpp": {
+    "mtime": 1797297756.8299198,
+    "seen": 1797300975.1754913,
+    "ast_hash": "3bb37b3c5af760f2ceb3bceeb5075541",
+    "semantic_hash": ""
+  },
+  "test/test_sig_codec.cpp": {
+    "mtime": 1797299855.3937376,
+    "seen": 1797300975.1754942,
+    "ast_hash": "47d7be3ff9af289047a5cefad8926699",
+    "semantic_hash": ""
+  },
+  "test/test_sig_codec_fuzz.cpp": {
+    "mtime": 1797299858.5682495,
+    "seen": 1797300975.175495,
+    "ast_hash": "6f86c2308d909cfe4029c6f5f3c1b379",
+    "semantic_hash": ""
+  },
+  "test/test_sig_compile.cpp": {
+    "mtime": 1797299932.3395557,
+    "seen": 1797300975.1754956,
+    "ast_hash": "65309fdf73dede01d19eb0ec5966e6c9",
+    "semantic_hash": ""
+  },
+  "test/test_sig_model.cpp": {
+    "mtime": 1797299829.522206,
+    "seen": 1797300975.1754963,
+    "ast_hash": "19b1400f750712c7bff04e295fc8a2df",
+    "semantic_hash": ""
+  },
+  "test/test_sig_table_events.cpp": {
+    "mtime": 1797300209.8734381,
+    "seen": 1797300975.1754973,
+    "ast_hash": "16e67e7346865b37a69bc0ebfcefce62",
+    "semantic_hash": ""
+  },
+  "test/test_sig_vr.cpp": {
+    "mtime": 1797299958.5248768,
+    "seen": 1797300975.175498,
+    "ast_hash": "330e5ec956f8e8a83823d886a81fe0d1",
+    "semantic_hash": ""
+  },
+  "contracts/fixtures/builtin_events/README.md": {
+    "mtime": 1797296708.979864,
+    "seen": 1797300975.1755056,
+    "ast_hash": "c2dbc346da08160cd5d5f96ee9b3ac45",
+    "semantic_hash": ""
+  },
+  "contracts/fixtures/profile_records/README.md": {
+    "mtime": 1797299788.0710745,
+    "seen": 1797300975.1755075,
+    "ast_hash": "ed8b317225fcb2c1171c2cd5a75a92ac",
+    "semantic_hash": ""
+  },
+  "contracts/profile_record/README.md": {
+    "mtime": 1797296698.4976935,
+    "seen": 1797300975.1755085,
+    "ast_hash": "eff447ed7651689975fa62be4814df5f",
+    "semantic_hash": ""
+  },
+  "contracts/signal_model/README.md": {
+    "mtime": 1797299784.3571138,
+    "seen": 1797300975.1755092,
+    "ast_hash": "72c1dbdd50d0f0c397300e77303e9d2e",
     "semantic_hash": ""
   },
   "package-lock.json": {

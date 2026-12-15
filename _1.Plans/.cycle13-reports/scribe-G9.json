@@ -1,47 +1,47 @@
 {
-  "status": "partial",
+  "status": "ok",
   "edits": [
-    "_2.Outcomes/13.Phase3-Signal-Core_outcome.md (new; outcome for cycle 13 from the 14 agent reports, the plan rev 3 and the orchestrator facts; not committed)",
+    "_2.Outcomes/13.Phase3-Signal-Core_outcome.md (new; outcome for cycle 13 from the 14 agent reports, plan rev 3, the orchestrator facts and the orchestrator files; not committed)",
     "_3.User-Verification-Instructions/6.Bench-verification-Steps.md (one line inserted after line 151: the 'Superseded by cycle 13' note of plan 6.12; nothing else changed; not committed)",
     "_1.Plans/.cycle13-reports/scribe-G9.json (this report)"
   ],
   "interfaces_consumed": [
-    "_1.Plans/13.Phase3-Signal-Core_plan.md sections 1, 2, 3, 4, 5, 6.12, 6.13, 6.14, 6.15, 7 (G9 row), 8.8 (A9.1), 9, 10, 11, 12, 13, 14, 15, 16, 17, 18",
-    "_1.Plans/.cycle13-reports/*.json (14 files: build-runner-G0b, firmware-core-G1..G6, ui-lvgl-G6b, build-runner-G7, build-runner-G8-mutants, ui-lvgl-G8, firmware-core-G8-purity, architect-G8-amend, firmware-core-G8-2)",
+    "_1.Plans/13.Phase3-Signal-Core_plan.md sections 1-18 (as cited in the outcome)",
+    "_1.Plans/.cycle13-reports/*.json (14 files)",
     "_2.Outcomes/12.Phase0-Baseline-Pipeline-Timer40MHz_outcome.md (style reference)",
     "_3.User-Verification-Instructions/6.Bench-verification-Steps.md lines 128-167 (read before the edit)",
-    ".git/HEAD, .git/refs/heads/claude/loving-bell-nf5984, .git/logs/HEAD (commit list 4244e35..HEAD)",
+    "/tmp/claude-0/s/857119903075/scratchpad/c13_log.txt (orchestrator: git log --oneline 4244e35..HEAD, 17 commits, pasted verbatim into outcome 10.1)",
+    "/tmp/claude-0/s/857119903075/scratchpad/c13_stat.txt (orchestrator: git diff --stat 4244e35..HEAD, 57 files, 11288 insertions, 59 deletions, pasted verbatim into outcome 10.2)",
     "Read-only greps: lib/dsl, lib/ui_lvgl, test, core, docs (reversal remnants); android/app/src (FU-1 remnants); tools/run_pipeline.sh line 347; .claude/skills/run-pipeline/SKILL.md lines 25 and 58-59; src and lib (shiftLines, validateProfile, profilesEqual callers); test (minEventGap)"
   ],
   "deviations": [
-    "No shell tool in the scribe session. 'git log 4244e35..HEAD' and 'git diff --stat 4244e35..HEAD' were NOT run. The commit list in outcome section 10.1 is taken from .git/logs/HEAD of this worktree. The files-touched manifest in section 10.2 is reconstructed from the agent reports and plan section 5; the orchestrator must replace it with the verbatim --stat output.",
-    "The task named HEAD 57ed970. The live branch ref (.git/refs/heads/claude/loving-bell-nf5984) is 988f326, one commit later (run-pipeline SKILL listing rule). The outcome states both. The scribe did not inspect the 988f326 diff beyond a grep that shows the rule at SKILL.md lines 58-59.",
-    "The four refuter reports (signal, storage, board-independence, removal-completeness) are not in _1.Plans/.cycle13-reports/. The G8 findings in the outcome come from the orchestrator's summary and are labelled as such.",
-    "Bench-guide note inserted after line 151, not 150 as plan 6.12 says: line 151 ends the sentence. The note is line 152; the RESULT line is now 153.",
-    "Outcome section 6 lists two changes outside plan section 5 that the reports show: a third comment in lib/ui_lvgl/ui_lvgl.cpp and a comment in docs/ui_overhaul_playground.html (commit d24816c, G8 fix), and the .gitignore entry (G7, orchestrator-approved F3).",
-    "Report file names differ from plan section 16 (build-runner-G7 not build-runner; build-runner-G8-mutants; firmware-core-G8-2; architect-G8-amend). The scribe report is scribe-G9.json.",
-    "The mutant count in the orchestrator summary (37 rows) does not match the build-runner-G8-mutants.json listing (ids M1-M37b, with M36a-h as eight mutants in one row). The outcome follows the report and flags the difference.",
-    "A9.1 numstat half NOT-RUN (no git). The grep half passes: one 'Superseded by cycle 13' match (line 152)."
+    "The scribe session has no shell tool. git log and git diff --stat were not run by the scribe; the orchestrator's verbatim outputs (c13_log.txt, c13_stat.txt) are used in outcome 10.1 and 10.2.",
+    "Final HEAD is 988f326 (orchestrator). It adds only the run-pipeline SKILL.md listing-rule documentation; the orchestrator reviewed that diff and spot-checked it against tools/run_pipeline.sh. The scribe did not re-read that diff.",
+    "The four refuters were read-only and wrote no files. The G8 findings in the outcome are the orchestrator's summary and are labelled as such.",
+    "Mutant counts follow build-runner-G8-mutants.json ids as the orchestrator instructed: 40 rows by id, 39 KILLED, M22c named check SURVIVED and killed by test_builtin_tables_golden. The orchestrator summary (36 of 37) is noted, not used.",
+    "Bench-guide note inserted after line 151, not 150 as plan 6.12 says: line 151 ends the sentence. The note is line 152; the RESULT line is 153.",
+    "Outcome section 6 lists changes outside plan section 5 that the reports show: a third comment in lib/ui_lvgl/ui_lvgl.cpp and a comment in docs/ui_overhaul_playground.html (commit d24816c, G8 fix), and the .gitignore entry (G7, orchestrator-approved F3).",
+    "Report file names differ from plan section 16 (build-runner-G7 not build-runner; build-runner-G8-mutants; firmware-core-G8-2; architect-G8-amend; build-runner-G8-doc is in the stat). The scribe report is scribe-G9.json."
   ],
   "risks": [
-    "The files-touched manifest is reconstructed, not produced by git. Line counts are absent. A wrong file or commit attribution is possible until the orchestrator pastes the --stat output.",
-    "HEAD ambiguity: the outcome claims verification at 57ed970 and identifies 988f326 as the branch head. A reader who runs the pipeline at 988f326 is covered only by the commit message of 988f326 and not by a verified run.",
-    "G8 findings are cited from the orchestrator summary, not from reports. They cannot be re-checked from the repository without the refuter outputs.",
-    "Playback path identity (I1, A7.2) and the hunk-by-hunk check against plan section 5 were not re-run by the scribe. The outcome states the reports' evidence only.",
-    "Outcome section 0 and section 2 state loop A and loop B NOT-RUN with reasons. No loop A or B result is recorded as passed.",
-    "The outcome is uncommitted. The orchestrator decides whether it and the bench-guide line are committed (plan section 7: commit only if asked)."
+    "The bench-guide file was edited after 988f326, so it is not in the orchestrator's --stat. The outcome says so. A9.1 numstat for that file is NOT-RUN (see verification); the orchestrator can run one command to close it.",
+    "Playback path identity (I1, A7.2) and the hunk-by-hunk check against plan section 5 were not re-run by the scribe. The outcome relies on the reports and the orchestrator's stat.",
+    "G8 refuter findings are cited from the orchestrator summary. They cannot be re-checked from the repository, because the refuters wrote no files.",
+    "Loops A and B are reported NOT-RUN with reasons. No loop A or B result is recorded as passed.",
+    "The outcome, the bench-guide line and this report are uncommitted. The orchestrator decides whether to commit (plan section 7: commit only if asked)."
   ],
   "verification": [
-    "Read plan (1581 lines; sections 1-18 read or located by grep), style reference (cycle 12 outcome), bench guide lines 128-167, all 14 reports, .git/HEAD, branch ref, .git/logs/HEAD (35 lines; 17 commits from 4244e35 to 988f326).",
+    "Read the two orchestrator files: c13_log.txt (17 commits, newest first, ending 6ce360e) and c13_stat.txt (57 files changed, 11288 insertions, 59 deletions). Outcome 10.1 and 10.2 paste them verbatim.",
+    "Outcome section 10 rewritten: 10.1 verbatim log, 10.2 verbatim stat, 10.3 final HEAD 988f326 and the pipeline exit 3 with PIPELINE NOT-PASS pass=2 fail=0 not-run=2. Outcome rewritten in full in one Write, with mutant ids (section 4.2 and the G8 row of 2.2) and the HEAD and exit-code wording updated in sections 0, 2.1, 5, 6 item 26, 11 (FU-19, FU-20, FU-23) and 13.",
+    "Section headings of the outcome were checked earlier by Grep (sections 0-13 present with the numbering the text uses). The full rewrite was not re-read.",
     "Edit of 6.Bench-verification-Steps.md: inserted line. Grep 'Superseded by cycle 13' returned exactly one match at line 152, with the limitation sentence at 150-151 and the '- **RESULT ->**' line at 153. PASS.",
-    "Grep 'indicative only|Cam edge order' over the repo: remaining hits are the plan (F20, 6.12, 6.12 table), the bench guide line 151 (cycle-6 text, unchanged, as plan 6.12 requires), and _2.Outcomes/6.a...:294 (historical). lib/ui_lvgl has no hit (ui_lvgl.cpp:3304 string removed). PASS (as expected).",
-    "Grep 'revers|CCW' over lib/dsl, lib/ui_lvgl/ui_lvgl.cpp, test/test_dsl_compiler.cpp, test/test_dsl_profile_parity.cpp, core/**, docs/ui_overhaul_playground.html: remaining hits are enumerator names Rotation::CCW (decision D21), corrected comments (Parser.h:32, :50; Compiler.cpp:26), ui_lvgl.cpp:2598 new comment, and kArcReverse (unrelated). No reversal code. PASS.",
-    "Grep 'revers|CCW' over android/app/src: DslCompiler.kt 9, 16, 17, 18, 61, 146, 191, 192, 193; DslModel.kt 10, 11, 25, 26, 132, 133; CustomBuilderScreen.kt 207; DslCompilerTest.kt 76, 94, 96, 103 (the 91-103 block). Matches the FU-1 list with the four orchestrator additions. Android is deferred, so the remnants are expected.",
-    "Grep 'find contracts' and 'manifest' in tools/run_pipeline.sh: line 347 is the §6.15 hunk (test/*.py and find contracts). PASS.",
+    "Grep 'indicative only|Cam edge order' over the repo: remaining hits are the plan, the bench guide line 151 (cycle-6 text, unchanged, as plan 6.12 requires), and _2.Outcomes/6.a...:294 (historical). No hit in lib/ui_lvgl. PASS (as expected).",
+    "Grep 'revers|CCW' over lib/dsl, lib/ui_lvgl/ui_lvgl.cpp, test DSL files, core/**, docs/ui_overhaul_playground.html: enumerator names Rotation::CCW (decision D21), corrected comments, ui_lvgl.cpp:2598 new comment, and kArcReverse (unrelated). No reversal code. PASS.",
+    "Grep 'revers|CCW' over android/app/src: DslCompiler.kt 9, 16, 17, 18, 61, 146, 191, 192, 193; DslModel.kt 10, 11, 25, 26, 132, 133; CustomBuilderScreen.kt 207; DslCompilerTest.kt 76, 94, 96, 103. Matches the FU-1 list with the four orchestrator additions. Android is deferred.",
+    "Grep 'find contracts' and 'manifest' in tools/run_pipeline.sh: line 347 is the 6.15 hunk. PASS.",
     "Grep 'listed|manifest' in .claude/skills/run-pipeline/SKILL.md: lines 25, 58-59 (listing rule present), 75. PASS.",
-    "Grep 'shiftLines|validateProfile|profilesEqual' in src/** and lib/**: no files. A18 PASS (no caller outside core and tests).",
-    "Grep 'minEventGap' in test/ and core/: test/test_sig_table_events.cpp lines 434-445 (fixture values, edge cases 65536 and 16 and 1). Used in R-6 claim.",
-    "Outcome written to _2.Outcomes/13.Phase3-Signal-Core_outcome.md. Two correction passes (wording of R-4, G2 A2.4, G8.2 red run, section 2.3, section 3 delta cause, section 4.1 purity row, M40/M41, A8 label; deviation table renumbered after two rows were removed, §4.1 reference updated). Re-read not done; section numbering checked by Grep of the headings only.",
-    "NOT-RUN by the scribe: git log, git diff --stat, git diff --numstat (A9.1), tools/run_pipeline.sh (the orchestrator's final run at 57ed970 is quoted, not re-run), graphify update (orchestrator), firmware build, loops A and B, -m32 and Xtensa builds (quoted from reports)."
+    "Grep 'shiftLines|validateProfile|profilesEqual' in src/** and lib/**: no files. A18 PASS.",
+    "Grep 'minEventGap' in test/ and core/: test/test_sig_table_events.cpp lines 434-445.",
+    "NOT-RUN by the scribe: git diff --numstat for the bench-guide file (A9.1 numstat half; the grep half passed), graphify update (orchestrator), firmware build, tools/run_pipeline.sh (the 988f326 exit 3 is the orchestrator's result, quoted), loops A and B, -m32 and Xtensa builds (quoted from reports)."
   ]
 }
