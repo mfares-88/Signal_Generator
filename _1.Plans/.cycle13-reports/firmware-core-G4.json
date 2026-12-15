@@ -1,0 +1,37 @@
+{
+  "status": "ok",
+  "edits": [
+    "test/test_sig_compile.cpp (new, written first; C1-C13 of plan 8.4)",
+    "core/sig_compile/Compile.h (new, as plan 6.6)",
+    "core/sig_compile/Compile.cpp (new; Hall lines; any VR option returns BadArgument until G5)",
+    "test/native_tests.manifest (+2 lines: '# G4' comment and test_sig_compile)"
+  ],
+  "interfaces_consumed": [
+    "plan 13 sections 3, 5, 6 common rules, 6.5, 6.6, 6.9, 6.11, 7 (G4), 8.4, 16",
+    "core/sig_model Angle.h, EdgeEvent.h, Status.h, Profile.h; core/sig_codec Crc32.h; core/sig_compile Events.h (declarations unchanged)",
+    "test/sig_golden_profiles.h, test/sig_test_util.h (read only); contracts/fixtures/builtin_tables/builtin_tables.json (read only)"
+  ],
+  "deviations": [
+    "Test does not pin the G4-only behaviour 'vr_ckp / vr_cam 1..2 returns BadArgument' (G5 replaces it and must not have to edit this test); only vr_cam = 3 -> BadArgument is asserted. The VR work-bound column of 6.9 is asserted now (pure arithmetic in compileWorkBound).",
+    "Argument order in compileProfile: info null, then validation status, then vr_cam > 2, then out null / cap 0 -> BadArgument (6.6 says 'validates first').",
+    "C4 painting oracle reuses the 6.5 boundary formula and level definitions written independently in the test (paints 65,536-entry arrays; compiler works with toggle records), 300 profiles, all angles."
+  ],
+  "risks": [
+    "Frame measurement is host x86-64 (purity P10 passed); the xtensa A7.5/A7.9 checks are not run here.",
+    "Compile time is dominated by the sort of toggle records inside the caller buffer; no heap or static storage (P10 b passed).",
+    "G5 must replace the VR BadArgument early-return in compileProfile and addVrLines; compileWorkBound already applies k = 3."
+  ],
+  "verification": [
+    "RED 1 (missing header): g++ ... test/test_sig_compile.cpp core/sig_model/Profile.cpp core/sig_codec/Crc32.cpp core/sig_compile/Events.cpp -> fatal error: sig_compile/Compile.h: No such file or directory",
+    "RED 2 (Compile.h plus stub Compile.cpp returning BadArgument): test_sig_compile: 5044 checks, 3104 failure(s); exit 1",
+    "A4.1 g++ -std=c++17 -Wall -Wextra -O2 -Icore (manifest sources): 0 bytes of warnings; 'test_sig_compile: 18050 checks, 0 failure(s)'; exit 0",
+    "A4.2 tools/run_pipeline.sh --logic: LOOP C logic PASS exit=0 tests=14/14; PIPELINE PASS pass=1 fail=0 not-run=0; exit 0",
+    "for c++17/20/23: g++ -pedantic -Wall -Wextra -Werror -fno-exceptions -fno-rtti -Icore -fsyntax-only core/sig_*/*.cpp: no output",
+    "ASan+UBSan build of test_sig_compile (-O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all): 18050 checks, 0 failure(s)",
+    "python3 -I -S test/check_core_purity.py: core-purity-selftest: 36 checks, 0 failure(s); core-purity: 13 files, 0 violation(s); exit 0",
+    "scratch mutants of Compile.cpp (floor instead of round-half-up on 720 windows; drop rounding term of 720 boundary; drop wrap base level; wrong level reference for 720 windows): each fails the test (57, 107, 293, 4 failure(s)); not in the working tree",
+    "no __pycache__ left; git status: M test/native_tests.manifest, ?? core/sig_compile/Compile.cpp, Compile.h, ?? test/test_sig_compile.cpp",
+    "xtensa A7.5 / A7.9, firmware build, graphify, loops A/B/D: NOT-RUN (out of G4 scope by instruction)",
+    "timing, jitter, display, touch: hardware-deferred"
+  ]
+}
