@@ -6,3 +6,6 @@ test_pattern_migration     | -DPATTERN_MIGRATION_TEST_HOST -Ilib/ckp_gen -Ilib/p
 test_slot_period           | -Ilib/ckp_gen -Ilib/patterns | test/test_slot_period.cpp
 test_builtin_tables_golden | -Ilib/ckp_gen -Ilib/patterns | test/test_builtin_tables_golden.cpp
 test_measure_period        | python | tools/capture/test_measure_period.py
+# G1
+test_core_purity          | python | test/check_core_purity.py
+test_sig_model            | -O2 -Icore | test/test_sig_model.cpp core/sig_model/Profile.cpp
