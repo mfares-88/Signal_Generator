@@ -29,7 +29,7 @@
 // ─────────────────────────────────────────────────────────────────────────────
 
 enum class WheelKind : uint8_t { Symmetric = 0, Missing = 1, Angular = 2 };
-enum class Rotation  : uint8_t { CW = 0, CCW = 1 };   // 'C' = CW (360°), 'c' = CCW/cam (720°)
+enum class Rotation  : uint8_t { CW = 0, CCW = 1 };   // 'C' = crank wheel spanning 360°, 'c' = cam wheel spanning 720°; names are historical, no reversal is applied
 
 // One <run> entry from a Missing-wheel run-list. value is the count;
 // suffix tells us whether it's teeth-present ('t') or teeth-missing ('m').
@@ -47,7 +47,7 @@ struct DslAngularEntry {
 
 struct WheelDef {
   uint8_t   pin;           // 1..4
-  Rotation  rotation;      // CW (C, 360°) or CCW (c, 720°)
+  Rotation  rotation;      // CW = 'C' crank wheel (360°), CCW = 'c' cam wheel (720°); names are historical, no reversal
   WheelKind kind;          // S | M | A
   // Symmetric / Missing fields
   int16_t   duty_num;

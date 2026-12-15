@@ -185,14 +185,10 @@ static void test_compile_36_1_with_cam_pulse(void) {
   DSL_EQ_INT(r.pattern.slot_count, 720, "LCM = 720");
   DSL_EQ_INT(r.pattern.degrees, 720, "720°");
   DSL_EQ_INT(r.pattern.channel_mask, 0x03, "pin1+pin2");
-  // Cam (bit1) is HIGH for 10° out of 720° → 10 slots out of 720 in the
-  // expanded buffer (one slot per output position, scaled from native).
+  // Cam (bit1) is HIGH for the first 10° out of 720° -> 10 slots. No wheel
+  // is reversed (cycle 13, D1): the cam list starts HIGH at slot 0.
   int cam_high = countBitSet(r.pattern.table, r.pattern.slot_count, 0x02);
-  // The cam HIGH portion may be reversed by 'c'; either 10 or 710 high
-  // is acceptable depending on reversal semantics. Assert "approximately
-  // one of those two".
-  DSL_CHECK(cam_high == 10 || cam_high == 710,
-            "cam HIGH count matches 10° or 710° (after reversal)");
+  DSL_EQ_INT(cam_high, 10, "cam HIGH for exactly 10 slots (no reversal)");
   dslFree(r.pattern);
 }
 
@@ -217,9 +213,9 @@ static void test_compile_nissan_360(void) {
 //   - Wheel A: 60 teeth × 2 = 120 slots over 360°, cam-doubled to 240 over 720°.
 //     Pattern (before doubling): 58 × [1,0] + 2 × [0,0] = 116 ones-and-zeros
 //     followed by 4 zeros.
-//   - Wheel B: 1 tooth × 2 = 2 slots over 720°, native [1,0]; with CCW
-//     reversal → [0,1]. Stretched to 240 → first 120 slots = 0 (cam LOW),
-//     next 120 slots = 1 (cam HIGH).
+//   - Wheel B: 1 tooth × 2 = 2 slots over 720°, native [1,0]; no reversal
+//     is applied (cycle 13). Stretched to 240 → slots 0-119 = 1 (cam HIGH),
+//     slots 120-239 = 0 (cam LOW).
 //   - LCM(240, 2) = 240.
 //   - channel_mask = 0x03, degrees = 720, rpm_scaler = 240/120 = 2.0.
 //
@@ -273,6 +269,112 @@ static void test_compile_60_2_halfmoon_cam(void) {
   dslFree(r.pattern);
 }
 
+
+// Exact-position check: the HIGH slots of lane `mask` are exactly the
+// inclusive ranges {lo0,hi0,lo1,hi1,...}; every other slot is LOW.
+static void expectLane(const PatternRef& p, uint8_t mask, const int* ranges,
+                       int nranges, const char* msg) {
+  int mismatches = 0;
+  for (int i = 0; i < (int)p.slot_count; ++i) {
+    bool want = false;
+    for (int k = 0; k < nranges; ++k)
+      if (i >= ranges[2 * k] && i <= ranges[2 * k + 1]) want = true;
+    if (((p.table[i] & mask) != 0) != want) ++mismatches;
+  }
+  DSL_EQ_INT(mismatches, 0, msg);
+}
+
+static void test_cam_positions_not_reversed(void) {
+  {
+    DslResult r = dslCompile("1,C,M,1/2,36,35t,1m : 2,c,A,10,710");
+    DSL_CHECK(r.ok, "cam pos 1 compiles");
+    if (r.ok) {
+      DSL_EQ_INT(r.pattern.slot_count, 720, "cam pos 1 slots");
+      const int c[] = {0, 9};
+      expectLane(r.pattern, 0x02, c, 1, "cam pos 1: bit1 HIGH 0-9");
+    }
+    dslFree(r.pattern);
+  }
+  {
+    DslResult r = dslCompile("1,C,M,1/2,36,35t,1m : 2,c,A,30,90,60,540");
+    DSL_CHECK(r.ok, "cam pos 2 compiles");
+    if (r.ok) {
+      DSL_EQ_INT(r.pattern.slot_count, 720, "cam pos 2 slots");
+      const int c[] = {0, 29, 120, 179};
+      expectLane(r.pattern, 0x02, c, 2, "cam pos 2: bit1 HIGH 0-29,120-179");
+    }
+    dslFree(r.pattern);
+  }
+  {
+    DslResult r = dslCompile("1,C,M,1/2,60,58t,2m : 2,c,S,1/4,4");
+    DSL_CHECK(r.ok, "cam pos 3 compiles");
+    if (r.ok) {
+      DSL_EQ_INT(r.pattern.slot_count, 240, "cam pos 3 slots");
+      const int c[] = {0, 14, 60, 74, 120, 134, 180, 194};
+      expectLane(r.pattern, 0x02, c, 4, "cam pos 3: bit1 HIGH 0-14,60-74,120-134,180-194");
+    }
+    dslFree(r.pattern);
+  }
+  {
+    DslResult r = dslCompile("1,C,M,1/2,36,35t,1m : 2,c,M,1/2,4,1t,1m,2t");
+    DSL_CHECK(r.ok, "cam pos 4 compiles");
+    if (r.ok) {
+      DSL_EQ_INT(r.pattern.slot_count, 144, "cam pos 4 slots");
+      const int c[] = {0, 17, 72, 89, 108, 125};
+      expectLane(r.pattern, 0x02, c, 3, "cam pos 4: bit1 HIGH 0-17,72-89,108-125");
+    }
+    dslFree(r.pattern);
+  }
+  {
+    DslResult r = dslCompile("1,C,S,1/2,4 : 2,c,A,90,630 : 3,c,A,180,180,90,270");
+    DSL_CHECK(r.ok, "cam pos 5 compiles");
+    if (r.ok) {
+      DSL_EQ_INT(r.pattern.slot_count, 720, "cam pos 5 slots");
+      const int c1[] = {0, 89};
+      const int c2[] = {0, 179, 360, 449};
+      expectLane(r.pattern, 0x02, c1, 1, "cam pos 5: bit1 HIGH 0-89");
+      expectLane(r.pattern, 0x04, c2, 2, "cam pos 5: bit2 HIGH 0-179,360-449");
+    }
+    dslFree(r.pattern);
+  }
+  {
+    DslResult r = dslCompile("1,C,M,1/2,60,58t,2m : 2,c,S,1/2,1");
+    DSL_CHECK(r.ok, "cam pos 6 compiles");
+    if (r.ok) {
+      DSL_EQ_INT(r.pattern.slot_count, 240, "cam pos 6 slots");
+      const int c[] = {0, 119};
+      expectLane(r.pattern, 0x02, c, 1, "cam pos 6: bit1 HIGH 0-119");
+    }
+    dslFree(r.pattern);
+  }
+}
+
+// I9: a source with no 'c' wheel compiles to the same bytes as before the fix.
+static void test_no_cam_unchanged(void) {
+  {
+    DslResult r = dslCompile("1,C,M,1/2,60,58t,2m");
+    DSL_CHECK(r.ok, "60-2 no cam compiles");
+    if (r.ok) {
+      DSL_EQ_INT(r.pattern.slot_count, 120, "60-2 no cam: 120 slots");
+      int bad = 0;
+      for (int i = 0; i < 116; ++i) if (r.pattern.table[i] != ((i % 2 == 0) ? 0x01 : 0x00)) ++bad;
+      for (int i = 116; i < 120; ++i) if (r.pattern.table[i] != 0x00) ++bad;
+      DSL_EQ_INT(bad, 0, "60-2 no cam: 58 x (01 00) then 00 00 00 00");
+    }
+    dslFree(r.pattern);
+  }
+  {
+    DslResult r = dslCompile("1,C,S,1/2,2");
+    DSL_CHECK(r.ok, "4cyl bytes compiles");
+    if (r.ok) {
+      DSL_EQ_INT(r.pattern.slot_count, 4, "4cyl bytes: 4 slots");
+      const uint8_t want[4] = {1, 0, 1, 0};
+      DSL_CHECK(memcmp(r.pattern.table, want, 4) == 0, "4cyl bytes: 01 00 01 00");
+    }
+    dslFree(r.pattern);
+  }
+}
+
 // ── Negative tests ─────────────────────────────────────────────────────────
 
 static void test_compile_empty_source(void) {
@@ -297,6 +399,8 @@ static void run_all(void) {
   test_compile_36_1_with_cam_pulse();
   test_compile_nissan_360();
   test_compile_60_2_halfmoon_cam();
+  test_cam_positions_not_reversed();
+  test_no_cam_unchanged();
   test_compile_empty_source();
   test_compile_garbage();
 }
@@ -325,6 +429,8 @@ int main(void) {
   RUN_TEST(test_compile_36_1_with_cam_pulse);
   RUN_TEST(test_compile_nissan_360);
   RUN_TEST(test_compile_60_2_halfmoon_cam);
+  RUN_TEST(test_cam_positions_not_reversed);
+  RUN_TEST(test_no_cam_unchanged);
   RUN_TEST(test_compile_empty_source);
   RUN_TEST(test_compile_garbage);
   return UNITY_END();

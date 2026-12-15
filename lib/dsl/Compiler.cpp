@@ -21,17 +21,15 @@
 //        with the 'm' runs emitting `count × duty_den` slots of "off".
 //      - Angular: alternating H/L, one slot per degree; each entry is the
 //        duration in degrees of the next half-cycle. Starts HIGH.
-//   2. Apply CCW (reverse) before placement.
-//   3. Cam-doubling: if any wheel is cam (CCW, 720°), expand every CW
-//      (360°) wheel's slot vector by repetition ×2 so they all span the
-//      same angular period. We expand to the largest "domain" (720° if
-//      any cam present, otherwise 360°).
-//   4. LCM merge: L = lcm of all expanded slot counts. Expand each wheel
+//   2. Cam-doubling: if any wheel is a cam wheel (`c`, 720°), repeat every
+//      crank wheel (`C`, 360°) twice so all span 720°. Slot order is
+//      increasing crank angle for every wheel; no wheel is reversed.
+//   3. LCM merge: L = lcm of all expanded slot counts. Expand each wheel
 //      to length L by integer repetition. OR-combine into a uint8_t[L]
 //      byte buffer at bit (pin-1).
-//   5. Canonicalize: rotate so slot 0 = first rising edge of lowest active
+//   4. Canonicalize: rotate so slot 0 = first rising edge of lowest active
 //      pin. (Dedups phase-shifted duplicates.)
-//   6. Enforce L ≤ 4096 (§7.5 rule #9). Return DslResult.
+//   5. Enforce L ≤ 4096 (§7.5 rule #9). Return DslResult.
 //
 // Host-build shim: on native test builds (no IDF), heap_caps_malloc is
 // not available — we provide a tiny stub that defers to malloc/free.
@@ -185,9 +183,9 @@ DslResult dslCompileAst(const ProgramAst* ast) {
   for (auto& w : wheels) if (w.rotation == Rotation::CCW) any_cam = true;
   const uint16_t total_degrees = any_cam ? 720u : 360u;
 
-  // Step 1+2: expand per-wheel slot vectors, applying CCW reversal.
-  // Step 3 (cam-doubling): if total_degrees == 720 and wheel is CW (360°),
-  //        repeat its expanded vector twice.
+  // Step 1: expand per-wheel slot vectors. Step 2 (cam-doubling): if
+  //        total_degrees == 720 and the wheel is CW (360°), repeat its
+  //        expanded vector twice.
   std::vector<std::vector<uint8_t>> per_wheel(wheels.size());
   std::vector<uint32_t> per_wheel_len(wheels.size(), 0);
 
@@ -197,25 +195,6 @@ DslResult dslCompileAst(const ProgramAst* ast) {
     if (!expandWheel(w, vec)) {
       return makeError("compile: wheel expansion failed", w.src_offset);
     }
-    // Apply rotation: CCW means reverse the slot order. The 'c' marker
-    // *also* indicates a 720° wheel in the grammar — that's the cam-
-    // doubling axis, handled separately. Per §7.1 BNF comment, the
-    // C/c letters tag rotation/period; reversal is the intuitive
-    // CCW semantics. Spec invariant: for an angular cam wheel `c`,
-    // reversing should still leave the alternating H/L starting HIGH.
-    // We treat 'c' = CCW reverse strictly; tests pin this behavior.
-    if (w.rotation == Rotation::CCW) {
-      // For 720° cam wheels, the natural pattern already spans 720°, no
-      // doubling. We DO still reverse the slot order to honor rotation.
-      // Most cam patterns in the worked examples have symmetric mod-2
-      // duty so the reversed and forward forms differ only in phase,
-      // which canonicalization absorbs.
-      for (size_t lo = 0, hi = vec.size() ? vec.size() - 1 : 0;
-           lo < hi; ++lo, --hi) {
-        uint8_t t = vec[lo]; vec[lo] = vec[hi]; vec[hi] = t;
-      }
-    }
-
     // Cam-doubling for CW wheels in a 720° group.
     if (total_degrees == 720 && w.rotation == Rotation::CW) {
       const size_t base = vec.size();
