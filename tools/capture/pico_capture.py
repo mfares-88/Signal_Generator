@@ -318,7 +318,7 @@ def build_parser():
     b.add_argument("--out", required=True)
     b.add_argument("--duration-ms", type=float, default=100.0)
     b.add_argument("--timebase", type=int, default=7,
-                   help="sample interval = (timebase + 1) x 12.5 ns; 7 = 100 ns, 1 = 25 ns")
+                   help="two channels: tb 0,1 invalid; tb 2 = 10 ns; tb >= 3 = (tb - 2) x 20 ns (7 = 100 ns); interval is the driver-reported one")
     b.add_argument("--sdk-dir")
     s = sub.add_parser("stream", help="streaming soak: edges are checked as data arrives")
     s.add_argument("--seconds", type=float, required=True)

@@ -1,6 +1,6 @@
-// test_nvs_schema.cpp - host test for lib/sweep_compression/NvsSchema.h (cycle 14, G1).
+// test_nvs_schema.cpp - host test for lib/storage/NvsSchema.h (cycle 14, G1).
 // Build (repo root):
-//   g++ -std=c++17 -Wall -Wextra -pedantic -Ilib/sweep_compression test/test_nvs_schema.cpp
+//   g++ -std=c++17 -Wall -Wextra -pedantic -Ilib/storage test/test_nvs_schema.cpp
 
 #include <stdint.h>
 #include <stdio.h>

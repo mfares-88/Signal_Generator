@@ -1,0 +1,23 @@
+[serd 14:59:22] > {"t":"rpm","v":1200,"id":1}
+{"t":"ack","id":1,"ok":true}
+[serd 14:59:23] > R
+1200
+[serd 14:59:24] > {"t":"rpm"}
+{"t":"ack","ok":false,"err":"bad rpm"}
+[serd 14:59:25] > {"t":"invert","v":1}
+{"t":"ack","ok":true}
+[serd 14:59:26] > STAT
+STAT run=1 rpm=2157 base=1200 pat=sixty_minus_two inv=0x01 sweep=1 per=9272 stall=1 stalled=0 rej=0 edge=116 nvs=3 from=2 stk=5172
+[serd 14:59:26] > {"t":"invert","v":0}
+{"t":"ack","ok":true}
+[serd 14:59:27] > STAT
+STAT run=1 rpm=1117 base=1200 pat=sixty_minus_two inv=0x00 sweep=1 per=17905 stall=1 stalled=0 rej=0 edge=20 nvs=3 from=2 stk=5172
+[serd 14:59:28] > {"t":"selNamed","key":"nope"}
+{"t":"ack","ok":false,"err":"unknown key"}
+[serd 14:59:29] > {"t":"comp"}
+{"t":"ack","ok":false,"err":"unsupported"}
+[serd 14:59:30] > {"t":"hello"}
+[serd 14:59:31] > {"t":"\start","id":2}
+{"t":"ack","id":2,"ok":true}
+[serd 14:59:31] > STAT
+STAT run=1 rpm=2588 base=1200 pat=sixty_minus_two inv=0x00 sweep=1 per=7728 stall=1 stalled=0 rej=0 edge=40 nvs=3 from=2 stk=5172

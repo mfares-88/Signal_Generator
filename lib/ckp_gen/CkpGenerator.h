@@ -38,8 +38,7 @@ enum GapPosition {
 
 // Configuration for the generated crank signal (shared "Symmetric/Missing"
 // POD). Retained as shared infrastructure: read by gCfg (the global base
-// config in main.cpp) and re-exported transitively through ctrl_msg.h and
-// the DSL host-test POD block.
+// config in main.cpp) and by the DSL host-test POD block.
 struct SignalConfig {
   uint32_t   rpm;        // 100..6000
   uint16_t   nTeeth;     // total teeth if no gaps (e.g., 60, 36)
@@ -97,6 +96,14 @@ struct IGenerator {
   // Stall detector poll (cycle 14, task context). False: no detector, *out
   // untouched.
   virtual bool healthPoll(uint32_t /*now_us*/, GenHealth* /*out*/) { return false; }  // false: no detector
+
+  // Result-returning forms (cycle 15, plan 15 D15). The reason belongs to this call and is
+  // returned to this caller; it is not read back from the shared last-error word. The default
+  // bodies serve engines that are used from one task only.
+  virtual GenError applyR(const PatternRef& ref, uint32_t rpm) { return apply(ref, rpm) ? GenError::OK : lastError(); }
+  virtual GenError setRpmR(uint32_t rpm)                       { return setRpm(rpm)     ? GenError::OK : lastError(); }
+  virtual GenError startR()                                    { return start()         ? GenError::OK : lastError(); }
+  virtual GenError stopR()                                     { return stop()          ? GenError::OK : lastError(); }
 
   // Cycle-timing accessors. Published by the byte-table backend on every
   // forward wrap of the active pattern. Consumers: the serial ISRCOST

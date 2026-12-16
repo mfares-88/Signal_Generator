@@ -8,6 +8,7 @@ test_builtin_tables_golden | -Ilib/ckp_gen -Ilib/patterns | test/test_builtin_ta
 test_measure_period        | python | tools/capture/test_measure_period.py
 # G1
 test_core_purity          | python | test/check_core_purity.py
+test_ports_purity         | python | test/check_ports_purity.py
 test_sig_model            | -O2 -Icore | test/test_sig_model.cpp core/sig_model/Profile.cpp
 # G2
 test_sig_codec            | -O2 -Icore | test/test_sig_codec.cpp core/sig_model/Profile.cpp core/sig_codec/Crc32.cpp core/sig_codec/Record.cpp
@@ -24,5 +25,15 @@ test_dsl_profile_parity   | -O2 -DDSL_LEXER_TEST_HOST -DDSL_HOST_TEST -Icore -Il
 # cycle 14
 test_stall_detect         | -O2 -Ilib/ckp_gen | test/test_stall_detect.cpp
 test_period_handoff       | -O2 -Ilib/ckp_gen | test/test_period_handoff.cpp
-test_nvs_schema           | -O2 -Ilib/sweep_compression | test/test_nvs_schema.cpp
+test_nvs_schema           | -O2 -Ilib/storage | test/test_nvs_schema.cpp
 test_edge_checks          | python | tools/capture/test_edge_checks.py
+# cycle 15 (G2)
+test_app_text           | -O2 -Icore -Itest | test/test_app_text.cpp core/app_core/Text.cpp
+test_app_json           | -O2 -Icore -Itest | test/test_app_json.cpp core/app_core/Text.cpp core/app_core/Json.cpp
+test_app_state          | -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -Icore -Itest | test/test_app_state.cpp core/app_core/AppState.cpp
+test_app_dispatch       | -O2 -Icore -Itest -Ilib/patterns -Ilib/ckp_gen | test/test_app_dispatch.cpp core/app_core/Text.cpp core/app_core/Json.cpp core/app_core/Dispatch.cpp core/app_core/AppState.cpp lib/patterns/PatternLibrary.cpp
+test_app_dispatch_diff  | -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -Icore -Itest -Itest/reference/frozen -Itest/reference/shim -Ilib/patterns -Ilib/ckp_gen | test/test_app_dispatch_diff.cpp test/reference/ref_world.cpp test/reference/ref_serial_cli.cpp test/reference/ref_cmd_dispatch.cpp core/app_core/Text.cpp core/app_core/Json.cpp core/app_core/Dispatch.cpp core/app_core/AppState.cpp lib/patterns/PatternLibrary.cpp
+# cycle 15 (G3a-m)
+test_board_jc4827w543   | -O2 -Iports -Itest | test/test_board_jc4827w543.cpp boards/jc4827w543/board_jc4827w543.cpp
+test_gen_log            | -O2 -Iports -Ilib/ckp_gen -Itest | test/test_gen_log.cpp lib/ckp_gen/GenLog.cpp
+test_ref_golden_check   | -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -Icore -Itest -Itest/reference/frozen -Itest/reference/shim -Ilib/patterns -Ilib/ckp_gen | test/ref_golden_check.cpp test/reference/ref_world.cpp test/reference/ref_serial_cli.cpp test/reference/ref_cmd_dispatch.cpp lib/patterns/PatternLibrary.cpp

@@ -19,4 +19,10 @@ while True:
             line = line.strip()
             if not line: continue
             lf.write(f"\n[serd {time.strftime('%T')}] > {line}\n".encode())
+            if line.startswith("!hex "):
+                # Raw bytes, no line end: "!hex 53 07" sends 0x53 0x07 (for S+byte, r+6, c+21).
+                try: raw = bytes(int(t, 16) for t in line[5:].split())
+                except ValueError:
+                    lf.write(b"[serd] bad !hex line, nothing sent\n"); continue
+                s.write(raw); s.flush(); continue
             s.write((line + "\n").encode()); s.flush()

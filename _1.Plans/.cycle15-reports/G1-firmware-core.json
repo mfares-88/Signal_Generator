@@ -1,0 +1,67 @@
+{
+ "status": "ok",
+ "edits": [
+  "core/app_core/Command.h",
+  "core/app_core/AppState.h",
+  "core/app_core/Dispatch.h (plan 6.1, 6.2, 6.4 verbatim; A1.7 diff clean)",
+  "core/app_core/Text.h",
+  "core/app_core/Json.h (plan 6.3 signatures wrapped in pragma once, includes, namespace app)",
+  "ports/ILog.h",
+  "ports/board.h",
+  "ports/AppBus.h (plan 6.5 verbatim; A1.7 diff clean)",
+  "test/check_core_purity.py (line 18 ALLOWED_DIRS += app_core; line 439 example app_core/Y.h -> not_core/Y.h)",
+  "test/check_ports_purity.py (new; rules Q1-Q5, 35 self-test checks)",
+  "test/native_tests.manifest (+ test_ports_purity line)",
+  "test/reference/frozen/{serial_cli.cpp,cmd_dispatch.cpp,ctrl_msg.h,serial_cli.h,cmd_dispatch.h,pin_rules_1659031.inc} (byte-identical to 1659031, A1.8 silent)",
+  "test/reference/shim/{Arduino.h,CkpGenerator.h,NvsStore.h,PatternStorage.h,freertos/FreeRTOS.h,freertos/queue.h}",
+  "test/reference/{ref_shims.h,ref_world.h,ref_world.cpp,ref_serial_cli.cpp,ref_cmd_dispatch.cpp,run_types.h} (wrappers map malloc/free/sscanf/strtol to counting and target-32-bit functions; scripted Serial, virtual clock, fake queue, in-memory store)",
+  "test/app_fake_host.h (fake app::Host and app::SerialIo)",
+  "test/app_golden.h (golden tables T L Q J F E, 216 rows, 183 runnable on the frozen code)",
+  "test/pending/{test_app_text,test_app_json,test_app_state,test_app_dispatch,test_app_dispatch_diff,test_board_jc4827w543,test_gen_log}.cpp",
+  "test/pending/ref_golden_check.cpp (G1 verification harness, not a manifest test)",
+  "test/pending/manifest_lines.txt (the exact manifest lines G2 and G3a-m must add, with -Itest)"
+ ],
+ "interfaces_consumed": [
+  "plan 15 rev 2 sections 1-7, 8 (B1 rows), 9, 16, 19",
+  "_1.Plans/.cycle15-reports/acceptance.sh (A1.3, A1.6, A1.8, selftest)",
+  "tools/run_pipeline.sh --logic (loop C; manifest and test-globs rule F19)",
+  "lib/patterns/PatternLibrary.{h,cpp} (real, linked by the dispatch tests for pattern data)",
+  "git show 1659031:<path> for the frozen copies",
+  "test/sig_test_util.h (CHECK, CHECK_EQ, finish)"
+ ],
+ "deviations": [
+  "A1.5 literal command (g++ -fsyntax-only -x c++ <header>) fails on every header with -Werror=pragma-once-outside-header, because the plan headers carry pragma once. I ran the equivalent that keeps every warning flag: a TU that includes the header twice (printf '#include \"h\"\\n#include \"h\"\\n' | g++ -std=c++17 -Wall -Wextra -pedantic -Werror -Icore -Iports -fsyntax-only -x c++ -). All 8 pass. The plan text of A1.5 should be amended; no flag was loosened.",
+  "PLAN GAP: lib/ckp_gen/GenLog.h has no signature in the plan (only D13 prose). test_gen_log.cpp pins `size_t genLog(ports::ILog* sink, const char* fmt, ...)` (one sink->write per call, 127-char cut, null sink drops, returns bytes handed over). The architect must confirm or amend before G3a; test is a compile failure until then (as required for red).",
+  "Text.h and Json.h: plan 6.3 gives signatures without a file frame; I added pragma once, the two system includes and namespace app. Text.h Writer.len is asserted to equal the number of characters stored (strlen of buf); the plan header does not state it.",
+  "test_app_dispatch_diff injects faults by attempt index (k-th enqueue / k-th allocation fails) so both sides see the same fault; the stateful queue-full model (call clears it, residual E1) is in the golden F rows of test_app_dispatch. No exclusions were needed in the diff test as a result; the plan text describes exclusions.",
+  "serial-json property lives in test_app_dispatch and builds its expectation piecewise from the new core itself (idle-bounded segments through serialPoll and dispatchJson) instead of the reference, so test_app_dispatch needs no reference sources (matches the plan source list). The diff test's random serial alphabet excludes `{`; payload-brace cases are in the corpus (J7-J9b rows and 10 extra streams).",
+  "Manifest lines for the five tests carry -Itest (fake host, golden header and sig_test_util.h). Recorded in test/pending/manifest_lines.txt.",
+  "Extra files beyond the plan list, all under G1 ownership paths: test/app_golden.h, test/reference/run_types.h, test/pending/ref_golden_check.cpp, test/pending/manifest_lines.txt."
+ ],
+ "risks": [
+  "Nothing in test/pending ran against the new core (it does not exist). Golden rows and the reference harness are proven against the frozen code only (183 old-runnable rows, 0 difference); the 33 new-only rows (serial JSON J1-J6 J10-J14, F rows with queue_full/owner/undelivered, E1) rest on the plan text and may expose test bugs when G2 links them. Test fixes belong to a G1-owned follow-up, not G2.",
+  "Diff test runtime under ASan is large (300k old-side runs alone took 24 s on this machine; the new side adds roughly the same). Not measured end to end. If loop C time matters, lower the counts, but the plan fixes 200000 / 100000 / 50000.",
+  "Mutants M1-M35 could not be executed (no implementation); each is mapped to rows in the plan table and the golden/diff rows were written to cover them, but kill status is unproven until G7.",
+  "Working tree has changes not made by this agent: tools/bench/serd.py (modified) and captures/cycle15/ (untracked) were already there; the plan and report directory are untracked from before.",
+  "python tests run under `python3 -I -S`: check_ports_purity.py adds its own directory to sys.path before importing check_core_purity; a future move of either file must keep them side by side."
+ ],
+ "verification": [
+  "python3 test/check_core_purity.py -> core-purity-selftest: 58 checks, 0 failure(s); core-purity: 18 files, 0 violation(s) (A1.2 PASS)",
+  "acceptance.sh A1.3 -> count=4 (A1.3 PASS)",
+  "python3 test/check_ports_purity.py -> ports-purity-selftest: 35 checks, 0 failure(s); ports-purity: 3 files, 0 violation(s) (A1.4 PASS)",
+  "A1.5 literal command: FAIL on all headers (pragma once in main file); equivalent include-TU form with -Wall -Wextra -pedantic -Werror: 8/8 clean (see deviations)",
+  "acceptance.sh A1.6 -> count=0 (A1.6 PASS)",
+  "A1.7: diff of the plan code blocks 6.1, 6.2, 6.4 and the three 6.5 blocks against Command.h, AppState.h, Dispatch.h, ILog.h, board.h, AppBus.h -> no difference (PASS)",
+  "acceptance.sh A1.8 -> no output, rc 0 (PASS)",
+  "acceptance.sh selftest -> all PASS (not re-counted line by line)",
+  "tools/run_pipeline.sh --logic -> LOOP C logic PASS exit=0 tests=21/21 (A1.9 PASS)",
+  "A1.1 red runs (direct g++ with the future manifest flags, test from test/pending/): (a) test TU compile-only clean with -Wall -Wextra for 6 of 7 tests; test_gen_log fails: fatal error: GenLog.h: No such file or directory. (b) full command fails for all 7: first error 'cc1plus: fatal error: core/app_core/Text.cpp: No such file or directory' (text, json, dispatch, dispatch_diff), 'core/app_core/AppState.cpp: No such file' (state), 'boards/jc4827w543/board_jc4827w543.cpp: No such file' (board), GenLog.h missing (gen_log). (c) linking the test with the sources that exist: undefined references to app::isAlpha/isDigit (text), app::jsonGetStr/jsonTypeIs/jsonGetId (json), app::stateInit/stateSetPattern/notesSetDslError (state), app::serialBegin/serialPoll/dispatchText/dispatchJson (dispatch, dispatch_diff), board::caps/outputPinRefusal (board)",
+  "test/pending/ref_golden_check.cpp built with -fsanitize=address,undefined against the frozen reference -> ref_golden_check: 183 rows on the frozen code, 0 difference(s)",
+  "test_app_json run against a scratch adapter over the frozen scanner (scratch, not committed) -> test_app_json: 105 checks, 0 failure(s); scratch GenLog and a board file generated mechanically from the frozen pin text (scratch, deleted) -> test_gen_log: 30 checks, 0 failure(s); test_board_jc4827w543: 135 checks, 0 failure(s) (logic of the tests proven; the real files are G3a work)",
+  "Reference shim 32-bit rules cross-checked by a scratch program: ref_sscanf %u and ref_strtol agree with the test_app_text vectors (bad=0)",
+  "generator smoke on the old side only under ASan/UBSan: 100000 NDJSON lines (54658 acked, 29532 queued commands) and 200000 serial streams ran with no sanitizer error",
+  "Loop A (LVGL simulator), loop B (Studio), loop D (firmware build): NOT-RUN, not applicable to G1 (no firmware file touched; loops A and B do not exist yet)",
+  "graphify update: not run (task said not to)",
+  "hardware-deferred: nothing in G1 needs the board"
+ ]
+}

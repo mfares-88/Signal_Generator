@@ -14,7 +14,7 @@ Bench-capture tools. Plan: `_1.Plans/14.SweepHardening-RemoveCompression_plan.md
 - **Close PicoScope 7 first.** The scope allows one program at a time. If it is open, the open
   call returns status 3 and `pico_capture.py` prints "close PicoScope 7" and exits 2.
 - Channels: A = crank (GPIO 17), B = cam (GPIO 9); DC coupling, +/-5 V, x1 probes.
-- Sample interval is `(timebase + 1) x 12.5 ns` (timebase 7 = 100 ns, 1 = 25 ns).
+- Timebase, measured on this unit with two channels: tb 0 and 1 are invalid; tb 2 = 10 ns; tb >= 3 = (tb - 2) x 20 ns (tb 7 = 100 ns). The interval used is the one the driver reports (`GetTimebase2`).
 - A capture that lost samples or went over range is never a pass.
 
 ## Calling from WSL

@@ -1,0 +1,19 @@
+{"status":"ok",
+ "edits":[
+  "lib/sweep/Sweep.cpp:3 comment: SweepCompression.h -> Sweep.h (refute-diff-removal F1)",
+  "lib/wifi_link/wifi_link.cpp:88-90 comment: helpers only classify link-level frames (hello/list/scan/provision/forgetWifi) and read provision's fields; command scanner is core/app_core/Json.cpp; kept until Phase 5 (F4)",
+  "boards/jc4827w543/board_jc4827w543.cpp:4-6 comment: holds signal pins and reserved-pin rules; display/backlight/touch pins still from vendor header PINS_JC4827W543.h via lib/ui_lvgl/ui_lvgl.cpp until cycle 16 (refute-diff-board finding 2)",
+  "src/main.cpp:128-133 s_settings comment: written by manager task and setup(); setup() writes pattern_key unlocked after managerTask exists while manager may read it (publishState, captureLoopbackTick); before serialCliBegin/wifiLinkInit; re-commits with publishState() at end of setup (refute-diff-races finding 2)",
+  "src/app_bus.cpp:4-9 header comment: manager task and setup() write AppState/AppNotes; setup() commits once before managerTask exists and re-commits at its end under the same mutex, before any reader starts"
+ ],
+ "interfaces_consumed":[],
+ "deviations":["Edits are in lib/ and src/ (outside platform/ and boards/ territory) as directed by the orchestrator task; comments only."],
+ "risks":["A8.1 still counts 11 old-name hits, none in edited files: _0.Overview-Diagram/architecture_overview.md (10) and platformio.ini:64 comment (not touched, excluded from this round)."],
+ "verification":[
+  "diff vs pre-edit snapshot (git diff --no-index -U0) for all 5 files: only // comment lines changed (diff pasted in report)",
+  "diff <(grep -v '^\\s*//' pre) <(grep -v '^\\s*//' post) for all 5 files: non-comment lines identical",
+  "bash _1.Plans/.cycle15-reports/acceptance.sh ISR.1: count=0, exit 0",
+  "bash _1.Plans/.cycle15-reports/acceptance.sh A8.1: count=11 (docs + platformio.ini:64), exit 0 - informational",
+  "Loops C/D: NOT-RUN by instruction (orchestrator runs them after this round)",
+  "No runtime behaviour changed; nothing hardware-deferred from this round"
+ ]}

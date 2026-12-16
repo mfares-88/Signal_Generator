@@ -15,7 +15,7 @@ import subprocess
 import sys
 import tempfile
 
-ALLOWED_DIRS = {"sig_model", "sig_compile", "sig_codec"}
+ALLOWED_DIRS = {"sig_model", "sig_compile", "sig_codec", "app_core"}
 ALLOWED_SYSTEM_INCLUDES = {"stdint.h", "stddef.h", "string.h", "type_traits", "algorithm"}
 SOURCE_EXT = (".h", ".cpp")
 FRAME_LIMIT = 512
@@ -436,7 +436,7 @@ def run_selftest():
     # P1-P6
     expect_rule("P1 core missing", "P1", {})
     expect_rule("P1 core without sources", "P1", {"sig_model/README.md": "x"})
-    expect_rule("P2 unknown directory", "P2", {"sig_model/X.h": "#pragma once\n", "app_core/Y.h": "#pragma once\n"})
+    expect_rule("P2 unknown directory", "P2", {"sig_model/X.h": "#pragma once\n", "not_core/Y.h": "#pragma once\n"})
     expect_rule("P3 other file type", "P3", {"sig_model/X.h": "#pragma once\n", "sig_model/notes.txt": "x"})
     expect_rule("P4 system include", "P4", hdr("#include <stdio.h>"))
     expect_rule("P4 vector include", "P4", hdr("#include <vector>"))

@@ -1,22 +1,14 @@
-// lib/ui_lvgl/serial_cli.h — M9 (Agent E) dual-mode serial protocol.
+// lib/ui_lvgl/serial_cli.h - the USB serial transport (cycle 15, plan 15 §6.8).
 //
-// Per implementation_plan.md §3 / §6:
-//   * Legacy single-byte opcodes from References/comms.cpp:
-//       a/c/C/L/n/N/p/P/R/r/s/S/X
-//     including the `r` HI-LO big-endian byte gotcha
-//     (References/comms.cpp:128-130).
-//   * New text protocol — first byte alphabetic + space => text mode:
-//       LIST, SELECT <key>, COMPILE <dsl...>, SAVE user/<name>,
-//       LOAD user/<name>, DELETE user/<name>, CAPTURE START|STOP,
-//       SWEEP <low> <high> <mode> <interval_us>,
-//       START, STOP, STALLTEST (reply OK), STAT, ISRCOST (the manager prints
-//       the line), RPM <value>,
-//       COMP — removed in cycle 14; answers an error.
+// A thin adapter: it reads bytes from Serial and hands them to the one dispatcher in
+// core/app_core/Dispatch.h, which parses
+//   * the legacy single-byte opcodes of the Ardu-Stim GUI (a c C L n N p P R r s S X),
+//   * the text verbs (LIST, SELECT, COMPILE, SAVE, LOAD, DELETE, CAPTURE, SWEEP, START, STOP,
+//     STALLTEST, STAT, ISRCOST, RPM, COMP),
+//   * NDJSON control frames: a line that starts with '{' at a command boundary.
+// Everything the commands do goes through the application bus (lib/app_host/AppHost.h).
 //
-// Both modes are non-blocking — serialCliPoll() consumes whatever bytes
-// are immediately available and processes complete commands when it has
-// them. All side-effects go through the manager queue (gCtrlQ) per
-// §6 Agent E hard rules — this TU never touches gGen / gCfg directly.
+// serialCliPoll() is non-blocking except for the payload waits of r, S and c (2 s, as before).
 
 #pragma once
 
@@ -29,8 +21,8 @@ extern "C" {
 // One-shot init. Safe to call after Serial.begin().
 void serialCliBegin();
 
-// Pump from loop() — drains pending bytes, dispatches commands. Returns
-// the number of complete commands processed this call (for diagnostics).
+// Pump from loop(): drains pending bytes and runs complete commands. Returns the number of
+// commands run in this call (for diagnostics).
 int  serialCliPoll();
 
 #ifdef __cplusplus

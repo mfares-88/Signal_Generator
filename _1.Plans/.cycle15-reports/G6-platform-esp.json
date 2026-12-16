@@ -1,0 +1,46 @@
+{"status":"ok",
+ "edits":[
+  "src/app_bus_owner.h: full plan 6.6 owner interface (Item{cmd,result,done}, begin, ownerStarted, receive, complete, mutateState, mutateNotes, bumpDrop)",
+  "src/app_bus.cpp: owner stage. xQueueCreate(16, sizeof(Item)); static FreeRTOS mutex (xSemaphoreCreateMutexStatic) guards s_state (AppState) + s_notes (AppNotes); static binary semaphore = call 'done'. submit: refuses the 3 call types, xQueueSend(...,0), count_drop -> bumpDrop on no-queue/full (= old sendCtrlMsg), else uncounted (= old plain xQueueSend). call: Undelivered unless caller == loop-task handle AND ownerStarted() AND queue exists; xQueueSend wait 1000 ms, then xSemaphoreTake(done, portMAX_DELAY). readState: copy under mutex (+notes_generation), drop_count read after unlock under the drop portMUX; stateInit copy before begin(). readNotes: copy under mutex. Drop counter (gUiMsgDropCount + gUiMsgDropMux, same portENTER/EXIT code) moved here from main.cpp",
+  "src/main.cpp: manager receives app_bus_owner::Item and switches on app::CmdType (all 17 enumerators, no default); complete(it) after the switch, i.e. after every commit of the item; ReadUserDsl/DeleteUser/SaveSettings run in the manager (loadDsl into the lent dst, NotFound when dst null; deletePattern; NvsStore::saveAll(s_settings)); dead cases MSG_SET_PATTERN and MSG_LOAD_TABLE deleted; LoadDsl/SaveUser texts freed with app_bus::textFree; 'static NvsStore::Settings s_settings' = live record, written at every old mirror-global site (SetRpm, SetInvert, SelectBuiltin, SelectNamed, SetSweep x4, setup restore) and read at every old read site (STAT, ISRCOST, captureLoopbackTick, setup restore of rpm/pattern/sweep/invert); publishState() (mutateState(fillStateFn)) right after each write of gRunning/gInverted/gActivePattern/settings/s_stall_count (applyChecked fail-stop, applyPatternRef, SetRpm, Start, Stop, SetInvert, LoadDsl, SetSweep, health poll on stall-count change or fault stop, setup after begin() and before serialCliBegin()); publish_dsl_error -> mutateNotes(notesSetDslError); loopback text -> mutateNotes(notesSetLoopbackError) (sticky); UI callbacks build app::Command + app_bus::submit(c,true); tel hooks read app_bus::readState per call; wlActivePatternKey copies into function-static char s_wl_pattern_key[app::kKeyBufLen] (wlDslError likewise into s_wl_dsl_error[kDslErrorLen]); facade readState/readNotes, gCtrlQ, sendCtrlMsg, g_dsl_error(+mux), g_loopback_error, ctrl_msg.h include removed; stale MSG_/gCtrlQ comments reworded; static_assert Settings key size == app::kKeyBufLen",
+  "lib/storage/NvsStore.h: struct Settings (plan 6.7 text), loadAll(Settings*), saveAll(const Settings&); loadAllToGlobals/saveAllFromGlobals and the 7 extern lines removed; header comment reworded",
+  "lib/storage/NvsStore.cpp: 7 global definitions removed; loadAll/saveAll = old bodies over *out / s (same defaults, same write order, '[NVS] loaded:' printf byte-identical)",
+  "deleted lib/ui_lvgl/ctrl_msg.h (unstaged delete) and lib/sweep/SweepCompression.h (file removed + its intent-to-add index entry dropped)",
+  "comment-only: lib/wifi_link/wifi_link.h :4,:6,:32,:40,:57; lib/wifi_link/wifi_link.cpp :5; lib/ckp_capture/CaptureRecorder.h :43,:47; lib/sweep/Sweep.h :52; lib/ckp_gen/CkpGenerator.h :40-41 (see deviations)"
+ ],
+ "interfaces_consumed":[
+  "ports/AppBus.h (frozen): all six functions defined in src/app_bus.cpp",
+  "core/app_core/Command.h (frozen): CmdType, CmdPayload (val/key/text/name/sweep/save/read), CallResult, CallStatus",
+  "core/app_core/AppState.h (frozen): AppState, AppNotes, stateInit, stateSetPattern, stateClearPattern, stateCommit, notesInit, notesSetDslError, notesSetLoopbackError, kKeyBufLen, kDslErrorLen",
+  "lib/storage/PatternStorage.h: loadDsl(key,buf,buflen), deletePattern(key), saveDsl",
+  "FreeRTOS (arduino-esp32 libs, esp-idf release/v5.5 per versions.txt): semphr.h xSemaphoreCreateMutexStatic :736, xSemaphoreCreateBinaryStatic :217, xSemaphoreTake :279, xSemaphoreGive :428; queue.h xQueueCreate :149, xQueueSend :469, xQueueReceive :825; task.h xTaskGetCurrentTaskHandle :2893; FreeRTOSConfig.h configSUPPORT_STATIC_ALLOCATION 1 (:136), configUSE_MUTEXES 1 (:104); sdkconfig CONFIG_ARDUINO_RUNNING_CORE 1 (loop task shares core 1 with the manager)"
+ ],
+ "deviations":[
+  "A6.2 count=3, not 0: the three log format strings \"[main] MSG_SET_RPM %u rejected: %s\\n\", \"[main] MSG_START rejected: %s\\n\", \"[main] MSG_STOP rejected: %s\\n\" (main.cpp:569,588,603) match the MSG_ pattern. Kept byte-identical as required by I2 and A6.8 (count=0); A6.2 and A6.8 cannot both be 0 - plan conflict for the architect",
+  "A6.12 count=3, not 2: AppHost.cpp (G4 file, not edited) calls app_bus::call on two lines (:29 pass-through, :36 ReadUserDsl) inside the one caller function hostCall; plus the definition. The single-caller intent (X8, I13) holds",
+  "lib/ckp_gen/CkpGenerator.h lines 40-41 (not in the G6 file list): comment 're-exported transitively through ctrl_msg.h' named the header this gate deletes and was an A6.2 hit; reworded, comment only, 2 lines -> 1",
+  "Static RAM 142,904 is 44 B above the plan 10 expected range (142,680..142,860), well below the report line 143,344: the extra 128 B is s_wl_dsl_error, the I14 static copy for the dslError hook (the hook has no caller in wifi_link.cpp today, but must not return a pointer into a local)",
+  "No local commit made (none was requested); rollback = restore the 12 files archived before G6 (git-ignored scratch) or revert G6 alone per plan 12"
+ ],
+ "risks":[
+  "Before app_bus_owner::begin() in setup() (i.e. while ui_init has run but the bus is not up), readState/readNotes return init values (base_rpm 0, no pattern) instead of the NVS-loaded globals the facade showed; only an LVGL read in that boot window could see it",
+  "tel frame: each state hook takes its own readState snapshot (8 mutex copies per frame at ~8 Hz on core 0); fields may come from different commits, as before with separate global reads. pat/deg/mask are now the values committed with gActivePattern, not a live pointer read",
+  "setup() still commits state after the manager task exists (plan 15.4 known); both writers build the snapshot from the same working variables",
+  "Not mine, left: lib/sweep/Sweep.cpp:3 'See SweepCompression.h' (stale, no gate owns it; A8.1 at G8)",
+  "Behaviour on the device (serial replies, LOAD/DELETE/s via the manager, NDJSON on serial, tel, persistence S3/S3b, stk=) is hardware-deferred"
+ ],
+ "verification":[
+  "red before edit: A6.1 count=8; A6.2 count=210; A6.3 count=1; A6.3b count=2; A6.4 both files exist; A6.5 count=4; A6.8 count=0; A6.9 1/1; A6.10 returns gActivePattern->name_key; A6.11 count=0; A6.12 count=3; ISR.1 count=0",
+  "PATH=$PWD/.venv/bin:$HOME/.platformio/packages/toolchain-xtensa-esp-elf/bin:$PATH tools/run_pipeline.sh --firmware (one build): LOOP D firmware PASS exit=0 image=1616784 limit=3080192 ram=142904 flash=1590197; PIPELINE PASS pass=1 fail=0",
+  "size table vs G5: image 1,616,784 (G5 1,616,000: +784) | flash 1,590,197 (G5 1,589,845: +352) | static RAM 142,904 (G5 142,408: +496) | .iram0.text 83,071 (=). All below the plan 10 report lines (flash 1,612,445, image 1,637,072, RAM 143,344); symbol list not required. RAM by symbol: +s_state 100, +s_notes 228, +s_state_mutex_buf 92, +s_call_done_buf 92, +s_wl_pattern_key 64, +s_wl_dsl_error 128, +handles/flags 13; -g_dsl_error 128, -g_loopback_error 96, -g_dsl_error_mux 8, -gCtrlQ 4",
+  "warnings: 8 in .pipeline/firmware/esp32-s3-n4r8.build.log, all -Wdeprecated-enum-enum-conversion in lib/ui_lvgl/ui_lvgl.cpp (no new warning; no -Wreturn-local-addr)",
+  "ISR.1 count=0; ISR.2 count=0; ISR.3 403754d0 0000007a onAlarm (address and size unchanged); ISR.4 .iram0.text 83071",
+  "tools/run_pipeline.sh --logic: LOOP C logic PASS exit=0 tests=28/28",
+  "A6.1 count=0 PASS; A6.2 count=3 (deviation above); A6.3 count=1 (AppHost KEY_BUFLEN) PASS; A6.3b count=2 PASS; A6.4 both 'No such file' PASS; A6.5 count=2 (both drop counter, app_bus.cpp:42,107) PASS; A6.8 count=0 PASS; A6.9 1 and 1 PASS; A6.10 copies into static char s_wl_pattern_key[app::kKeyBufLen] and returns it PASS; A6.11 count=9, all 7 fields (rpm :556, invert_mask :612, pattern_key :635,:662,:1109, sweep_low/high/mode/interval :729-732) PASS; A6.12 count=3 (deviation above)",
+  "A6.7 part 1 (git diff 1659031 --stat of partitions, board json, patterns, dsl, wifi_creds, ui_lvgl.h, core/sig_*, contracts): empty PASS; part 2 (wifi_link.cpp/.h, ckp_capture): comment lines only, the 8 listed lines PASS",
+  "A3b.6 count=6 (all six bus functions now in src/app_bus.cpp)",
+  "task stacks: firmware build has no -fstack-usage, so no frame figures; managerTask code 1,969 B; manager stack 8,192 and sweep 4,096 unchanged; queue item 24 B (computed: Command 16 + 2 pointers) x16 = 384 B heap (+128 vs CtrlMsg). stk= is bench S3: hardware-deferred",
+  "loop A, loop B: NOT-RUN (not built yet)",
+  "graphify: NOT-RUN (instructed)",
+  "hardware-deferred: bench S1 (S0=S1 raw log incl. LOAD/DELETE/s replies), S2 (NDJSON on serial), S3/S3b (persistence; s saves current values), S4 (tel pat), STAT stk>=2048"
+ ]}

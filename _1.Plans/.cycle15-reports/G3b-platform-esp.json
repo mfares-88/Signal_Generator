@@ -1,0 +1,48 @@
+{"status":"ok",
+ "edits":[
+  "git mv lib/sweep_compression/{LittleFSInit.cpp,LittleFSInit.h,NvsSchema.h,NvsStore.cpp,NvsStore.h,PatternStorage.cpp,PatternStorage.h} -> lib/storage/ (names kept); line-1 path comment updated in the 6 files that carry one ('// lib/sweep_compression/X' -> '// lib/storage/X'); NvsSchema.h line 1 names only the file (unchanged name) -> 100 % rename, 0 lines changed",
+  "git mv lib/sweep_compression/SweepCompression.{h,cpp} -> lib/sweep/Sweep.{h,cpp}; line-1 path comment of each updated; Sweep.cpp:15 self-include 'SweepCompression.h' -> 'Sweep.h'. No function or type name changed",
+  "lib/sweep/SweepCompression.h (new, one line): '#include \"Sweep.h\"  // forwarder for ui_lvgl.cpp until G5; deleted in G6 (plan 15 D11)' (git add -N so it shows in diffs)",
+  "empty directory lib/sweep_compression removed",
+  "src/app_bus_owner.h (new): namespace app_bus_owner { bool begin(void* call_task); } - facade-stage subset of plan 6.6 (same signature)",
+  "src/app_bus.cpp (new): app_bus::submit (Command -> CtrlMsg for the 14 async types; count_drop=true -> sendCtrlMsg, false -> null-checked plain xQueueSend(gCtrlQ,&m,0), as serial_cli/ui do today; the 3 sync types -> false, nothing queued, no drop counted); app_bus::call (Undelivered unless caller task == handle given to begin(); ReadUserDsl -> PatternStorage::loadDsl(name,dst,cap), NotFound when dst==nullptr or not found, text=nullptr (AppHost makes the copy, 6.8); DeleteUser -> deletePattern; SaveSettings -> NvsStore::saveAllFromGlobals; runs in the caller's task = today's behaviour); textAlloc/textFree = malloc/free; app_bus_owner::begin records the task handle",
+  "src/main.cpp: '#include \"SweepCompression.h\"' -> '#include \"Sweep.h\"'; +#include \"AppBus.h\", \"app_bus_owner.h\"; app_bus::readState (stateInit, then g_rpm, g_sweep_*, s_stall_count, drop count via existing wlDropCount() under gUiMsgDropMux, gRunning, gInverted, g_invert_mask, one read of gActivePattern -> stateSetPattern) and app_bus::readNotes (g_dsl_error copied under its existing g_dsl_error_mux; g_loopback_error copied unlocked as the LVGL poll reads it today) defined after the telemetry hooks; two static_asserts (128/96 == kDslErrorLen/kLoopbackErrorLen); setup(): app_bus_owner::begin(xTaskGetCurrentTaskHandle()) just before gCtrlQ is created. Manager handling unchanged"
+ ],
+ "interfaces_consumed":[
+  "ports/AppBus.h (frozen): submit, call, textAlloc, textFree, readState, readNotes - all six defined with qualified names in src/*.cpp",
+  "core/app_core/Command.h, AppState.h (frozen): CmdType, CmdPayload, CallResult/CallStatus, AppState, AppNotes, stateInit, stateSetPattern, notesInit, kDslErrorLen, kLoopbackErrorLen",
+  "lib/ui_lvgl/ctrl_msg.h: CtrlMsg, MsgType, gCtrlQ, sendCtrlMsg (read only)",
+  "lib/storage/PatternStorage.h: loadDsl(key,buf,buflen) false on !buf||buflen==0 or missing; deletePattern(key); lib/storage/NvsStore.h saveAllFromGlobals() and extern globals (types uint32/uint16/uint8)",
+  "FreeRTOS xTaskGetCurrentTaskHandle(): checked in ~/.platformio/packages/framework-arduinoespressif32-libs/esp32s3/include/freertos/FreeRTOS-Kernel/include/freertos/task.h:2893, INCLUDE_xTaskGetCurrentTaskHandle=1 in config/include/freertos/FreeRTOSConfig.h:228",
+  "arduino-esp32 cores/esp32/main.cpp:52-69: loopTask calls setup() then loop() (loop() runs serialCliPoll) - so the handle taken in setup() is the loop task's"
+ ],
+ "deviations":[
+  "No B3a commit exists (cycle-15 work uncommitted): A3b.2 and A3b.5 were run against 1659031. A3b.2 shows only the 9 renames (+ the new forwarder); A3b.5 is empty",
+  "src/app_bus_owner.h holds only begin(void*) in G3b; Item/ownerStarted/receive/complete/mutateState/mutateNotes/bumpDrop of 6.6 are owner-stage (G6). Hence the 'Undelivered until ownerStarted()' gate (6.6 rule 3) is not in the facade: call needs no manager here and runs in the caller's task, as plan 6.6 G3b says. The task check of AppBus.h ('or called from another task') IS implemented",
+  "AppState.generation and AppNotes.generation/notes_generation stay 0 in the facade (no owner commits exist until G6); consumers in G4/G5 must not rely on generation changes while on the facade",
+  "readState/readNotes defined in main.cpp (allowed by 6.6 G3b; A3b.6 counts src/*.cpp)",
+  "All six app_bus functions except begin are unreferenced until G4 and are removed by --gc-sections (nm shows only app_bus_owner::begin and s_call_task); size effect of the facade will appear in B4"
+ ],
+ "risks":[
+  "FOR G3b-m (not edited by me): loop C now fails 27/28 - test_nvs_schema: 'test/test_nvs_schema.cpp:12:10: fatal error: NvsSchema.h: No such file or directory' because test/native_tests.manifest:28 still has -Ilib/sweep_compression; also test_nvs_schema.cpp lines 1 and 3 carry the old path. Both are G3b-m (firmware-core) per plan 5",
+  "Stale comments left on purpose (outside G3b's line-1 rule): lib/sweep/Sweep.cpp:3 'See SweepCompression.h for the public contract' (forwarder still exists; no gate owns this line - suggest G6 or G8); platformio.ini:64 '; lib/sweep_compression/LittleFSInit.{h,cpp}' (plan 19 F7: stays, only line 49 authorised)",
+  "readState reads gActivePattern->name_key/degrees/channel_mask from another task without a lock, exactly as the telemetry hooks do today (plan 15.4 races 7); the facade does not widen it",
+  "call() trusts c.u.name / c.u.read.name non-null (as serial_cli does today); PatternStorage::buildPath behaviour on nullptr not verified"
+ ],
+ "verification":[
+  "acceptance.sh ISR.1 before any edit: count=0; after edits, before the build: count=0",
+  "PATH=$PWD/.venv/bin:$HOME/.platformio/packages/toolchain-xtensa-esp-elf/bin:$PATH tools/run_pipeline.sh --firmware: LOOP D firmware PASS exit=0 board=esp32-s3-n4r8 image=1629568 limit=3080192 ram=142328 flash=1604669; PIPELINE PASS pass=1 fail=0 not-run=0 (A3b.4 PASS)",
+  "size table: image 1,629,568 (B3a 1,629,536: +32; baseline 1,628,880: +688) | flash 1,604,669 (B3a 1,604,645: +24; baseline 1,604,253: +416) | static RAM 142,328 (B3a/baseline 142,320: +8 = s_call_task 4 B .bss + alignment) | .iram0.text 83,071 (=). All below the plan 10 report lines (flash 1,612,445, image 1,637,072, RAM 143,344)",
+  "ISR.2: count=0; ISR.3: 403754d0 0000007a onAlarm (address and size unchanged); ISR.4: .iram0.text 83071",
+  "ISR.5: 8 compiler warnings in .pipeline/firmware/esp32-s3-n4r8.build.log, all -Wdeprecated-enum-enum-conversion in lib/ui_lvgl/ui_lvgl.cpp (no new warning)",
+  "build log: LDF graph lists 'storage' and 'sweep' as libraries; lib/storage/{LittleFSInit,NvsStore,PatternStorage}.cpp, lib/sweep/Sweep.cpp and src/app_bus.cpp compiled",
+  "nm -C: app_bus_owner::begin at 0x42053030 (flash), s_call_task 0x3fcb453c (DRAM .bss); sweepTask/sweepSet present; nothing new in IRAM",
+  "acceptance.sh A3b.1: 'ls: cannot access lib/sweep_compression'; lib/storage: 7 files; lib/sweep: Sweep.cpp Sweep.h SweepCompression.h - PASS",
+  "acceptance.sh A3b.2 1659031: 9 renames (LittleFSInit.cpp/.h, NvsStore.cpp/.h, PatternStorage.cpp/.h 2+- each = line-1 comment; NvsSchema.h 0; Sweep.cpp 4+- = line-1 comment + self-include; Sweep.h 2+- = line-1 comment) + new SweepCompression.h 1+; changed lines inspected: only those - PASS",
+  "A3b.5 (git diff 1659031 --stat -- lib/ui_lvgl lib/wifi_link): empty - PASS",
+  "acceptance.sh A3b.6: count=6 (app_bus.cpp: submit, call, textAlloc, textFree; main.cpp: readState, readNotes) - PASS",
+  "tools/run_pipeline.sh --logic (diagnostic only; A3b.3 is due after G3b-m): LOOP C logic FAIL exit=1 tests=27/28 msg='test_nvs_schema: test/test_nvs_schema.cpp:12:10: fatal error: NvsSchema.h: No such file or directory' - expected include-path break, handed to G3b-m; test/ not touched",
+  "Loop A, Loop B: NOT-RUN (not built yet, Phase 2)",
+  "graphify: NOT-RUN (instructed not to run)",
+  "hardware-deferred: none new in G3b (facade unreferenced until G4; storage/sweep code byte-identical apart from comments and the self-include)"
+ ]}

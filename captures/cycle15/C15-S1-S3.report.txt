@@ -1,0 +1,24 @@
+Cycle 15 bench S1-S3 (new firmware), orchestrator, 2026-12-16
+Firmware: .pio/build/esp32-s3-n4r8/firmware.bin sha256 acf7833d076627d2a49bcd04de1c9a1a15943cf35db520aa2d9121abc1f2dcf3
+  (image 1,616,784; built after the G7 fix round; flashed with `pio run -t upload`, "Hash of data verified").
+Boot: [NVS] loaded line kept the user settings across the flash; [gen] gptimer resolution / isr core / playback buffer lines
+  equal to S0 except the heap address (live). "Preferences nvs_open failed: NOT_FOUND" also present on the baseline boot (pre-existing).
+S1 (same script as S0, captures/cycle15/C15-S1.log): PASS. diff against C15-S0.log after masking live values (serd time stamps,
+  edge=, stk=, ISRCOST numbers, captured_<ms>) leaves 4 lines, all live values: STALL age_ms 500 vs 599 (limit 500, poll granularity;
+  cycle 14 D2 saw 600) and the raw timer count at the stall; STAT per= while the sweep runs (7536/7527, 8035/8241, 35190/34542).
+  All replies, R values (N1-N8: 6000, 6000, 100, 100, 6000, 100, 6000), usage/error texts, legacy opcodes (n, N, p, P, X, S+byte,
+  r+6, c+21, C 22 NULs, s), STA fallback, STALL lines identical.
+S2 (NDJSON on serial, captures/cycle15/C15-S2.log): PASS. rpm v=1200 id=1 -> {"t":"ack","id":1,"ok":true}, R=1200; {"t":"rpm"} ->
+  bad rpm; invert 1 -> inv=0x01, invert 0 -> inv=0x00; selNamed nope -> unknown key; comp -> unsupported; hello -> no reply;
+  {"t":"\start","id":2} -> ack ok (escaped type decoded as on WiFi); STAT answers afterwards.
+S3 (persistence): PASS. SELECT audi_135_with_cam, RPM 2300, SWEEP 700 4000 0 1500000, wait 2.5 s, reset ->
+  [NVS] loaded: key='audi_135_with_cam' rpm=2300 inv=0x00 sweep=(700,4000,m=0,1500000).
+S3b (`s` saves current values): PASS, same as baseline. Control without `s` (reset 0.355 s after RPM 2100) -> rpm=2000;
+  with `s` (reset 0.354 s after) -> rpm=2100.
+Restore: SELECT four_minus_one_with_cam, RPM 1000, SWEEP 600 6000 0 2000000, {"t":"invert","v":1}; after reset
+  [NVS] loaded: key='four_minus_one_with_cam' rpm=1000 inv=0x01 sweep=(600,6000,m=0,2000000) = recorded line before S0.
+  STAT stk=6004 (>= 2048).
+S4 (tel over WiFi): NOT-RUN - bench PC not on the board's SoftAP (same reason as cycle 14 W1).
+Not covered (hardware, deferred to the Phase 1 user gate after cycle 16): display, touch, UI sweep page and DSL builder screens,
+  signal timing (no scope capture this cycle; onAlarm is byte-identical to cycle 14).
+SoftAP password: grep 'pass=' over captures/cycle15/*.log -> 0 lines.

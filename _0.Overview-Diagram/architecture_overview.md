@@ -1,6 +1,8 @@
 # 🏗️ ESP32-S3 Signal Generator — Architecture Overview
 
-> **Dated note (2026-12-16, cycle 14):** Engine compression simulation was removed from the firmware in cycle 14 (`MSG_SET_COMPRESSION`, `comp_*` NVS keys, `CompressionTables.h`, serial `COMP`, WiFi `comp`, the UI row and panel). Serial `COMP` now answers `ERR COMP removed`, and NVS schema v3 erases the retired keys at boot. Lines below that mention compression are marked "removed in cycle 14". The Android compression screen is deferred (plan 14, FU-3). The `lib/sweep_compression/` directory name is kept until Phase 1. See `_2.Outcomes/14.SweepHardening-RemoveCompression_outcome.md`.
+> **Dated note (2026-12-16, cycle 14):** Engine compression simulation was removed from the firmware in cycle 14 (`MSG_SET_COMPRESSION`, `comp_*` NVS keys, `CompressionTables.h`, serial `COMP`, WiFi `comp`, the UI row and panel). Serial `COMP` now answers `ERR COMP removed`, and NVS schema v3 erases the retired keys at boot. Lines below that mention compression are marked "removed in cycle 14". The Android compression screen is deferred (plan 14, FU-3). See `_2.Outcomes/14.SweepHardening-RemoveCompression_outcome.md`.
+
+> **Dated note (2026-12-16, cycle 15):** The application contract moved to `core/app_core/` (`app::Command`, `app::AppState`, one dispatcher for serial text, legacy opcodes and NDJSON), the interfaces to the platform moved to `ports/`, and the JC4827W543 pin rules moved to `boards/jc4827w543/`. `lib/sweep_compression/` was split into `lib/storage/` and `lib/sweep/`. The `gCtrlQ` queue of `CtrlMsg` messages is replaced by `app_bus::submit()` and `app_bus::call()`; the manager task in `src/main.cpp` executes the commands. Where the text below still names an old file or message, the current name is given. See `_2.Outcomes/15.Phase1a-AppCore-Ports-StorageSplit_outcome.md`.
 
 > **Audience:** Beginner programmer with basic C++ knowledge and no Android experience.
 > This document walks you through the *entire* system — what each piece does, how they talk to each other, and where every file lives.
@@ -85,7 +87,7 @@ graph TB
 
 ## 3. The Command Queue — The Heart of the System
 
-The single most important concept in this codebase is the **Control Queue** (`gCtrlQ`). It's a FreeRTOS message queue — think of it like a mailbox that different parts of the system drop messages into, and the Manager picks them up one at a time.
+The single most important concept in this codebase is the **app bus queue** (the FreeRTOS queue behind `app_bus::submit()`, 16 deep). It holds `app::Command` values. Think of it like a mailbox that the adapters (touchscreen, serial, WiFi) drop commands into, and the Manager task picks them up one at a time. Before cycle 15 this mailbox was `gCtrlQ`.
 
 ```mermaid
 graph LR
@@ -95,36 +97,38 @@ graph LR
         WIFI2["📶 WiFi Link<br/>(phone commands)"]
     end
 
-    Q["📬 gCtrlQ<br/>(FreeRTOS Queue)<br/>capacity: 16 messages"]
+    Q["📬 app bus queue<br/>(FreeRTOS Queue of app::Command)<br/>capacity: 16 commands"]
 
     subgraph CONSUMER["Message Consumer"]
         MGR2["🧠 Manager Task<br/>(runs on Core 1)"]
     end
 
-    UI -->|"sendCtrlMsg()"| Q
-    SER -->|"sendCtrlMsg()"| Q
-    WIFI2 -->|"sendCtrlMsg()"| Q
+    UI -->|"app_bus::submit()"| Q
+    SER -->|"app_bus::submit()"| Q
+    WIFI2 -->|"app_bus::submit()"| Q
     Q -->|"xQueueReceive()"| MGR2
 
     style Q fill:#fff9c4,stroke:#f57f17,stroke-width:3px,color:#000
 ```
 
-### What Messages Can Be Sent?
+### What Commands Can Be Sent?
 
-Every message is a `CtrlMsg` struct (defined in [ctrl_msg.h](file:///home/mfares/0.Projects/0.Signal_Generator/lib/ui_lvgl/ctrl_msg.h)). Here are the message types:
+Every command is an `app::Command` (defined in `core/app_core/Command.h`), copied by value into the queue. Here are the command types:
 
-| Message | What It Does | Example |
+| Command type | What It Does | Example |
 |---------|-------------|---------|
-| `MSG_SET_RPM` | Change the engine speed | User drags RPM slider to 3000 |
-| `MSG_START` / `MSG_STOP` | Start or stop signal output | User presses the Run/Stop button |
-| `MSG_SET_INVERT` | Flip the signal polarity | Signal goes HIGH↔LOW |
-| `MSG_SELECT_BUILTIN` | Pick a pre-loaded pattern by index | "Toyota 36-2" from dropdown |
-| `MSG_SELECT_NAMED` | Pick a pattern by name string | Find pattern by its key name |
-| `MSG_LOAD_DSL` | Compile and load a custom pattern | User writes DSL code |
-| `MSG_SET_SWEEP` | Configure RPM sweep (ramp up/down) | Sweep 500→5000 RPM linearly |
+| `SetRpm` | Change the engine speed | User drags RPM slider to 3000 |
+| `Start` / `Stop` | Start or stop signal output | User presses the Run/Stop button |
+| `SetInvert` | Flip the signal polarity | Signal goes HIGH↔LOW |
+| `SelectBuiltin` | Pick a pre-loaded pattern by index | "Toyota 36-2" from dropdown |
+| `SelectNamed` | Pick a pattern by name string | Find pattern by its key name |
+| `LoadDsl` | Compile and load a custom pattern | User writes DSL code |
+| `SetSweep` | Configure RPM sweep (ramp up/down) | Sweep 500→5000 RPM linearly |
 | ~~`MSG_SET_COMPRESSION`~~ | ~~Enable compression simulation~~ | *Removed in cycle 14* |
-| `MSG_CAPTURE_START/STOP` | Record incoming signal from Pin 18 | Loopback self-test |
-| `MSG_SAVE_USER` | Save a custom pattern permanently | Save captured pattern to flash |
+| `CaptureStart` / `CaptureStop` | Record incoming signal from Pin 18 | Loopback self-test |
+| `SaveUser` | Save a custom pattern permanently | Save captured pattern to flash |
+
+Three commands need an answer and are sent with `app_bus::call()`, which only the Arduino loop task may use: `SaveSettings`, `ReadUserDsl` (serial `LOAD`) and `DeleteUser` (serial `DELETE`). The manager task runs every command. `MSG_SET_PATTERN` and `MSG_LOAD_TABLE` were removed in cycle 15 (they had no sender).
 
 ---
 
@@ -142,7 +146,7 @@ graph TB
         CAP["ckp_capture/<br/>📥 Signal Capture<br/>(record incoming edges)"]
         PAT["patterns/<br/>📚 Pattern Library<br/>(64+ built-in patterns)"]
         DSL2["dsl/<br/>✏️ Pattern DSL Compiler<br/>(custom pattern language)"]
-        SWP["sweep_compression/<br/>🔄 Sweep<br/>(RPM ramping + NVS storage; compression removed in cycle 14)"]
+        SWP["sweep/ + storage/<br/>🔄 Sweep (RPM ramping)<br/>storage/: NVS settings, LittleFS patterns"]
         UILV["ui_lvgl/<br/>🖥️ Touchscreen UI<br/>(LVGL graphics + serial CLI)"]
         WFL["wifi_link/<br/>📶 WiFi Transport<br/>(TCP server + NDJSON)"]
     end
@@ -257,7 +261,7 @@ graph LR
 
 ---
 
-### 4.4 `lib/sweep_compression/` — RPM Sweep (engine compression simulation removed in cycle 14)
+### 4.4 `lib/sweep/` and `lib/storage/` — RPM Sweep and persistence (split in cycle 15)
 
 > **What it does:** Two related features:
 > 1. **Sweep** — automatically ramps RPM up and down (e.g. 500→5000 RPM and back)
@@ -267,11 +271,12 @@ graph LR
 
 | File | What It Does |
 |------|-------------|
-| [SweepCompression.h](file:///home/mfares/0.Projects/0.Signal_Generator/lib/sweep_compression/SweepCompression.h) | Public API for sweep modes (Linear, Log, Waypoint); compression config removed in cycle 14 |
-| [SweepCompression.cpp](file:///home/mfares/0.Projects/0.Signal_Generator/lib/sweep_compression/SweepCompression.cpp) | FreeRTOS task that continuously adjusts RPM via `setRpm()` fast path |
-| [NvsStore.h](file:///home/mfares/0.Projects/0.Signal_Generator/lib/sweep_compression/NvsStore.h) | Persistent settings in NVS flash (survives power-off) |
-| [PatternStorage.cpp](file:///home/mfares/0.Projects/0.Signal_Generator/lib/sweep_compression/PatternStorage.cpp) | Save/load user patterns to LittleFS filesystem |
-| [LittleFSInit.cpp](file:///home/mfares/0.Projects/0.Signal_Generator/lib/sweep_compression/LittleFSInit.cpp) | Initialize the LittleFS flash filesystem |
+| `lib/sweep/Sweep.h` | Public API for sweep modes (Linear, Log, Waypoint); compression config removed in cycle 14 |
+| `lib/sweep/Sweep.cpp` | FreeRTOS task that continuously adjusts RPM via `setRpm()` fast path |
+| `lib/storage/NvsStore.h` | Persistent settings in NVS flash (survives power-off); `Settings` struct owned by the manager task |
+| `lib/storage/NvsSchema.h` | NVS schema v3 decisions (version check, retired keys) |
+| `lib/storage/PatternStorage.cpp` | Save/load user patterns to LittleFS filesystem |
+| `lib/storage/LittleFSInit.cpp` | Initialize the LittleFS flash filesystem |
 
 ---
 
@@ -285,17 +290,16 @@ graph LR
 |------|-------------|
 | [ui_lvgl.cpp](file:///home/mfares/0.Projects/0.Signal_Generator/lib/ui_lvgl/ui_lvgl.cpp) | The massive UI implementation (150KB!) — all screens, widgets, callbacks |
 | [ui_lvgl.h](file:///home/mfares/0.Projects/0.Signal_Generator/lib/ui_lvgl/ui_lvgl.h) | Public API: `ui_init()`, `ui_update_rpm()`, `ui_update_pattern()`, etc. |
-| [ctrl_msg.h](file:///home/mfares/0.Projects/0.Signal_Generator/lib/ui_lvgl/ctrl_msg.h) | The `CtrlMsg` / `MsgType` definitions shared by all message producers |
-| [serial_cli.cpp](file:///home/mfares/0.Projects/0.Signal_Generator/lib/ui_lvgl/serial_cli.cpp) | USB serial command-line interface (text commands over Serial Monitor) |
+| [serial_cli.cpp](file:///home/mfares/0.Projects/0.Signal_Generator/lib/ui_lvgl/serial_cli.cpp) | USB serial adapter (text commands and `{` NDJSON lines over the Serial Monitor). It reads bytes and passes them to the dispatcher in `core/app_core/Dispatch.cpp` |
 
 > [!IMPORTANT]
-> The UI **never** calls the generator directly. All user actions become `CtrlMsg` messages posted to `gCtrlQ`. This is a critical safety rule — it prevents race conditions between CPU cores.
+> The UI **never** calls the generator directly. All user actions become `app::Command` values sent with `app_bus::submit()`; the manager task executes them. This is a critical safety rule — it prevents race conditions between CPU cores. (Two direct reads of `sweepCurrentRpm()` remain until cycle 16.)
 
 ---
 
 ### 4.6 `lib/wifi_link/` — WiFi Transport (Phone Connection)
 
-> **What it does:** Runs a TCP server on port 3333 that the Android app connects to. Translates NDJSON (Newline-Delimited JSON) commands into `CtrlMsg` queue messages, and streams telemetry (RPM, pattern, status) back to the phone at 5–10 Hz.
+> **What it does:** Runs a TCP server on port 3333 that the Android app connects to. Hands each NDJSON (Newline-Delimited JSON) command line to the dispatcher in `core/app_core/Dispatch.cpp`, which sends `app::Command` values through `lib/app_host`, and streams telemetry (RPM, pattern, status) back to the phone at 5–10 Hz.
 
 **Key files:**
 
@@ -303,7 +307,7 @@ graph LR
 |------|-------------|
 | [wifi_link.h](file:///home/mfares/0.Projects/0.Signal_Generator/lib/wifi_link/wifi_link.h) | Public API + the `WifiLinkTelemetry` hook struct |
 | [wifi_link.cpp](file:///home/mfares/0.Projects/0.Signal_Generator/lib/wifi_link/wifi_link.cpp) | WiFi setup (STA/AP modes), TCP server, mDNS, telemetry loop |
-| [cmd_dispatch.h](file:///home/mfares/0.Projects/0.Signal_Generator/lib/wifi_link/cmd_dispatch.h) | NDJSON command → `CtrlMsg` translator |
+| [cmd_dispatch.h](file:///home/mfares/0.Projects/0.Signal_Generator/lib/wifi_link/cmd_dispatch.h) | Thin NDJSON adapter: calls `app::dispatchJson` with the WiFi reply sink |
 | [wifi_creds.cpp](file:///home/mfares/0.Projects/0.Signal_Generator/lib/wifi_link/wifi_creds.cpp) | Store/retrieve WiFi SSID and password in NVS |
 
 **The connection flow:**
@@ -422,7 +426,7 @@ graph TB
     end
 
     subgraph C1["🟥 CPU Core 1"]
-        MGRTASK["Manager Task<br/>(priority 3)<br/>Processes gCtrlQ messages"]
+        MGRTASK["Manager Task<br/>(priority 3)<br/>Executes app::Command from the app bus queue"]
         SWEEPTASK["Sweep Task<br/>(priority 2)<br/>Adjusts RPM continuously"]
     end
 
@@ -430,8 +434,8 @@ graph TB
         ISRFN["Timer ISR<br/>Fires every slot<br/>Reads pattern byte<br/>Writes GPIO pins"]
     end
 
-    LOOP -.->|"gCtrlQ"| MGRTASK
-    WIFITASK -.->|"gCtrlQ"| MGRTASK
+    LOOP -.->|"app_bus queue"| MGRTASK
+    WIFITASK -.->|"app_bus queue"| MGRTASK
     MGRTASK -->|"apply()"| ISRFN
     SWEEPTASK -->|"setRpm()"| ISRFN
 
@@ -456,8 +460,8 @@ sequenceDiagram
     participant Repo as DeviceRepository
     participant TCP as TcpClient
     participant WifiLink as wifi_link.cpp
-    participant CmdDisp as cmd_dispatch.cpp
-    participant Queue as gCtrlQ
+    participant CmdDisp as cmd_dispatch.cpp (adapter)
+    participant Queue as app bus queue
     participant Mgr as managerTask
     participant Gen as TableCkpGenerator
     participant ISR as Timer ISR
@@ -468,7 +472,7 @@ sequenceDiagram
     Repo->>TCP: write({"t":"rpm","v":3000}\n)
     TCP-->>WifiLink: TCP data arrives
     WifiLink->>CmdDisp: cmd_dispatch(jsonLine)
-    CmdDisp->>Queue: sendCtrlMsg(MSG_SET_RPM, 3000)
+    CmdDisp->>Queue: app_bus::submit(SetRpm, 3000)
     Queue-->>Mgr: xQueueReceive()
     Mgr->>Gen: setRpm(3000)
     Note over Gen: Recalculates timer period:<br/>period = 60,000,000 / (3000 × slots)
@@ -514,6 +518,11 @@ graph LR
 
 ```
 Signal_Generator/
+├── core/                             ← Application logic, portable (std library only; cycle 15)
+│   └── app_core/                       Command.h, AppState.h/.cpp, Text.h/.cpp, Json.h/.cpp, Dispatch.h/.cpp
+│
+├── ports/                            ← Interfaces the platform offers upward (cycle 15): ILog.h, AppBus.h, board.h
+│
 ├── src/
 │   └── main.cpp                    ← 🏠 THE integration file (852 lines)
 │                                      Wires all libraries together, runs setup() + loop()
@@ -540,21 +549,25 @@ Signal_Generator/
 │   │   ├── Compiler.h/.cpp            Byte-table code generator
 │   │   └── Validator.h/.cpp           12-rule safety checker
 │   │
-│   ├── sweep_compression/          ← 🔄 RPM sweep + persistence (compression removed in cycle 14)
-│   │   ├── SweepCompression.h/.cpp    FreeRTOS task for sweep (compression removed in cycle 14)
-│   │   ├── NvsStore.h/.cpp            NVS flash persistent settings
+│   ├── sweep/                      ← 🔄 RPM sweep task (split from sweep_compression in cycle 15)
+│   │   └── Sweep.h/.cpp               FreeRTOS task for sweep
+│   │
+│   ├── storage/                    ← 💾 NVS settings and LittleFS pattern files (cycle 15)
+│   │   ├── NvsStore.h/.cpp            NVS flash persistent settings (Settings struct)
+│   │   ├── NvsSchema.h                NVS schema v3 decisions
 │   │   ├── PatternStorage.h/.cpp      LittleFS user pattern file I/O
-│   │   ├── LittleFSInit.h/.cpp        Filesystem initialization
-│   │   └── CompressionTables.h        ~~Sine LUT for compression waveform~~ (deleted in cycle 14)
+│   │   └── LittleFSInit.h/.cpp        Filesystem initialization
 │   │
 │   ├── ui_lvgl/                    ← 🖥️ On-board touchscreen UI
 │   │   ├── ui_lvgl.h/.cpp             Full LVGL UI (150KB!)
-│   │   ├── ctrl_msg.h                 CtrlMsg type shared by all producers
-│   │   └── serial_cli.h/.cpp          USB serial text command interface
+│   │   └── serial_cli.h/.cpp          USB serial adapter (text and NDJSON lines)
+│   │
+│   ├── app_host/                   ← AppHost: serial and NDJSON adapters' Host functions over app_bus (cycle 15)
+│   │   └── AppHost.h/.cpp
 │   │
 │   └── wifi_link/                  ← 📶 WiFi companion transport
 │       ├── wifi_link.h/.cpp           TCP server, mDNS, telemetry loop
-│       ├── cmd_dispatch.h/.cpp        NDJSON → CtrlMsg translator
+│       ├── cmd_dispatch.h/.cpp        NDJSON adapter (calls app::dispatchJson)
 │       └── wifi_creds.h/.cpp          WiFi credentials in NVS
 │
 ├── android/                        ← 📱 Android companion app
@@ -578,7 +591,7 @@ Signal_Generator/
 ├── include/
 │   └── lv_conf.h                   ← LVGL configuration (display size, features, etc.)
 │
-├── boards/                         ← Custom board definition for PlatformIO
+├── boards/                         ← Board files: jc4827w543/ (pin rules, signal pins, cycle 15) and board JSON for PlatformIO
 ├── platformio.ini                  ← 🔧 Build configuration (pins, flags, libraries)
 └── partitions_signalgen.csv        ← Flash memory partition layout
 ```
@@ -594,7 +607,7 @@ Signal_Generator/
 | **PatternRef** | A struct holding a byte-table + metadata that defines a complete signal pattern |
 | **ISR** | Interrupt Service Routine — a function the CPU jumps to when a hardware timer fires |
 | **FreeRTOS** | The real-time operating system that manages tasks, queues, and timing on the ESP32 |
-| **gCtrlQ** | The global control queue — the central "mailbox" for commands |
+| **app bus queue** | The FreeRTOS queue of `app::Command` values (behind `app_bus::submit()`); was `gCtrlQ` before cycle 15 |
 | **LVGL** | Light and Versatile Graphics Library — drives the touchscreen LCD |
 | **NVS** | Non-Volatile Storage — ESP32's key-value flash storage (like a settings database) |
 | **LittleFS** | A file system for flash memory (stores user pattern files) |

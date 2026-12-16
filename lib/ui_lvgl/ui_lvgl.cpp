@@ -8,7 +8,7 @@
 //
 // This TU is gated on SIGGEN_HAS_DISPLAY so the WROOM (headless) build
 // can skip LVGL entirely. PlatformIO's lib-dep finder still scans this
-// folder for `ctrl_msg.h`/`serial_cli.{h,cpp}`, hence the file-level
+// folder for `serial_cli.{h,cpp}`, hence the file-level
 // guard rather than a build_src_filter.
 #if defined(SIGGEN_HAS_DISPLAY)
 
@@ -32,9 +32,8 @@
 #include <limits.h>  // INT_MIN — fuzzy scorer "no match" sentinel
 
 #include "PatternLibrary.h"
-#include "PatternStorage.h"
-#include "SweepCompression.h"
-#include "ctrl_msg.h"
+#include "Sweep.h"
+#include "AppBus.h"
 
 
 // =====================================================
@@ -220,11 +219,6 @@ static uint8_t  s_wave_lane_mask    = 0x07;      // bit0..2: lane visibility
 // report a real vector and can pan. False elsewhere (arc coalescing stays).
 static bool     s_wave_drag_coalesce_off = false;
 
-// Cross-TU hooks (defined in main.cpp).
-extern volatile char g_dsl_error[];
-// All globals below are declared in NvsStore.h (we include it transitively
-// via ctrl_msg.h? — actually we don't; pull NvsStore directly):
-#include "NvsStore.h"
 
 // ---- LVGL display state ----
 static lv_display_t* s_disp = nullptr;
@@ -819,7 +813,7 @@ static void ui_force_output_off() {
 
 // Symmetric idempotent START primitive (D1). Re-tapping a page START while
 // already running re-sends config (legit mid-run reconfigure) but never
-// double-fires MSG_START because this early-returns when already running (D3).
+// double-fires a Start command because this early-returns when already running (D3).
 static void ui_force_output_on() {
   if (s_running) return;
   s_running = true;
@@ -1749,17 +1743,17 @@ static void on_sweep_live_tick(lv_timer_t* t) {
 
 // START (renamed from APPLY): send the sweep config AND start output, page
 // stays open (D2). ui_force_output_on() is idempotent so a re-tap mid-run
-// re-sends config without double-firing MSG_START.
+// re-sends config without double-firing a Start command.
 static void on_sweep_apply(lv_event_t* e) {
   LV_UNUSED(e);
   if (!spin_sweep_low || !spin_sweep_high || !dd_sweep_mode || !spin_sweep_iv) return;
-  CtrlMsg m{};
-  m.type = MSG_SET_SWEEP;
-  m.payload.sweep.low_rpm     = (uint16_t)lv_spinbox_get_value(spin_sweep_low);
-  m.payload.sweep.high_rpm    = (uint16_t)lv_spinbox_get_value(spin_sweep_high);
-  m.payload.sweep.mode        = (uint8_t)lv_dropdown_get_selected(dd_sweep_mode);
-  m.payload.sweep.interval_us = (uint32_t)lv_spinbox_get_value(spin_sweep_iv);
-  if (gCtrlQ) (void)xQueueSend(gCtrlQ, &m, 0);
+  app::Command c{};
+  c.type = app::CmdType::SetSweep;
+  c.u.sweep.low_rpm     = (uint16_t)lv_spinbox_get_value(spin_sweep_low);
+  c.u.sweep.high_rpm    = (uint16_t)lv_spinbox_get_value(spin_sweep_high);
+  c.u.sweep.mode        = (uint8_t)lv_dropdown_get_selected(dd_sweep_mode);
+  c.u.sweep.interval_us = (uint32_t)lv_spinbox_get_value(spin_sweep_iv);
+  (void)app_bus::submit(c, false);
   ui_force_output_on();
   update_status_pill(lbl_sweep_status);
 }
@@ -1768,6 +1762,8 @@ static void open_sweep_panel(lv_event_t* e) {
   LV_UNUSED(e);
   if (!screen_main || overlay_sweep) return;
   lv_obj_t* page = make_page_overlay(&overlay_sweep, LV_OPA_COVER);
+  app::AppState st{};
+  app_bus::readState(&st);
   // D18 absolute model: pad_all(page,0) so LV_ALIGN_TOP_LEFT(x,y) lands at the
   // literal brief screen coordinate. Reset the keypad-field cursor (D9).
   lv_obj_set_style_pad_all(page, 0, 0);
@@ -1782,7 +1778,7 @@ static void open_sweep_panel(lv_event_t* e) {
 
   dd_sweep_mode = lv_dropdown_create(page);
   lv_dropdown_set_options(dd_sweep_mode, "OFF\nLINEAR\nLOG\nWAYPOINT");
-  lv_dropdown_set_selected(dd_sweep_mode, g_sweep_mode);
+  lv_dropdown_set_selected(dd_sweep_mode, st.sweep_mode);
   lv_obj_set_size(dd_sweep_mode, 110, 30);
   lv_obj_align(dd_sweep_mode, LV_ALIGN_TOP_LEFT, 93, 50);
   lv_obj_add_style(dd_sweep_mode, &style_dropdown, LV_PART_MAIN);
@@ -1791,12 +1787,12 @@ static void open_sweep_panel(lv_event_t* e) {
   // pairs with Low value@(93,117); High label@(15,117) pairs with High
   // value@(93,151). Implemented verbatim per the brief.
   
-  make_value_box(page, "High RPM", &spin_sweep_high, 100, 6000, g_sweep_high_rpm,
+  make_value_box(page, "High RPM", &spin_sweep_high, 100, 6000, st.sweep_high_rpm,
                  15, 100, 93, 93, 75, 30);
-  make_value_box(page, "Low RPM",  &spin_sweep_low,  100, 6000, g_sweep_low_rpm,
+  make_value_box(page, "Low RPM",  &spin_sweep_low,  100, 6000, st.sweep_low_rpm,
                  15, 140, 93, 133, 75, 30);
   
-  make_value_box(page, "Interval us", &spin_sweep_iv, 100, 100000, (int)g_sweep_interval_us,
+  make_value_box(page, "Interval us", &spin_sweep_iv, 100, 100000, (int)st.sweep_interval_us,
                  15, 170, 93, 163, 75, 30);
 
   // RIGHT: enlarged live RPM arc + center value + direction glyph (D17).
@@ -3110,7 +3106,7 @@ static void cb_render_step4() {
 // =====================================================
 // STEP 5 — Apply (WP-E-apply; D4/D12)
 // =====================================================
-static lv_obj_t* cb_status_lbl = nullptr;   // step-5 status (g_dsl_error surface)
+static lv_obj_t* cb_status_lbl = nullptr;   // step-5 status (DSL error note surface)
 static lv_timer_t* cb_status_tmr = nullptr;
 
 static void cb_status_set(const char* txt, bool ok) {
@@ -3119,30 +3115,32 @@ static void cb_status_set(const char* txt, bool ok) {
   lv_obj_set_style_text_color(cb_status_lbl, ok ? lv_color_hex(0x2BE39B) : lv_color_hex(0xFF6B81), 0);
 }
 
-// Poll g_dsl_error a short while after enqueue (mirror the removed 250ms tick, D12).
+// Read the DSL error note a short while after submit (mirror the removed 250ms tick, D12).
 static void on_cb_status_tick(lv_timer_t* t) {
   if (!cb_status_lbl) { lv_timer_del(t); cb_status_tmr = nullptr; return; }
-  const char* err = (const char*)g_dsl_error;
-  if (err && err[0]) cb_status_set(err, false);
+  app::AppNotes notes{};
+  app_bus::readNotes(&notes);
+  const char* err = notes.dsl_error;
+  if (err[0]) cb_status_set(err, false);
   else               cb_status_set("OK", true);
   lv_timer_del(t);
   cb_status_tmr = nullptr;
 }
 
-// Enqueue the emitted DSL via MSG_LOAD_DSL (mirror old on_dsl_compile).
+// Submit the emitted DSL as a LoadDsl command (mirror old on_dsl_compile).
 static bool cb_send_dsl() {
   char msg[96];
   if (!cb_compile_ok(msg, sizeof(msg))) { cb_status_set(msg, false); return false; }
   char dsl[512];
   cb_emit_dsl(dsl, sizeof(dsl));
-  char* heap = (char*)malloc(strlen(dsl) + 1);
+  char* heap = app_bus::textAlloc(strlen(dsl) + 1);
   if (!heap) { cb_status_set("out of memory", false); return false; }
   strcpy(heap, dsl);
-  CtrlMsg m{};
-  m.type = MSG_LOAD_DSL;
-  m.payload.name = heap;
-  if (!gCtrlQ || xQueueSend(gCtrlQ, &m, 0) != pdTRUE) {
-    free(heap);
+  app::Command c{};
+  c.type = app::CmdType::LoadDsl;
+  c.u.text = heap;
+  if (!app_bus::submit(c, false)) {
+    app_bus::textFree(heap);
     cb_status_set("queue full", false);
     return false;
   }
@@ -3244,7 +3242,7 @@ static void cb_render_step5() {
   lv_obj_set_style_text_font(ls, &lv_font_montserrat_12, 0);
   lv_obj_center(ls);
 
-  // Status line (gated message before apply; g_dsl_error after).
+  // Status line (gated message before apply; DSL error note after).
   cb_status_lbl = lv_label_create(cb_body);
   lv_label_set_long_mode(cb_status_lbl, LV_LABEL_LONG_WRAP);
   lv_obj_set_width(cb_status_lbl, lv_pct(100));

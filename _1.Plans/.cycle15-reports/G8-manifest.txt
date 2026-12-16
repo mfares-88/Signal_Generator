@@ -1,0 +1,145 @@
+$ git status --short
+ M lib/ckp_capture/CaptureRecorder.h
+ M lib/ckp_gen/CkpGenerator.h
+ M lib/ckp_gen/TableCkpGenerator.cpp
+ M lib/ckp_gen/TableCkpGenerator.h
+RM lib/sweep_compression/LittleFSInit.cpp -> lib/storage/LittleFSInit.cpp
+RM lib/sweep_compression/LittleFSInit.h -> lib/storage/LittleFSInit.h
+R  lib/sweep_compression/NvsSchema.h -> lib/storage/NvsSchema.h
+RM lib/sweep_compression/NvsStore.cpp -> lib/storage/NvsStore.cpp
+RM lib/sweep_compression/NvsStore.h -> lib/storage/NvsStore.h
+RM lib/sweep_compression/PatternStorage.cpp -> lib/storage/PatternStorage.cpp
+RM lib/sweep_compression/PatternStorage.h -> lib/storage/PatternStorage.h
+RM lib/sweep_compression/SweepCompression.cpp -> lib/sweep/Sweep.cpp
+RM lib/sweep_compression/SweepCompression.h -> lib/sweep/Sweep.h
+ D lib/ui_lvgl/ctrl_msg.h
+ M lib/ui_lvgl/serial_cli.cpp
+ M lib/ui_lvgl/serial_cli.h
+ M lib/ui_lvgl/ui_lvgl.cpp
+ M lib/wifi_link/cmd_dispatch.cpp
+ M lib/wifi_link/cmd_dispatch.h
+ M lib/wifi_link/wifi_link.cpp
+ M lib/wifi_link/wifi_link.h
+ M platformio.ini
+ M src/main.cpp
+ M test/check_core_purity.py
+ M test/native_tests.manifest
+ M test/test_nvs_schema.cpp
+ M tools/bench/README.md
+ M tools/bench/serd.py
+ M tools/capture/README.md
+ M tools/capture/pico_capture.py
+?? _1.Plans/.cycle15-reports/
+?? _1.Plans/15.Phase1a-AppCore-Ports-StorageSplit_plan.md
+?? boards/jc4827w543/
+?? captures/cycle15/
+?? core/app_core/
+?? lib/app_host/
+?? lib/ckp_gen/GenLog.cpp
+?? lib/ckp_gen/GenLog.h
+?? lib/log_serial/
+?? ports/
+?? src/app_bus.cpp
+?? src/app_bus_owner.h
+?? test/app_fake_host.h
+?? test/app_golden.h
+?? test/check_ports_purity.py
+?? test/ref_golden_check.cpp
+?? test/reference/
+?? test/test_app_dispatch.cpp
+?? test/test_app_dispatch_diff.cpp
+?? test/test_app_json.cpp
+?? test/test_app_state.cpp
+?? test/test_app_text.cpp
+?? test/test_board_jc4827w543.cpp
+?? test/test_gen_log.cpp
+
+$ git diff 1659031 --stat
+ lib/ckp_capture/CaptureRecorder.h                  |   4 +-
+ lib/ckp_gen/CkpGenerator.h                         |  11 +-
+ lib/ckp_gen/TableCkpGenerator.cpp                  | 181 +++----
+ lib/ckp_gen/TableCkpGenerator.h                    |  22 +-
+ .../LittleFSInit.cpp                               |   2 +-
+ lib/{sweep_compression => storage}/LittleFSInit.h  |   2 +-
+ lib/{sweep_compression => storage}/NvsSchema.h     |   0
+ lib/{sweep_compression => storage}/NvsStore.cpp    |  64 +--
+ lib/{sweep_compression => storage}/NvsStore.h      |  59 +--
+ .../PatternStorage.cpp                             |   2 +-
+ .../PatternStorage.h                               |   2 +-
+ .../SweepCompression.cpp => sweep/Sweep.cpp}       |   6 +-
+ .../SweepCompression.h => sweep/Sweep.h}           |   4 +-
+ lib/ui_lvgl/ctrl_msg.h                             |  67 ---
+ lib/ui_lvgl/serial_cli.cpp                         | 504 +------------------
+ lib/ui_lvgl/serial_cli.h                           |  30 +-
+ lib/ui_lvgl/ui_lvgl.cpp                            |  66 ++-
+ lib/wifi_link/cmd_dispatch.cpp                     | 301 +----------
+ lib/wifi_link/cmd_dispatch.h                       |  38 +-
+ lib/wifi_link/wifi_link.cpp                        |   7 +-
+ lib/wifi_link/wifi_link.h                          |  10 +-
+ platformio.ini                                     |   5 +-
+ src/main.cpp                                       | 553 +++++++++++----------
+ test/check_core_purity.py                          |   4 +-
+ test/native_tests.manifest                         |  13 +-
+ test/test_nvs_schema.cpp                           |   4 +-
+ tools/bench/README.md                              |   3 +-
+ tools/bench/serd.py                                |   6 +
+ tools/capture/README.md                            |   2 +-
+ tools/capture/pico_capture.py                      |   2 +-
+ 30 files changed, 601 insertions(+), 1373 deletions(-)
+
+$ untracked files (git ls-files --others --exclude-standard)
+_1.Plans/15.Phase1a-AppCore-Ports-StorageSplit_plan.md
+boards/jc4827w543/board_jc4827w543.cpp
+captures/cycle15/C15-S0.log
+captures/cycle15/C15-S0.report.txt
+captures/cycle15/C15-S1-S3.report.txt
+captures/cycle15/C15-S1.log
+captures/cycle15/C15-S2.log
+core/app_core/AppState.cpp
+core/app_core/AppState.h
+core/app_core/Command.h
+core/app_core/Dispatch.cpp
+core/app_core/Dispatch.h
+core/app_core/Json.cpp
+core/app_core/Json.h
+core/app_core/Text.cpp
+core/app_core/Text.h
+lib/app_host/AppHost.cpp
+lib/app_host/AppHost.h
+lib/ckp_gen/GenLog.cpp
+lib/ckp_gen/GenLog.h
+lib/log_serial/SerialLog.h
+ports/AppBus.h
+ports/ILog.h
+ports/board.h
+src/app_bus.cpp
+src/app_bus_owner.h
+test/app_fake_host.h
+test/app_golden.h
+test/check_ports_purity.py
+test/ref_golden_check.cpp
+test/reference/frozen/cmd_dispatch.cpp
+test/reference/frozen/cmd_dispatch.h
+test/reference/frozen/ctrl_msg.h
+test/reference/frozen/pin_rules_1659031.inc
+test/reference/frozen/serial_cli.cpp
+test/reference/frozen/serial_cli.h
+test/reference/ref_cmd_dispatch.cpp
+test/reference/ref_serial_cli.cpp
+test/reference/ref_shims.h
+test/reference/ref_world.cpp
+test/reference/ref_world.h
+test/reference/run_types.h
+test/reference/shim/Arduino.h
+test/reference/shim/CkpGenerator.h
+test/reference/shim/NvsStore.h
+test/reference/shim/PatternStorage.h
+test/reference/shim/freertos/FreeRTOS.h
+test/reference/shim/freertos/queue.h
+test/test_app_dispatch.cpp
+test/test_app_dispatch_diff.cpp
+test/test_app_json.cpp
+test/test_app_state.cpp
+test/test_app_text.cpp
+test/test_board_jc4827w543.cpp
+test/test_gen_log.cpp

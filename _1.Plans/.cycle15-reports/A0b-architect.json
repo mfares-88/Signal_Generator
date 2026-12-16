@@ -1,0 +1,52 @@
+{
+  "status": "ok",
+  "rev": 2,
+  "edits": [
+    "_1.Plans/15.Phase1a-AppCore-Ports-StorageSplit_plan.md (rev 2; new section 19)",
+    "_1.Plans/.cycle15-reports/acceptance.sh (new: every acceptance command, selftest, red runs)",
+    "_1.Plans/.cycle15-reports/A0b-architect.json"
+  ],
+  "interfaces_consumed": [
+    "refute-plan-removal.md, refute-plan-parity.md, refute-plan-races.md, refute-plan-board.md",
+    "baseline ELF .pio/build/esp32-s3-n4r8/firmware.elf (_strtoul_l disassembly, scanner symbols)",
+    "tools/run_pipeline.sh:347-352 (manifest completeness rule)",
+    "lib/wifi_link/wifi_link.cpp:360-386 (tel pointer use), lib/ckp_gen/TableCkpGenerator.cpp:336-341,508-532",
+    "everything listed in A0-architect.json"
+  ],
+  "deviations": [
+    "Contract changes against rev 1 (nothing was landed yet): Command gains ReadArgs (buffer lent by the adapter for ReadUserDsl); board.h drops the PinVerdict enum for outputPinRefusal(pin) returning a text or nullptr; scanU32 overflow rule corrected (0xFFFFFFFF with either sign); jsonTypeIs specified as decode-then-compare; SelectNamed key lifetime wording.",
+    "Kept and reported instead of fixed: parity 3 (LOAD under a full queue now succeeds, s saves in FIFO order: residuals E1b, E2), parity 6 (late payload '{' opens JSON mode: residual E6), races 6 (state mutex shared with the wifi task: bounded command-path delay, K12), removal F8 (link-frame JSON scanner stays in wifi_link.cpp until Phase 5).",
+    "G4 and G5 are sequential by default (parallel only in separate worktrees).",
+    "G6 gains comment-only edits in wifi_link.h/.cpp, CaptureRecorder.h and Sweep.h; scribe owns _0.Overview-Diagram/architecture_overview.md at G8.",
+    "platformio.ini:61 keeps a stale lib/sweep_compression comment (only line 49 and the three build lines are authorised)."
+  ],
+  "risks": [
+    "The reference shim must give the old code the target's 32-bit strtoul/strtol arithmetic on a 64-bit host (K13); bench rows N1-N8 are the device-level check.",
+    "sscanf field-length cut for digit runs longer than about 39 characters and ROM strtol saturation remain assumed (X1 a, b).",
+    "tel is not exercised by any gate without WiFi (K14); covered by rule I14, check A6.10 and the warning count; optional bench row S4.",
+    "build_src_filter reaching ../core and ../boards is still unverified (X2); fallback is forwarding sources under src/fwd/.",
+    "G6 remains a large main.cpp edit with no native seam.",
+    "No native seam for the generator R forms (M38) and for app_bus.cpp (M34): review plus bench only."
+  ],
+  "verification": [
+    "xtensa-esp-elf-objdump -d of _strtoul_l (0x420f1114-0x420f11fa) in the baseline ELF -> overflow path at 0x420f11dc sets errno 34 and returns -1 with no neg; non-overflow path applies neg when the sign flag is set (confirms refuter parity 2)",
+    "xtensa-esp-elf-nm -S baseline ELF -> __ssvfscanf_r 0x21d9, _strtoul_r 0x15, sscanf 0x68; strtol/strtoul are ROM symbols at 0x400014e8/0x400014f4",
+    "bash -n acceptance.sh -> no output",
+    "acceptance.sh selftest at 1659031 -> 20 x PASS, exit 0",
+    "acceptance.sh red runs at 1659031 -> ISR.1 count=0; ISR.2 count=0; ISR.3 403754d0 0000007a; ISR.4 83071; A2.7 count=2; A3a.4base = 27 pin literals; A3a.6 count=10; A3a.7 count=21; A3a.9 count=9; A3a.11 count=4; A4.1 count=96; A4.2 38 and 2; A4.3 500 and 341 lines; A6.1 count=11; A6.2 count=262; A6.3 count=5; A6.3b count=2; A6.5 count=3; A6.12 count=0; A8.1 count=26",
+    "sed -n 336,356p tools/run_pipeline.sh -> every test/test_*.cpp and test/*.py must be listed; subdirectories of test/ are not scanned (confirms refuter removal F1)",
+    "acceptance.sh checks that need files of later gates (A1.8, A3a.4, A3a.5, A3a.8, A3b.*, A6.8-A6.11): NOT-RUN, inputs do not exist yet",
+    "Loop C: NOT-RUN by the architect (no source changed)",
+    "Loop D: NOT-RUN by the architect (no source changed)",
+    "Loops A and B: NOT-RUN, they do not exist yet",
+    "Bench S0-S4 (plan section 11): hardware-deferred"
+  ],
+  "questions_for_user": [],
+  "decided_by_user": [
+    "Q1: platform-esp may add the three platformio.ini build lines at G3a (diff check A3a.1)",
+    "platformio.ini 'nvs 24 KiB' comment fix authorised (G2c, A2.6)",
+    "FU-9 dropdown row goes to cycle 16",
+    "Flashing the S3 for the serial-only bench smoke approved"
+  ],
+  "findings_resolved": {"major": 6, "minor": 21, "fixed": 23, "kept_and_reported": 4}
+}

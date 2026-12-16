@@ -1,9 +1,9 @@
 // lib/wifi_link/wifi_link.h — Cycle 7, Agent F.
 //
 // Public API for the WiFi companion-link transport. This is a SECOND
-// transport onto the existing manager queue (gCtrlQ) — never a new backend.
+// transport onto the existing application bus (app_bus) — never a new backend.
 // It mirrors serial_cli.cpp's role over TCP: inbound NDJSON command frames
-// become sendCtrlMsg() calls; outbound NDJSON telemetry is pushed at 5–10 Hz.
+// become app_bus::submit() calls; outbound NDJSON telemetry is pushed at 5–10 Hz.
 //
 // The header is intentionally self-contained: it includes ONLY <stdint.h>
 // and references NO main.cpp globals. All telemetry is read through the
@@ -29,7 +29,7 @@
 struct WifiLinkTelemetry {
   bool        (*isRunning)();         // gRunning
   uint32_t    (*currentRpm)();        // sweepCurrentRpm() (live, post-sweep)
-  uint32_t    (*baseRpm)();           // g_rpm (commanded base)
+  uint32_t    (*baseRpm)();           // AppState.base_rpm (commanded base)
   const char* (*activePatternKey)();  // gActivePattern->name_key (.rodata, may be null)
   uint16_t    (*activeDegrees)();     // gActivePattern->degrees (360/720)
   uint8_t     (*channelMask)();       // gActivePattern->channel_mask
@@ -37,7 +37,7 @@ struct WifiLinkTelemetry {
   uint16_t    (*edgeCounter)();       // gGen.getEdgeCounter() (wrapping u16, D15)
   uint32_t    (*cycleDurationUs)();   // gGen.getCycleDurationUs() (full-table period)
   uint32_t    (*dropCount)();         // gUiMsgDropCount (read under mux by hook)
-  const char* (*dslError)();          // g_dsl_error ("" when none)
+  const char* (*dslError)();          // AppNotes.dsl_error ("" when none)
 
   // Pushes the live link state to the on-board LCD label without this lib
   // ever including LVGL headers. Called on every interface IP change.
@@ -54,5 +54,5 @@ struct WifiLinkTelemetry {
 // One-shot init. Copies the hook struct (the pointer need not outlive the
 // call), spawns the wifi_link task (Core 0, prio 1), and brings up WiFi
 // (STA-with-timeout from stored creds, else SoftAP fallback). Safe to call
-// exactly once from setup() after gCtrlQ exists and the generator started.
+// exactly once from setup() after the bus queue exists and the generator started.
 void wifiLinkInit(const WifiLinkTelemetry* hooks);

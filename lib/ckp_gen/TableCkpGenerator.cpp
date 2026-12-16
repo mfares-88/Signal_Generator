@@ -6,8 +6,10 @@
 
 #include "TableCkpGenerator.h"
 #include "SlotPeriod.h"
+#include "GenLog.h"   // genLog(): every [gen] line goes to the log port (cycle 15, D13)
+#include "board.h"    // board::outputPinRefusal(): the board file owns the pin rules (D12)
 
-#include <Arduino.h>
+#include <Arduino.h>   // micros() in apply()
 #include <esp_attr.h>
 #include <esp_err.h>
 
@@ -30,64 +32,22 @@ static_assert(slot_period::ticksPerSlot(6000, 720, 720, slot_period::kTimerHz) =
 static_assert(slot_period::planPeriod(slot_period::kPlaceholderTicks).valid, "placeholder period");
 
 // ---------------------------------------------------------------------------
-// Pin validation — JC4827W543 board on ESP32-S3-WROOM-1 N4R8
+// Log sink and output-pin check (cycle 15, plan 15 D12, D13)
 // ---------------------------------------------------------------------------
-static bool isValidEsp32S3OutputPin(int pin) {
-  if (pin < 0 || pin > 48) {
-    Serial.printf("[gen] pin %d out of range (0..48)\n", pin);
+
+// Sink of every [gen] line of this file. A file-scope pointer, not a member, so the object
+// layout read by the ISR does not change (I1). Written once by setLog() before begin().
+static ports::ILog* s_log = nullptr;
+
+void TableCkpGenerator::setLog(ports::ILog* log) { s_log = log; }
+
+// The board file decides which pins may be driven (ports/board.h). The line printed for a
+// refused pin is the one the rules printed when they lived in this file.
+static bool outputPinUsable(int pin) {
+  const char* why = board::outputPinRefusal(pin);
+  if (why != nullptr) {
+    genLog(s_log, "[gen] pin %d %s\n", pin, why);
     return false;
-  }
-  // GPIO 22..25 do not exist on ESP32-S3.
-  if (pin >= 22 && pin <= 25) {
-    Serial.printf("[gen] pin %d not present on ESP32-S3\n", pin);
-    return false;
-  }
-  // GPIO 26..32 are reserved for SPI flash / PSRAM on N4R8 modules.
-  if (pin >= 26 && pin <= 32) {
-    Serial.printf("[gen] pin %d reserved for flash/PSRAM on N4R8\n", pin);
-    return false;
-  }
-  // Strapping pins — reject to avoid boot mode / JTAG conflicts.
-  if (pin == 0 || pin == 3 || pin == 45 || pin == 46) {
-    Serial.printf("[gen] pin %d is a strapping pin (reject)\n", pin);
-    return false;
-  }
-  // Board-reserved set for JC4827W543:
-  //   LCD QSPI: 45, 47, 21, 48, 40, 39
-  //   Backlight: 1
-  //   Touch (GT911): 8, 4, 3, 38
-  //   SD card: 10, 11, 12, 13
-  //   I2S audio: 42, 2, 41
-  switch (pin) {
-  case 45:
-  case 47:
-  case 21:
-  case 48:
-  case 40:
-  case 39:
-    Serial.printf("[gen] pin %d reserved for LCD QSPI\n", pin);
-    return false;
-  case 1:
-    Serial.printf("[gen] pin %d reserved for LCD backlight\n", pin);
-    return false;
-  case 8:
-  case 4:
-  case 38:
-    Serial.printf("[gen] pin %d reserved for GT911 touch\n", pin);
-    return false;
-  case 10:
-  case 11:
-  case 12:
-  case 13:
-    Serial.printf("[gen] pin %d reserved for SD card\n", pin);
-    return false;
-  case 42:
-  case 2:
-  case 41:
-    Serial.printf("[gen] pin %d reserved for I2S audio\n", pin);
-    return false;
-  default:
-    break;
   }
   return true;
 }
@@ -149,18 +109,18 @@ bool TableCkpGenerator::begin(int pin_crank, int pin_cam1, int pin_cam2) {
 
   // Validate every requested output pin BEFORE touching gpio_config or
   // dedic_gpio — bad pins must not leave hardware half-configured.
-  if (!isValidEsp32S3OutputPin(pin_crank)) {
-    Serial.printf("[gen] begin: pin %d invalid (crank)\n", pin_crank);
+  if (!outputPinUsable(pin_crank)) {
+    genLog(s_log, "[gen] begin: pin %d invalid (crank)\n", pin_crank);
     _last_error = GenError::GPIO_FAIL;
     return false;
   }
-  if (pin_cam1 >= 0 && !isValidEsp32S3OutputPin(pin_cam1)) {
-    Serial.printf("[gen] begin: pin %d invalid (cam1)\n", pin_cam1);
+  if (pin_cam1 >= 0 && !outputPinUsable(pin_cam1)) {
+    genLog(s_log, "[gen] begin: pin %d invalid (cam1)\n", pin_cam1);
     _last_error = GenError::GPIO_FAIL;
     return false;
   }
-  if (pin_cam2 >= 0 && !isValidEsp32S3OutputPin(pin_cam2)) {
-    Serial.printf("[gen] begin: pin %d invalid (cam2)\n", pin_cam2);
+  if (pin_cam2 >= 0 && !outputPinUsable(pin_cam2)) {
+    genLog(s_log, "[gen] begin: pin %d invalid (cam2)\n", pin_cam2);
     _last_error = GenError::GPIO_FAIL;
     return false;
   }
@@ -253,12 +213,12 @@ bool TableCkpGenerator::begin(int pin_crank, int pin_cam1, int pin_cam2) {
   uint32_t real_hz = 0;
   if (gptimer_get_resolution(_timer, &real_hz) != ESP_OK ||
       real_hz != slot_period::kTimerHz) {
-    Serial.printf("[gen] gptimer resolution %u Hz, expected %u Hz\n",
+    genLog(s_log, "[gen] gptimer resolution %u Hz, expected %u Hz\n",
                   (unsigned)real_hz, (unsigned)slot_period::kTimerHz);
     _last_error = GenError::TIMER_FAIL;
     return false;
   }
-  Serial.printf("[gen] gptimer resolution: %u Hz\n", (unsigned)real_hz);
+  genLog(s_log, "[gen] gptimer resolution: %u Hz\n", (unsigned)real_hz);
 
   gptimer_event_callbacks_t cbs = {};
   cbs.on_alarm = &TableCkpGenerator::onAlarm;
@@ -295,10 +255,10 @@ bool TableCkpGenerator::begin(int pin_crank, int pin_cam1, int pin_cam2) {
   if (gptimer_get_intr_handle(_timer, &intr) == ESP_OK && intr != nullptr) {
     isr_core = esp_intr_get_cpu(intr);
   }
-  Serial.printf("[gen] gptimer isr core: %d home core: %d\n", isr_core,
+  genLog(s_log, "[gen] gptimer isr core: %d home core: %d\n", isr_core,
                 (int)_home_core);
   if (isr_core < 0 || isr_core != (int)_home_core) {
-    Serial.printf("[gen] begin: ISR core %s home core; refusing to run\n",
+    genLog(s_log, "[gen] begin: ISR core %s home core; refusing to run\n",
                   isr_core < 0 ? "unknown, not provably on the" : "differs from the");
     _last_error = GenError::TIMER_FAIL;
     return false;
@@ -316,12 +276,12 @@ bool TableCkpGenerator::begin(int pin_crank, int pin_cam1, int pin_cam2) {
   _playback_buffer = (uint8_t *)heap_caps_malloc(
       kPlaybackBufferBytes, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
   if (_playback_buffer == nullptr) {
-    Serial.printf("[gen] begin: failed to allocate %u-byte playback buffer\n",
+    genLog(s_log, "[gen] begin: failed to allocate %u-byte playback buffer\n",
                   (unsigned)kPlaybackBufferBytes);
     _last_error = GenError::NOT_INITIALIZED;
     return false;
   }
-  Serial.printf("[gen] playback buffer: %u bytes at %p (internal DRAM)\n",
+  genLog(s_log, "[gen] playback buffer: %u bytes at %p (internal DRAM)\n",
                 (unsigned)kPlaybackBufferBytes, _playback_buffer);
 
   _initialized = true;
@@ -333,9 +293,20 @@ bool TableCkpGenerator::begin(int pin_crank, int pin_cam1, int pin_cam2) {
 // Lock entry and locked helpers (cycle 14, plan 14 D2, D3, I5, I7, I15, I16)
 // ---------------------------------------------------------------------------
 
-bool TableCkpGenerator::enter() {
-  if (_lock == nullptr || !_initialized) { _last_error = GenError::NOT_INITIALIZED; return false; }
-  if (xPortGetCoreID() != _home_core)    { _last_error = GenError::WRONG_CORE;      return false; }
+bool TableCkpGenerator::enter(GenError* why) {
+  // The refusal is written to the shared word as before and also handed to the caller, which
+  // returns it instead of re-reading the word (plan 15 D15).
+  GenError e = GenError::OK;
+  if (_lock == nullptr || !_initialized) {
+    e = GenError::NOT_INITIALIZED;
+  } else if (xPortGetCoreID() != _home_core) {
+    e = GenError::WRONG_CORE;
+  }
+  if (e != GenError::OK) {
+    _last_error = e;
+    if (why != nullptr) *why = e;
+    return false;
+  }
   xSemaphoreTake(_lock, portMAX_DELAY);
   return true;
 }
@@ -417,8 +388,13 @@ void TableCkpGenerator::failStop() {
 // ---------------------------------------------------------------------------
 
 bool TableCkpGenerator::apply(const PatternRef &ref, uint32_t rpm) {
-  if (!enter()) {
-    return false;
+  return TableCkpGenerator::applyR(ref, rpm) == GenError::OK;
+}
+
+GenError TableCkpGenerator::applyR(const PatternRef &ref, uint32_t rpm) {
+  GenError why = GenError::NOT_INITIALIZED;
+  if (!enter(&why)) {
+    return why;
   }
   bool overflow = false;
   bool ok = false;
@@ -490,13 +466,15 @@ bool TableCkpGenerator::apply(const PatternRef &ref, uint32_t rpm) {
       _last_error = GenError::OK;
     }
   }
+  // D15: the reason of this call, decided while _lock is held. Every refusal above writes it.
+  why = ok ? GenError::OK : _last_error;
   leave();
 
   if (overflow) {
-    Serial.printf("[gen] apply: pattern slot_count=%u exceeds 24KB buffer\n",
+    genLog(s_log, "[gen] apply: pattern slot_count=%u exceeds 24KB buffer\n",
                   (unsigned)ref.slot_count);
   }
-  return ok;
+  return why;
 }
 
 // ---------------------------------------------------------------------------
@@ -506,8 +484,13 @@ bool TableCkpGenerator::apply(const PatternRef &ref, uint32_t rpm) {
 // ---------------------------------------------------------------------------
 
 bool TableCkpGenerator::setRpm(uint32_t rpm) {
-  if (!enter()) {
-    return false;
+  return TableCkpGenerator::setRpmR(rpm) == GenError::OK;
+}
+
+GenError TableCkpGenerator::setRpmR(uint32_t rpm) {
+  GenError why = GenError::NOT_INITIALIZED;
+  if (!enter(&why)) {
+    return why;
   }
   bool ok = false;
   if (_table != nullptr && _slot_count != 0 && rpm >= slot_period::kMinRpm) {
@@ -528,8 +511,15 @@ bool TableCkpGenerator::setRpm(uint32_t rpm) {
       _last_error = GenError::TIMER_FAIL;
     }
   }
+  // D15: decided under _lock. The refusal that writes no reason (no table, zero slots, RPM
+  // below kMinRpm) returns the word as it stands, or NO_TABLE if that is OK, so a failed
+  // call never returns OK.
+  why = ok ? GenError::OK : _last_error;
+  if (!ok && why == GenError::OK) {
+    why = GenError::NO_TABLE;
+  }
   leave();
-  return ok;
+  return why;
 }
 
 // ---------------------------------------------------------------------------
@@ -552,8 +542,13 @@ void TableCkpGenerator::setReverse(bool reverse) {
 bool TableCkpGenerator::getReverse() const { return _reverse; }
 
 bool TableCkpGenerator::start() {
-  if (!enter()) {
-    return false;
+  return TableCkpGenerator::startR() == GenError::OK;
+}
+
+GenError TableCkpGenerator::startR() {
+  GenError why = GenError::NOT_INITIALIZED;
+  if (!enter(&why)) {
+    return why;
   }
   bool ok = false;
   bool arm_failed = false;
@@ -588,17 +583,24 @@ bool TableCkpGenerator::start() {
     _last_error = GenError::OK;
     ok = true;
   }
+  // D15: the reason of this call, decided while _lock is held. Every refusal above writes it.
+  why = ok ? GenError::OK : _last_error;
   leave();
 
   if (arm_failed) {
-    Serial.printf("[gen] start: timer arm failed; output stopped\n");
+    genLog(s_log, "[gen] start: timer arm failed; output stopped\n");
   }
-  return ok;
+  return why;
 }
 
 bool TableCkpGenerator::stop() {
-  if (!enter()) {
-    return false;
+  return TableCkpGenerator::stopR() == GenError::OK;
+}
+
+GenError TableCkpGenerator::stopR() {
+  GenError why = GenError::NOT_INITIALIZED;
+  if (!enter(&why)) {
+    return why;
   }
   // Unconditional (I6): stop the counter and drive every bundle pin low,
   // whatever _running says.
@@ -610,12 +612,13 @@ bool TableCkpGenerator::stop() {
     dedic_gpio_bundle_write(_bundle, _bundle_mask, 0);
   }
   _last_error = (err == ESP_OK) ? GenError::OK : GenError::TIMER_FAIL;
+  why = _last_error;  // D15: decided under _lock
   leave();
 
   if (err != ESP_OK) {
-    Serial.printf("[gen] gptimer_stop failed: %d\n", (int)err);
+    genLog(s_log, "[gen] gptimer_stop failed: %d\n", (int)err);
   }
-  return err == ESP_OK;
+  return why;
 }
 
 // ---------------------------------------------------------------------------
@@ -624,7 +627,7 @@ bool TableCkpGenerator::stop() {
 // ---------------------------------------------------------------------------
 
 bool TableCkpGenerator::healthPoll(uint32_t now_us, GenHealth *out) {
-  if (!enter()) {
+  if (!enter(nullptr)) {
     return false;
   }
   // Progress token: both words are published by the ISR (D4). Two separate
@@ -700,7 +703,7 @@ bool TableCkpGenerator::healthPoll(uint32_t now_us, GenHealth *out) {
 }
 
 bool TableCkpGenerator::debugFreezeTimer() {
-  if (!enter()) {
+  if (!enter(nullptr)) {
     return false;
   }
   bool ok = false;

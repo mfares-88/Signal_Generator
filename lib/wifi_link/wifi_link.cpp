@@ -2,7 +2,7 @@
 //
 // One FreeRTOS task (Core 0, prio 1) owns ALL WiFi / NetworkServer /
 // NetworkClient / mDNS state. Inbound NDJSON command frames become
-// sendCtrlMsg() calls (via cmd_dispatch); link/query frames are handled here;
+// app_bus::submit() calls (via cmd_dispatch); link/query frames are handled here;
 // outbound telemetry is pushed at ~8 Hz. Zero per-tick heap.
 //
 // WiFi bring-up is EVENT-DRIVEN (WiFi.onEvent), not status-polling: the event
@@ -85,8 +85,9 @@ void socketEmit(const char* frame) {
 }
 
 // ---------------------------------------------------------------------------
-// Minimal flat-frame helpers (file-local; mirror cmd_dispatch's scanner but
-// kept independent so cmd_dispatch.cpp includes only its 4 allowed headers).
+// Minimal flat-frame helpers (file-local). They only classify link-level
+// frames (hello/list/scan/provision/forgetWifi) and read provision's fields;
+// the command JSON scanner is core/app_core/Json.cpp. Kept until Phase 5.
 // ---------------------------------------------------------------------------
 const char* jsonFindKey(const char* json, const char* key) {
   const size_t klen = strlen(key);

@@ -40,11 +40,11 @@ bool captureLoopbackHasError();
 // Periodic poll for the loopback validator. Call from the manager task
 // (~100 ms cadence). When enabled, compares the most recent captured
 // inter-edge deltas against the expected pattern's slot period at the
-// current g_rpm. Sets a sticky error flag (queryable via
+// current base RPM. Sets a sticky error flag (queryable via
 // captureLoopbackHasError) on tolerance breach.
 //
 // `current_rpm` is the live RPM the generator is producing; usually the
-// caller passes `g_rpm` (NvsStore extern).
+// caller passes the base RPM (the manager's Settings.rpm).
 void captureLoopbackTick(uint32_t current_rpm);
 
 // Returns a pointer to a static, NUL-terminated diagnostic message

@@ -1,0 +1,42 @@
+{
+ "status": "ok",
+ "edits": [
+  "core/app_core/Text.cpp (new)",
+  "core/app_core/Json.cpp (new)",
+  "core/app_core/AppState.cpp (new)",
+  "core/app_core/Dispatch.cpp (new; verbatim port of serial_cli.cpp and cmd_dispatch.cpp over Host/SerialIo)",
+  "test/test_app_{text,json,state,dispatch,dispatch_diff}.cpp (moved from test/pending/ by mv; the files were untracked so git mv was not possible)",
+  "test/native_tests.manifest (+5 lines, '# cycle 15 (G2)')",
+  "test/test_app_json.cpp (+1 row, M16)",
+  "test/test_app_state.cpp (+1 block, M24a)"
+ ],
+ "interfaces_consumed": [
+  "core/app_core/{Command,AppState,Text,Json,Dispatch}.h (frozen, not edited)",
+  "test/pending/manifest_lines.txt",
+  "lib/patterns/PatternLibrary.cpp (linked by the dispatch tests)"
+ ],
+ "deviations": [
+  "legacy X with builtinCount()==0 returns without dividing (the old code divides by zero); no test row, cannot happen with the real library",
+  "textLoad treats any call result other than NotFound/NoMemory/Ok-with-text as Undelivered (ERR queue full); textDelete treats NoMemory as not found",
+  "Dispatch.cpp uses no static table: the P9 purity rule rejected a static const array (fixed to an or-chain)"
+ ],
+ "risks": [
+  "M33 is killed only by the model of 'allocate before call'; the real adapter-level copy order is checked at G4 review. M34 and M27 (board) are not core, not run. M35 run as 'classifier ignores {' (killed by test_app_dispatch); the specific late-payload variant was not built.",
+  "run_pipeline.sh --logic after the added rows reported tests=26/26 but 'loop C modified tracked files': G3a was editing tracked files (src/main.cpp, lib/ckp_gen, platformio.ini) during the run, tripping the before/after snapshot guard. Rerun when G3a is idle."
+ ],
+ "verification": [
+  "red: test_app_text, test_app_json, test_app_state linked without the .cpp -> 43, 36, 37 undefined references (dispatch tests: same, undefined serialPoll/dispatchText as recorded in G1)",
+  "g++ -Wall -Wextra test_app_text -> test_app_text: 101151 checks, 0 failure(s)",
+  "test_app_json -> 105 checks, 0 failure(s); test_app_state (ASan/UBSan) -> 644 checks, 0 failure(s)",
+  "test_app_dispatch -> golden rows run: 216; serial-json streams=50000 mismatches=0 seed=363134977; 50445 checks, 0 failure(s)",
+  "test_app_dispatch_diff (ASan/UBSan, 39.6 s) -> golden-vs-reference rows=183 mismatches=0; corpus lines=193 mismatches=0; serial streams=200000 mismatches=0 seed=366083841; json lines=100000 mismatches=0 seed=366083842; 300379 checks, 0 failure(s)",
+  "tools/run_pipeline.sh --logic -> LOOP C logic PASS exit=0 tests=26/26 (A2.1 PASS; first run failed P9 on a static array, fixed)",
+  "python3 test/check_core_purity.py -> core-purity-selftest: 58 checks, 0 failure(s); core-purity: 22 files, 0 violation(s) (A2.2 PASS)",
+  "acceptance.sh A2.4 -> only lib/ckp_gen/TableCkpGenerator.h; A2.5 count=0; A2.6 1 1 platformio.ini (24->20 KiB); A2.7 count=0 and 1 1 pico_capture.py (work of G2b/G2c, observed not made by me)",
+  "mutants on scratch copies (core only; M2 re-run after a patch typo): KILLED M1 M2 M3 M4 M5 M6 M7 M8 M9 M10 M11a M11b M12a M12b M12c M12d M13a M13b M13c M14 M15 M17a M17b M18 M19 M20 M21 M22 M23 M24b M25 M26a M26b M28 M29 M31 M32 M33 M35; SURVIVED M16, M24a; not run: M27 (board), M30 (reference shim), M34, M36-M38 (not core)",
+  "hardware-deferred: nothing in this gate needs the board; loop D, ISR checks not run (no firmware build requested)",
+  "M16 row checked against frozen findKey/getLong (scratch extract): answers 5; mutant M16 now KILLED by test_app_json",
+  "M24a now KILLED by test_app_state (long key over 0xAB-filled buffer); M24b was killed before",
+  "check_core_purity.py -> 22 files, 0 violation(s)"
+ ]
+}

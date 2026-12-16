@@ -30,7 +30,8 @@
 // Period carried by the reload value (cycle 14, plan 14 D1):
 //   The counter runs from R up to the fixed alarm count K
 //   (slot_period::kAlarmTicks = 2^31) and the hardware reloads R at every
-//   alarm, so the slot period is K - R ticks. K is written in begin() and
+//   alarm, so the slot period is K - R + kReloadOverheadTicks ticks (the
+//   reload adds 2 ticks on the S3, see SlotPeriod.h). K is written in begin() and
 //   never changes; an RPM change writes the reload value only (task
 //   context, gptimer_set_alarm_action) and takes effect at the next reload.
 //   No alarm value is ever written below the running count. Every start
@@ -103,6 +104,8 @@
 #include "driver/gptimer.h"
 #include "driver/dedic_gpio.h"
 
+namespace ports { struct ILog; }  // ports/ILog.h; only a pointer is passed here
+
 class TableCkpGenerator : public IGenerator {
 public:
   TableCkpGenerator();
@@ -125,6 +128,19 @@ public:
   // periodically. Fills *out and returns true; false when enter() refuses.
   // On a new stall it re-arms the timer once (stall_detect::kAutoRecover).
   bool      healthPoll(uint32_t now_us, GenHealth* out) override;
+
+  // Result-returning forms (cycle 15, plan 15 D15). The reason is decided while _lock is held,
+  // or is the refusal handed back by enter(); a success returns OK, a failure never does. The
+  // bool forms above run the same bodies. _last_error is still written where it always was.
+  GenError  applyR(const PatternRef& ref, uint32_t rpm) override;
+  GenError  setRpmR(uint32_t rpm) override;
+  GenError  startR() override;
+  GenError  stopR() override;
+
+  // Log sink for every [gen] line of this class (cycle 15, plan 15 D13). Static: the sink is
+  // a file-scope pointer in TableCkpGenerator.cpp, not a member (I1). Set it once, before
+  // begin(), from the task that runs setup(). nullptr (the default) drops the text.
+  static void setLog(ports::ILog* log);
 
   // Bench fault injection (plan 14 D6, serial STALLTEST only). Stops the
   // hardware timer behind the engine and leaves _running true (the stated
@@ -156,8 +172,8 @@ private:
 
   // Lock entry (I16). True: _lock is held and the caller must leave().
   // False: nothing was locked; _last_error says why (NOT_INITIALIZED or
-  // WRONG_CORE).
-  bool      enter();
+  // WRONG_CORE), and so does *why when `why` is not nullptr (plan 15 D15).
+  bool      enter(GenError* why);
   void      leave();
 
   // Helpers below require _lock held and print nothing (I7).

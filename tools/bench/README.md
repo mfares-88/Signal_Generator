@@ -39,6 +39,7 @@ tools/bench/send.sh "STAT"
   - Letters are buffered until the newline.
   - An unknown word is executed letter by letter as legacy one-byte opcodes. For example, `S` plus the next byte selects and saves a pattern.
   - **Never batch single letters.**
+- **Raw bytes:** a FIFO line `!hex 53 05` makes `serd.py` send those bytes with no line end (for `S`+byte, `r`+6 bytes, `c`+21 bytes). Added in cycle 15.
 - **Stop the session before flashing or using esptool**: the port is exclusive.
 - **Flashing:**
   - `pio run -t upload` is safe since cycle 14. The NVS partition was shrunk so `boot_app0.bin` at 0xE000 no longer overwrites settings.
@@ -55,7 +56,7 @@ tools/bench/send.sh "STAT"
   - tb 2 = 10 ns;
   - tb ≥ 3 = (tb − 2) × 20 ns (tb 7 = 100 ns, 15 = 260 ns, 52 = 1 µs, 177 = 3.5 µs).
 
-  `tools/capture/README.md` still states (tb + 1) × 12.5 ns, which is wrong for this unit. This is a follow-up.
+  `tools/capture/README.md` and the `pico_capture.py` help text use this formula (corrected in cycle 15).
 - **Timebases that fit:** CSV export is capped at 200,000 samples. Choose tb so the window holds at least one full revolution: about 700 ms at 100 RPM, 120 ms at 600 RPM, 40 ms at 3000 RPM.
 - **Trap:** PicoScope's own "Frequency" on a missing-tooth crank includes the gap, so a 60-2 crank reads 58/60 × RPM. Take RPM from the median tooth period.
 - **Ringing:** dips to −0.4 V on edges are probe ground-lead ringing. Fit a ground spring for edge measurements.

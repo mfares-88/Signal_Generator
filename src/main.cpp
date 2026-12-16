@@ -7,13 +7,12 @@
 // Build flag contract:
 //   -DSIGGEN_BACKEND_TABLE=1  → TableCkpGenerator (M1.1 native byte-table
 //                               backend) drives the manager↔generator path.
-//                               MSG_SET_PATTERN routes legacy preset indices
-//                               through PatternLibrary::builtinByIndex().
 //                               This is the S3 production build (always on).
 //
-// All UI inputs flow through gCtrlQ; UI callbacks never call the generator
-// directly (per §6 Agent E hard rules). The LVGL pending-flag pattern in
-// ui_lvgl.cpp is the only cross-core sync mechanism.
+// All UI inputs flow through the application bus (ports/AppBus.h, cycle 15)
+// as app::Command values; UI callbacks never call the generator directly
+// (per §6 Agent E hard rules). The manager task is the bus owner: it alone
+// executes commands and commits AppState / AppNotes (plan 15 §6.6).
 
 #include <Arduino.h>
 #include <ctype.h>
@@ -30,21 +29,24 @@
 #include "PatternRef.h"
 #include "PatternLibrary.h"
 #include "NvsStore.h"
-#include "SweepCompression.h"
+#include "Sweep.h"
 #include "PatternStorage.h"
 #include "Dsl.h"
-#include "ctrl_msg.h"
 #include "serial_cli.h"
 #include "CaptureRecorder.h"
 #include "wifi_link.h"   // Cycle 7: WiFi transport (Agent F); hooks populated below.
+#include "board.h"       // Cycle 15: signal pins come from the board file (boards/<board>/)
+#include "SerialLog.h"   // Cycle 15: the generator's log port over Serial (plan 15 D13)
+#include "AppBus.h"      // Cycle 15: application bus (plan 15 §6.6); main.cpp is its owner
+#include "app_bus_owner.h"
 
 #if defined(SIGGEN_HAS_DISPLAY)
   // S3 build: LVGL is present, full UI surface is compiled in.
   #include "ui_lvgl.h"
 #else
   // WROOM (headless) build: provide no-op stubs so the manager task code
-  // stays readable. The control queue + ctrl_msg.h remain unguarded — they
-  // are protocol-level and shared with serial_cli.
+  // stays readable. The application bus remains unguarded — it is
+  // protocol-level and shared with the serial CLI.
   typedef void (*ui_on_rpm_cb)(uint32_t rpm);
   typedef void (*ui_on_pattern_cb)(uint8_t pattern_index);
   typedef void (*ui_on_run_cb)(bool running);
@@ -67,10 +69,8 @@
 #endif
 
 // -------------------- Pins --------------------
-#define PIN_CKP_OUT        17
-#define PIN_CAM1_OUT       9
-#define PIN_CAM2_OUT       14
-#define PIN_CAPTURE_IN     18
+// No pin number lives in this file (cycle 15, plan 15 D12): board::signalPins() of the board
+// file compiled into this image (boards/jc4827w543/board_jc4827w543.cpp) supplies them.
 
 static const char* genErrorString(GenError e) {
   switch (e) {
@@ -104,36 +104,40 @@ static const char* genErrorString(GenError e) {
 // Control / Manager (Core 1)
 // =====================================================
 
-// CtrlMsg / MsgType / MsgPayload are declared in lib/ui_lvgl/ctrl_msg.h —
-// shared with serial_cli.cpp so the queue item-size matches across producers.
-
-QueueHandle_t gCtrlQ = nullptr;
-
-static uint32_t gUiMsgDropCount = 0;
-static portMUX_TYPE gUiMsgDropMux = portMUX_INITIALIZER_UNLOCKED;
-
-static inline void bumpUiMsgDropCount() {
-  portENTER_CRITICAL(&gUiMsgDropMux);
-  ++gUiMsgDropCount;
-  portEXIT_CRITICAL(&gUiMsgDropMux);
-}
+// Commands arrive as app_bus_owner::Item (app::Command plus, for a synchronous
+// call, its result slot) on the bus queue created by app_bus_owner::begin().
+// The drop counter of failed counted enqueues lives in src/app_bus.cpp.
 
 // ---- Backend selection -------------------------------------------------
 //
 // M1.3: the native byte-table backend drives the manager↔generator path.
 static TableCkpGenerator gGenInstance;
 static IGenerator& gGen = gGenInstance;
+// The generator's log sink (cycle 15, D13): installed in setup() before gGen.begin().
+static SerialLog gGenLog;
 
 static EdgePulseCapture  capRX;
 
 // gCfg / gPatternIdx: gPatternIdx shadows the active builtin index for UI
 // sync purposes; gCfg.rpm still represents the operator's "base RPM" target
 // (sweep task rides on top).
+//
+// s_settings (cycle 15, plan 15 D9): the manager's live persisted record.
+// Filled by NvsStore::loadAll() in setup(); every write of the RPM, pattern
+// key, invert mask or sweep settings writes the same field here, so a serial
+// `s` (SaveSettings) saves current values. Written by the manager task and by
+// setup(). setup() writes it without a lock after managerTask exists (pattern
+// key, from the boot restore), while the manager may already read it
+// (publishState, captureLoopbackTick); it does so before any reader task starts
+// (serialCliBegin / wifiLinkInit) and re-commits with publishState() at the end
+// of setup().
+static NvsStore::Settings s_settings{};
+static_assert(sizeof(NvsStore::Settings::pattern_key) == app::kKeyBufLen, "Settings key size");
 static SignalConfig gCfg{1000, 60, 1, 2, GAP_AT_END, false};
 static uint8_t gPatternIdx = 0;
 // Cycle 14 (rev 2): starts false and is set from gGen.isRunning() after the
 // boot start(). Two writers, not one: managerTask is created before the boot
-// apply() and start(), so it can write gRunning (MSG_START/MSG_STOP, a
+// apply() and start(), so it can write gRunning (Start/Stop commands, a
 // failed apply, the stall poll) while setup() is still running. setup()
 // writes it in applyChecked() (only when its apply stops a running engine)
 // and last from gGen.isRunning(), the engine's own flag. Each write is a single
@@ -142,10 +146,6 @@ static uint8_t gPatternIdx = 0;
 static volatile bool gRunning = false;
 static volatile bool gInverted = false;
 static const PatternRef* gActivePattern = nullptr;
-
-// DSL error pipe back to UI (cross-core, polled by LVGL timer per §6 Agent E).
-volatile char g_dsl_error[128] = {0};
-static portMUX_TYPE g_dsl_error_mux = portMUX_INITIALIZER_UNLOCKED;
 
 #if defined(SIGGEN_HAS_DISPLAY)
 // Waveform-canvas hooks (lib/ui_lvgl/ui_lvgl.cpp defines weak fallbacks).
@@ -161,7 +161,7 @@ extern "C" uint16_t ui_get_edge_counter() {
 // ---- DSL scratch leak management (TODO 2) ------------------------------
 //
 // The manager owns the lifetime of the single "scratch_dsl" PSRAM table
-// produced by MSG_LOAD_DSL. On a
+// produced by a LoadDsl command. On a
 // subsequent compile we must dslFree() the previous table before
 // publishing the new one. cleanupScratchDsl() is the single drain point
 // for any swap that may abandon the active DSL table.
@@ -182,36 +182,25 @@ static void cleanupScratchDsl() {
   s_scratch_active = false;
 }
 
-static void publish_dsl_error(const char* msg) {
-  portENTER_CRITICAL(&g_dsl_error_mux);
-  if (msg && *msg) {
-    strncpy((char*)g_dsl_error, msg, sizeof(g_dsl_error) - 1);
-    g_dsl_error[sizeof(g_dsl_error) - 1] = '\0';
-  } else {
-    g_dsl_error[0] = '\0';
-  }
-  portEXIT_CRITICAL(&g_dsl_error_mux);
+// DSL error text back to the UI (AppNotes.dsl_error, polled by the LVGL timer
+// through app_bus::readNotes). "" or nullptr clears it; longer texts are cut
+// at 127 characters, as before.
+static void notesDslErrorFn(app::AppNotes* n, void* arg) {
+  app::notesSetDslError(n, static_cast<const char*>(arg));
 }
-
-bool sendCtrlMsg(const CtrlMsg& msg) {
-  if (!gCtrlQ) {
-    bumpUiMsgDropCount();
-    return false;
-  }
-  if (xQueueSend(gCtrlQ, &msg, 0) != pdTRUE) {
-    bumpUiMsgDropCount();
-    return false;
-  }
-  return true;
+static void publish_dsl_error(const char* msg) {
+  app_bus_owner::mutateNotes(notesDslErrorFn, const_cast<char*>(msg));
 }
 
 // --- UI → manager callbacks -------------------------------------------------
 
+// Each callback submits with count_drop = true: a failed enqueue is counted
+// in the drop counter, as before (plan 15 F8).
 static void on_ui_rpm(uint32_t rpm) {
-  CtrlMsg m{};
-  m.type = MSG_SET_RPM;
-  m.payload.val = (int32_t)rpm;
-  if (!sendCtrlMsg(m)) {
+  app::Command c{};
+  c.type = app::CmdType::SetRpm;
+  c.u.val = (int32_t)rpm;
+  if (!app_bus::submit(c, true)) {
     ui_show_error("Control queue full");
     ui_update_rpm(gCfg.rpm);
   }
@@ -219,30 +208,30 @@ static void on_ui_rpm(uint32_t rpm) {
 
 static void on_ui_pattern(uint8_t idx) {
   // M3.4: UI dropdown emits the builtin index directly; route through
-  // MSG_SELECT_BUILTIN on the TABLE backend.
-  CtrlMsg m{};
-  m.type = MSG_SELECT_BUILTIN;
-  m.payload.val = (int32_t)idx;
-  if (!sendCtrlMsg(m)) {
+  // a SelectBuiltin command on the TABLE backend.
+  app::Command c{};
+  c.type = app::CmdType::SelectBuiltin;
+  c.u.val = (int32_t)idx;
+  if (!app_bus::submit(c, true)) {
     ui_show_error("Control queue full");
     ui_update_pattern(gPatternIdx);
   }
 }
 
 static void on_ui_run(bool running) {
-  CtrlMsg m{};
-  m.type = running ? MSG_START : MSG_STOP;
-  if (!sendCtrlMsg(m)) {
+  app::Command c{};
+  c.type = running ? app::CmdType::Start : app::CmdType::Stop;
+  if (!app_bus::submit(c, true)) {
     ui_show_error("Control queue full");
     ui_update_running(gRunning);
   }
 }
 
 static void on_ui_invert(bool inverted) {
-  CtrlMsg m{};
-  m.type = MSG_SET_INVERT;
-  m.payload.val = inverted ? 1 : 0;
-  if (!sendCtrlMsg(m)) {
+  app::Command c{};
+  c.type = app::CmdType::SetInvert;
+  c.u.val = inverted ? 1 : 0;
+  if (!app_bus::submit(c, true)) {
     ui_show_error("Control queue full");
     ui_update_inverted(gInverted);
   }
@@ -271,7 +260,7 @@ static void uiClearError() {
 // boot apply). A single byte, read by the manager task only.
 static bool s_fault_stop = false;
 
-// Called on a successful MSG_START or MSG_STOP: the operator has acted on a
+// Called on a successful Start or Stop command: the operator has acted on a
 // fault stop, so its kept stall text is released.
 static void clearFaultStop() {
   if (s_fault_stop) {
@@ -280,13 +269,40 @@ static void clearFaultStop() {
   }
 }
 
-// Stalls since boot, mirrored by the manager task from GenHealth for the
-// WiFi tel frame (read on core 0; one aligned word, I10, D13).
+// Stalls since boot, mirrored by the manager task from GenHealth and
+// committed to AppState.stall_count for the WiFi tel frame (I10, D13).
 static volatile uint32_t s_stall_count = 0;
+
+// ---- AppState commit (cycle 15, plan 15 §6.6) -----------------------------
+// The working variables of this file (gRunning, gInverted, gActivePattern,
+// s_settings, s_stall_count) stay the manager's own. After each write that
+// another task may read, the writer commits them to the bus with
+// publishState(), before the next command is taken and before a synchronous
+// call is completed. Manager task, and setup() before serialCliBegin().
+static void fillStateFn(app::AppState* s, void*) {
+  s->base_rpm          = s_settings.rpm;
+  s->sweep_interval_us = s_settings.sweep_interval_us;
+  s->stall_count       = s_stall_count;
+  s->sweep_low_rpm     = s_settings.sweep_low_rpm;
+  s->sweep_high_rpm    = s_settings.sweep_high_rpm;
+  s->sweep_mode        = s_settings.sweep_mode;
+  s->running           = gRunning ? 1 : 0;
+  s->inverted          = gInverted ? 1 : 0;
+  s->invert_mask       = s_settings.invert_mask;
+  const PatternRef* p = gActivePattern;
+  if (p) {
+    app::stateSetPattern(s, p->name_key, p->degrees, p->channel_mask);
+  } else {
+    app::stateClearPattern(s);
+  }
+}
+static void publishState() {
+  app_bus_owner::mutateState(fillStateFn, nullptr);
+}
 
 // Index of a built-in pattern pointer, or -1 when it is not a built-in (a
 // user, DSL or loaded table has no dropdown row). Used by the boot restore
-// and MSG_SELECT_NAMED (cycle 14, G7).
+// and the SelectNamed command (cycle 14, G7).
 static int builtinIndexOf(const PatternRef* p) {
   for (size_t i = 0; i < PatternLibrary::builtinCount(); ++i) {
     if (PatternLibrary::builtinByIndex(i) == p) {
@@ -316,18 +332,19 @@ static bool isPreCommitRefusal(GenError e) {
 // The only caller of the generator apply (cycle 14, rev 2). A failed apply can
 // fail-stop the engine (plan 14 D3); only when this call turned a running
 // engine into a stopped one are gRunning and the UI brought in line.
-// `err` (optional) receives the refusal reason read right after the failed
-// apply, before anything else can overwrite the generator's last error.
+// `err` (optional) receives the refusal reason returned by this apply call
+// (plan 15 D15), never a value read back from the shared error word.
 static bool applyChecked(const PatternRef& ref, uint32_t rpm, GenError* err = nullptr) {
   const bool was = gGen.isRunning();
-  if (gGen.apply(ref, rpm)) {
+  const GenError e = gGen.applyR(ref, rpm);
+  if (e == GenError::OK) {
     return true;
   }
-  const GenError e = gGen.lastError();
   if (err) *err = e;
   Serial.printf("[gen] apply failed: %s\n", genErrorString(e));
   if (was && !gGen.isRunning()) {
     gRunning = false;
+    publishState();
     s_fault_stop = true;
     ui_update_running(false);
     Serial.printf("[gen] output stopped\n");
@@ -359,6 +376,7 @@ static const PatternRef* applyPatternRef(const PatternRef* ref, uint32_t rpm, Ge
       cleanupScratchDsl();
     }
     gActivePattern = ref;
+    publishState();
     ui_update_channels(ref->channel_mask, gGen.getInverted());
     return ref;
   }
@@ -375,11 +393,12 @@ static const PatternRef* applyPatternRef(const PatternRef* ref, uint32_t rpm, Ge
 
 // --- Manager task ----------------------------------------------------------
 
-// Loopback diagnostic message buffer polled by the LVGL UI timer (M6.2).
-// Volatile because written by managerTask (Core 1) and read by the LVGL
-// thread (Core 0). 95 chars + NUL — enough for the captureLoopbackErrorMsg
-// snprintf payload.
-volatile char g_loopback_error[96] = {0};
+// Loopback diagnostic text (M6.2): AppNotes.loopback_error, written by the
+// manager task only. 95 chars + NUL — enough for the captureLoopbackErrorMsg
+// snprintf payload. A null or empty text leaves the stored one (sticky).
+static void notesLoopbackErrorFn(app::AppNotes* n, void* arg) {
+  app::notesSetLoopbackError(n, static_cast<const char*>(arg));
+}
 
 // ---- Engine health reporting (cycle 14, plan 14 D4-D7, D13, D15, D16) ----
 // Manager task only. Every line is printed here, never under the generator
@@ -447,8 +466,8 @@ static void printStatLine(const GenHealth& h) {
                         ? gActivePattern->name_key : "-";
   Serial.printf("STAT run=%d rpm=%lu base=%lu pat=%s inv=0x%02x sweep=%u per=%llu stall=%lu "
                 "stalled=%d rej=%lu edge=%u nvs=%s from=%s stk=%lu\n",
-                gGen.isRunning() ? 1 : 0, (unsigned long)h.rpm, (unsigned long)g_rpm, pat,
-                (unsigned)gGen.getInverted(), (unsigned)g_sweep_mode,
+                gGen.isRunning() ? 1 : 0, (unsigned long)h.rpm, (unsigned long)s_settings.rpm, pat,
+                (unsigned)gGen.getInverted(), (unsigned)s_settings.sweep_mode,
                 (unsigned long long)h.period_ticks, (unsigned long)h.stall_count,
                 h.stalled ? 1 : 0, (unsigned long)h.rpm_rejects, (unsigned)h.edge,
                 intOrDash(nvs, sizeof(nvs), NvsStore::storedSchema()),
@@ -479,7 +498,7 @@ static uint64_t progressToken() {
 // served no alarm during the running window, has no alarm cost to measure:
 // the command refuses instead of printing cost 0 (G8 fix round).
 static void runIsrCost(const GenHealth& h) {
-  if (!gGen.isRunning() || g_sweep_mode != SWEEP_OFF) {
+  if (!gGen.isRunning() || s_settings.sweep_mode != SWEEP_OFF) {
     Serial.printf("ERR ISRCOST needs running output and sweep off\n");
     return;
   }
@@ -510,34 +529,37 @@ static void runIsrCost(const GenHealth& h) {
 }
 
 void managerTask(void*) {
-  CtrlMsg m{};
+  app_bus_owner::Item it{};
   SignalConfig lastGood = gCfg;
   uint8_t lastGoodPattern = gPatternIdx;
 
   // 100 ms tick cadence for the loopback comparison loop (TODO 3 / M6.2).
-  const TickType_t tickInterval = pdMS_TO_TICKS(100);
+  const uint32_t tickIntervalMs = 100;
 
   // Engine health (cycle 14). On this task's stack, not static RAM.
   GenHealth health{};
-  bool statPending = false;        // MSG_STATUS: print after this pass's poll
+  bool statPending = false;        // Status command: print after this pass's poll
   uint32_t rejReported = 0;        // rpm_rejects value last reported by RPM-LIMIT
   uint32_t rejLastMs = 0;          // millis() of the last RPM-LIMIT line
   bool rejEverReported = false;
 
   for (;;) {
-    // Block up to one tickInterval; either dispatch a message or fall
+    // Block up to one tick interval; either dispatch a command or fall
     // through to the periodic-maintenance section.
-    const BaseType_t got = xQueueReceive(gCtrlQ, &m, tickInterval);
+    const bool got = app_bus_owner::receive(&it, tickIntervalMs);
 
-    if (got == pdTRUE) {
-    switch (m.type) {
-      case MSG_SET_RPM: {
-        const uint32_t requested = (uint32_t)m.payload.val;
+    if (got) {
+    const app::Command& c = it.cmd;
+    switch (c.type) {
+      case app::CmdType::SetRpm: {
+        const uint32_t requested = (uint32_t)c.u.val;
         const uint32_t clamped = constrain(requested, 100u, 6000u);
 
-        if (gGen.setRpm(clamped)) {
+        const GenError err = gGen.setRpmR(clamped);   // this call's reason (D15)
+        if (err == GenError::OK) {
           gCfg.rpm = clamped;
-          g_rpm = clamped;
+          s_settings.rpm = clamped;
+          publishState();
           sweepSetBaseRpm(clamped);
           NvsStore::setRpmDebounced(clamped);
           lastGood = gCfg;
@@ -546,7 +568,6 @@ void managerTask(void*) {
         } else {
           // Failure branch as before: nothing stored or saved, previous RPM
           // shown. A period refusal (cycle 14, D15) names its reason.
-          const GenError err = gGen.lastError();
           ui_update_rpm(gCfg.rpm);
           if (err == GenError::PERIOD_TOO_SHORT) {
             ui_show_error(genErrorString(err));
@@ -559,64 +580,43 @@ void managerTask(void*) {
         break;
       }
 
-      case MSG_SET_PATTERN: {
-        // Legacy preset-index path; routed to MSG_SELECT_BUILTIN on the
-        // TABLE backend (5-preset clamp preserved for back-compat callers).
-        const uint32_t requested = (uint32_t)m.payload.val;
-        const uint8_t idx = (requested > 4u) ? 4u : (uint8_t)requested;
-
-        // Treat as MSG_SELECT_BUILTIN on the TABLE backend.
-        const PatternRef* p = PatternLibrary::builtinByIndex(idx);
-        if (p && applyChecked(*p, gCfg.rpm)) {
-          gActivePattern = p;
-          ui_update_channels(p->channel_mask, gGen.getInverted());
-          gPatternIdx = idx;
-          if (p->name_key) {
-            strncpy(g_pattern_key, p->name_key, sizeof(g_pattern_key) - 1);
-            g_pattern_key[sizeof(g_pattern_key) - 1] = '\0';
-            (void)NvsStore::setPatternKey(p->name_key);
-          }
-          lastGood = gCfg;
-          lastGoodPattern = gPatternIdx;
-          uiClearError();
-          if (idx != requested) ui_update_pattern(idx);
-        } else {
-          ui_update_pattern(gPatternIdx);
-          ui_show_error("Pattern apply failed");
-        }
-        break;
-      }
-
-      case MSG_START:
-        if (gGen.start()) {
+      case app::CmdType::Start: {
+        const GenError err = gGen.startR();   // this call's reason (plan 15 D15)
+        if (err == GenError::OK) {
           gRunning = true;
+          publishState();
           ui_update_running(true);
           clearFaultStop();   // operator acted: release a kept fault-stop text
           uiClearError();
         } else {
-          ui_show_error(genErrorString(gGen.lastError()));
-          Serial.printf("[main] MSG_START rejected: %s\n", genErrorString(gGen.lastError()));
+          ui_show_error(genErrorString(err));
+          Serial.printf("[main] MSG_START rejected: %s\n", genErrorString(err));
         }
         break;
+      }
 
-      case MSG_STOP:
-        if (gGen.stop()) {
+      case app::CmdType::Stop: {
+        const GenError err = gGen.stopR();   // this call's reason (plan 15 D15)
+        if (err == GenError::OK) {
           gRunning = false;
+          publishState();
           ui_update_running(false);
           clearFaultStop();   // operator acted: release a kept fault-stop text
           ui_show_error("");
         } else {
-          ui_show_error(genErrorString(gGen.lastError()));
-          Serial.printf("[main] MSG_STOP rejected: %s\n", genErrorString(gGen.lastError()));
+          ui_show_error(genErrorString(err));
+          Serial.printf("[main] MSG_STOP rejected: %s\n", genErrorString(err));
         }
         break;
+      }
 
-      case MSG_SET_INVERT: {
-        const bool requested = (m.payload.val != 0);
+      case app::CmdType::SetInvert: {
+        const bool requested = (c.u.val != 0);
         gGen.setInverted(requested ? 0x01u : 0x00u);
         gInverted = ((gGen.getInverted() & 0x01u) != 0);
-        g_invert_mask = gGen.getInverted();
-        (void)NvsStore::setInvertMask(g_invert_mask);
+        s_settings.invert_mask = gGen.getInverted();
+        publishState();
+        (void)NvsStore::setInvertMask(s_settings.invert_mask);
         ui_update_inverted(gInverted);
         uiClearError();
         break;
@@ -625,8 +625,8 @@ void managerTask(void*) {
       // ------------------------------------------------------------------
       // M3.4 — string-keyed pattern selection (TABLE backend).
       // ------------------------------------------------------------------
-      case MSG_SELECT_BUILTIN: {
-        const size_t idx = (size_t)(uint32_t)m.payload.val;
+      case app::CmdType::SelectBuiltin: {
+        const size_t idx = (size_t)(uint32_t)c.u.val;
         const PatternRef* p = PatternLibrary::builtinByIndex(idx);
         if (!p) {
           ui_show_error("Bad builtin index");
@@ -637,8 +637,8 @@ void managerTask(void*) {
         if (applied == p) {
           gPatternIdx = (uint8_t)idx;
           if (p->name_key) {
-            strncpy(g_pattern_key, p->name_key, sizeof(g_pattern_key) - 1);
-            g_pattern_key[sizeof(g_pattern_key) - 1] = '\0';
+            strncpy(s_settings.pattern_key, p->name_key, sizeof(s_settings.pattern_key) - 1);
+            s_settings.pattern_key[sizeof(s_settings.pattern_key) - 1] = '\0';
             (void)NvsStore::setPatternKey(p->name_key);
           }
           lastGoodPattern = gPatternIdx;
@@ -652,8 +652,8 @@ void managerTask(void*) {
         break;
       }
 
-      case MSG_SELECT_NAMED: {
-        const char* key = m.payload.name;
+      case app::CmdType::SelectNamed: {
+        const char* key = c.u.key;
         if (!key) break;
         const PatternRef* p = PatternLibrary::findByKey(key);
         if (!p) {
@@ -664,8 +664,8 @@ void managerTask(void*) {
         const PatternRef* applied = applyPatternRef(p, gCfg.rpm, &err);
         if (applied == p) {
           if (p->name_key) {
-            strncpy(g_pattern_key, p->name_key, sizeof(g_pattern_key) - 1);
-            g_pattern_key[sizeof(g_pattern_key) - 1] = '\0';
+            strncpy(s_settings.pattern_key, p->name_key, sizeof(s_settings.pattern_key) - 1);
+            s_settings.pattern_key[sizeof(s_settings.pattern_key) - 1] = '\0';
             (void)NvsStore::setPatternKey(p->name_key);
           }
           // Dropdown sync (cycle 14, G7). A user pattern has no dropdown
@@ -682,15 +682,13 @@ void managerTask(void*) {
           ui_show_error(applyFailText(err));
           Serial.printf("[main] named pattern apply failed: %s\n", applyFailText(err));
         }
-        // name was heap-allocated by sender; manager frees here.
-        // (Senders that pass a static .rodata literal should NOT use this
-        //  msg type; use MSG_SELECT_BUILTIN or pass through the heap path.)
-        // For safety we DO NOT free here — the convention is .rodata literals.
+        // The key is not owned (Command.h: a stable key pointer returned by
+        // Host::resolveKey, .rodata for built-ins); it is never freed here.
         break;
       }
 
-      case MSG_LOAD_DSL: {
-        const char* src = m.payload.name;
+      case app::CmdType::LoadDsl: {
+        const char* src = c.u.text;
         if (!src) { publish_dsl_error("Empty DSL source"); break; }
         DslResult r = dslCompile(src);
         if (r.ok) {
@@ -707,6 +705,7 @@ void managerTask(void*) {
             s_scratch_dsl   = r.pattern;
             s_scratch_active = true;
             gActivePattern = PatternLibrary::findByKey("scratch_dsl");
+            publishState();
             publish_dsl_error("");
             uiClearError();
           } else {
@@ -718,53 +717,34 @@ void managerTask(void*) {
           snprintf(buf, sizeof(buf), "%s @%u", r.error, (unsigned)r.error_offset);
           publish_dsl_error(buf);
         }
-        // Free the heap-owned DSL source string passed from sender.
-        free((void*)src);
+        // Free the owned DSL source text passed from the sender (plan 15 I7).
+        app_bus::textFree(src);
         break;
       }
 
-      case MSG_LOAD_TABLE: {
-        // Build a PatternRef in-place from raw bytes. Bytes pointer must
-        // be lifetime-managed by the sender (e.g. captured buffer in PSRAM
-        // tracked by CaptureRecorder).
-        PatternRef ref{};
-        ref.table        = m.payload.raw.bytes;
-        ref.slot_count   = m.payload.raw.len;
-        ref.degrees      = m.payload.raw.degrees ? m.payload.raw.degrees : 360;
-        ref.rpm_scaler   = (float)ref.slot_count / 120.0f;
-        ref.channel_mask = 0x01;  // capture is single-channel
-        ref.name_key     = "loaded_table";
-        if (applyChecked(ref, gCfg.rpm)) {
-          gActivePattern = nullptr;
-          uiClearError();
-        } else {
-          ui_show_error("Table apply failed");
-        }
-        break;
-      }
-
-      case MSG_SET_SWEEP: {
+      case app::CmdType::SetSweep: {
         SweepConfig cfg{};
-        cfg.low_rpm        = m.payload.sweep.low_rpm;
-        cfg.high_rpm       = m.payload.sweep.high_rpm;
-        cfg.mode           = (SweepMode)m.payload.sweep.mode;
-        cfg.interval_us    = m.payload.sweep.interval_us;
+        cfg.low_rpm        = c.u.sweep.low_rpm;
+        cfg.high_rpm       = c.u.sweep.high_rpm;
+        cfg.mode           = (SweepMode)c.u.sweep.mode;
+        cfg.interval_us    = c.u.sweep.interval_us;
         cfg.waypoints      = nullptr;
         cfg.waypoint_count = 0;
         sweepSet(cfg);
-        g_sweep_low_rpm     = cfg.low_rpm;
-        g_sweep_high_rpm    = cfg.high_rpm;
-        g_sweep_mode        = (uint8_t)cfg.mode;
-        g_sweep_interval_us = cfg.interval_us;
+        s_settings.sweep_low_rpm     = cfg.low_rpm;
+        s_settings.sweep_high_rpm    = cfg.high_rpm;
+        s_settings.sweep_mode        = (uint8_t)cfg.mode;
+        s_settings.sweep_interval_us = cfg.interval_us;
+        publishState();
         (void)NvsStore::setSweep(cfg.low_rpm, cfg.high_rpm,
                                  (uint8_t)cfg.mode, cfg.interval_us);
         uiClearError();
         break;
       }
 
-      case MSG_CAPTURE_START: {
-        const uint16_t revs = (uint16_t)((uint32_t)m.payload.val ? (uint32_t)m.payload.val : 2u);
-        if (!captureStart(PIN_CAPTURE_IN, revs)) {
+      case app::CmdType::CaptureStart: {
+        const uint16_t revs = (uint16_t)((uint32_t)c.u.val ? (uint32_t)c.u.val : 2u);
+        if (!captureStart(board::signalPins().capture_in, revs)) {
           ui_show_error("Capture start failed");
         } else {
           uiClearError();
@@ -772,7 +752,7 @@ void managerTask(void*) {
         break;
       }
 
-      case MSG_CAPTURE_STOP: {
+      case app::CmdType::CaptureStop: {
         PatternRef captured{};
         if (captureFetchPattern(captured)) {
           // Register under timestamped key. Use a static buffer per slot —
@@ -793,14 +773,14 @@ void managerTask(void*) {
         break;
       }
 
-      case MSG_SAVE_USER: {
+      case app::CmdType::SaveUser: {
         // Payload carries BOTH the target key and the DSL source
-        // (heap-owned by sender; manager frees both after consuming).
-        const char* name = m.payload.save.name;
-        const char* dsl  = m.payload.save.dsl_source;
+        // (owned texts from the sender; manager frees both after consuming).
+        const char* name = c.u.save.name;
+        const char* dsl  = c.u.save.src;
         if (!name) {
           // No name → nothing to save. Free whatever source slipped through.
-          if (dsl) free((void*)dsl);
+          if (dsl) app_bus::textFree(dsl);
           break;
         }
         if (dsl && dsl[0] != '\0') {
@@ -821,19 +801,19 @@ void managerTask(void*) {
                                               : "(active)");
           (void)PatternStorage::saveDsl(name, placeholder);
         }
-        free((void*)name);
-        if (dsl) free((void*)dsl);
+        app_bus::textFree(name);
+        if (dsl) app_bus::textFree(dsl);
         break;
       }
 
       // ---- Cycle 14 diagnostics (serial only; plan 14 D6, D7, D16) ----
-      case MSG_STATUS:
+      case app::CmdType::Status:
         // Printed after this pass's health poll below, so the line shows
         // the engine after every earlier message.
         statPending = true;
         break;
 
-      case MSG_DEBUG_STALL:
+      case app::CmdType::DebugStall:
         if (gGenInstance.debugFreezeTimer()) {
           Serial.printf("[gen] STALLTEST: timer stopped behind the engine\n");
         } else {
@@ -841,21 +821,54 @@ void managerTask(void*) {
         }
         break;
 
-      case MSG_DEBUG_ISRCOST:
+      case app::CmdType::DebugIsrCost:
         runIsrCost(health);
         break;
-    }  // switch (m.type)
-    }  // if (got == pdTRUE)
 
-    // ---- Periodic maintenance (runs once per tickInterval) ----
+      // ---- Synchronous calls (cycle 15, plan 15 D7): serial LOAD, DELETE, s ----
+      // Run here so the manager is the only writer of the siggen namespace and
+      // the pattern files (I9). The manager allocates nothing.
+      case app::CmdType::ReadUserDsl: {
+        const bool found = c.u.read.dst != nullptr &&
+                           PatternStorage::loadDsl(c.u.read.name, c.u.read.dst, c.u.read.cap);
+        if (it.result) {
+          it.result->status = found ? app::CallStatus::Ok : app::CallStatus::NotFound;
+          it.result->text   = nullptr;   // the adapter makes the copy (plan 15 §6.8)
+        }
+        break;
+      }
+
+      case app::CmdType::DeleteUser: {
+        const bool removed = PatternStorage::deletePattern(c.u.name);
+        if (it.result) {
+          it.result->status = removed ? app::CallStatus::Ok : app::CallStatus::NotFound;
+          it.result->text   = nullptr;
+        }
+        break;
+      }
+
+      case app::CmdType::SaveSettings:
+        NvsStore::saveAll(s_settings);
+        if (it.result) {
+          it.result->status = app::CallStatus::Ok;
+          it.result->text   = nullptr;
+        }
+        break;
+    }  // switch (c.type)
+    // Every commit of this command is done: release a waiting caller.
+    app_bus_owner::complete(it);
+    }  // if (got)
+
+    // ---- Periodic maintenance (runs once per tick interval) ----
     //
     // Stall detector (cycle 14, D4/D5): one poll every pass. The generator
     // re-arms once per stall; this task reports.
     if (gGen.healthPoll((uint32_t)micros(), &health)) {
+      const bool stallCountChanged = (s_stall_count != health.stall_count);
       s_stall_count = health.stall_count;
       // A failed recovery (or a failed START re-arm) fail-stops the engine.
-      // gRunning still true here means no operator STOP did it (MSG_STOP
-      // clears gRunning first), so it is a fault stop. Latched before the
+      // gRunning still true here means no operator STOP did it (the Stop
+      // command clears gRunning first), so it is a fault stop. Latched before the
       // event is reported, so a Cleared in this same poll already reads it.
       const bool faultStopped = gRunning && !health.running;
       if (faultStopped) s_fault_stop = true;
@@ -863,6 +876,11 @@ void managerTask(void*) {
       // Bring gRunning and the UI in line, as applyChecked does.
       if (faultStopped) {
         gRunning = false;
+      }
+      if (faultStopped || stallCountChanged) {
+        publishState();
+      }
+      if (faultStopped) {
         ui_update_running(false);
         Serial.printf("[gen] output stopped\n");
       }
@@ -892,19 +910,13 @@ void managerTask(void*) {
 
     // Loopback validator (TODO 3 / M6.2): on each tick, compare the most
     // recent captured edge deltas against the expected pattern's slot
-    // period at the live RPM. Sticky error → publish to the UI via the
-    // g_loopback_error volatile buffer (polled by LVGL timer).
-    captureLoopbackTick(g_rpm);
+    // period at the live RPM. Sticky error → AppNotes.loopback_error
+    // (copied whole under the bus mutex; readers copy).
+    captureLoopbackTick(s_settings.rpm);
     if (captureLoopbackHasError()) {
       const char* msg = captureLoopbackErrorMsg();
       if (msg && *msg) {
-        // Lock-free volatile copy; LVGL reader tolerates partial updates
-        // because we only publish complete NUL-terminated strings.
-        size_t i = 0;
-        for (; i < sizeof(g_loopback_error) - 1 && msg[i]; ++i) {
-          g_loopback_error[i] = msg[i];
-        }
-        g_loopback_error[i] = '\0';
+        app_bus_owner::mutateNotes(notesLoopbackErrorFn, const_cast<char*>(msg));
       }
     }
 
@@ -932,28 +944,42 @@ void managerTask(void*) {
 //     crank revolutions per cycle, so the phone's cursor math divides by the
 //     pattern's `degrees` field, not by 360.
 
-static bool        wlIsRunning()        { return gRunning; }
-static uint32_t    wlCurrentRpm()       { return sweepCurrentRpm(); }
-static uint32_t    wlBaseRpm()          { return g_rpm; }
-static const char* wlActivePatternKey() {
-  // null-guard: fall back to empty string so snprintf("%s") is always safe.
-  return (gActivePattern && gActivePattern->name_key) ? gActivePattern->name_key
-                                                      : "";
+// Cycle 15 (plan 15 §6.6, I14): the state hooks read one app_bus::readState
+// snapshot each (a copy under the bus mutex); the live engine values (rpm,
+// edge, cycUs) stay direct reads (D8). A text hook copies into a static array
+// written only by the wifi_link task, the only caller of these hooks, and
+// returns that array: it stays valid until that task calls the hook again,
+// after the frame was formatted. Never a pointer into a local snapshot.
+static app::AppState wlState() {
+  app::AppState s;
+  app_bus::readState(&s);
+  return s;
 }
-static uint16_t    wlActiveDegrees()    { return gActivePattern ? gActivePattern->degrees      : 0; }
-static uint8_t     wlChannelMask()      { return gActivePattern ? gActivePattern->channel_mask : 0x01; }
-static bool        wlInverted()         { return gInverted; }
+static bool        wlIsRunning()        { return wlState().running != 0; }
+static uint32_t    wlCurrentRpm()       { return sweepCurrentRpm(); }
+static uint32_t    wlBaseRpm()          { return wlState().base_rpm; }
+static const char* wlActivePatternKey() {
+  static char s_wl_pattern_key[app::kKeyBufLen];
+  const app::AppState s = wlState();
+  memcpy(s_wl_pattern_key, s.pattern_key, sizeof(s_wl_pattern_key));
+  s_wl_pattern_key[sizeof(s_wl_pattern_key) - 1] = '\0';
+  return s_wl_pattern_key;   // "" when no pattern or no key, as before
+}
+static uint16_t    wlActiveDegrees()    { return wlState().pattern_degrees; }
+static uint8_t     wlChannelMask()      { return wlState().channel_mask; }
+static bool        wlInverted()         { return wlState().inverted != 0; }
 static uint16_t    wlEdgeCounter()      { return gGen.getEdgeCounter(); }
 static uint32_t    wlCycleDurationUs()  { return gGen.getCycleDurationUs(); }
-static uint32_t    wlDropCount() {
-  uint32_t n;
-  portENTER_CRITICAL(&gUiMsgDropMux);
-  n = gUiMsgDropCount;
-  portEXIT_CRITICAL(&gUiMsgDropMux);
-  return n;
+static uint32_t    wlDropCount()        { return wlState().drop_count; }
+static const char* wlDslError() {
+  static char s_wl_dsl_error[app::kDslErrorLen];
+  app::AppNotes n;
+  app_bus::readNotes(&n);
+  memcpy(s_wl_dsl_error, n.dsl_error, sizeof(s_wl_dsl_error));
+  s_wl_dsl_error[sizeof(s_wl_dsl_error) - 1] = '\0';
+  return s_wl_dsl_error;
 }
-static const char* wlDslError()         { return (const char*)g_dsl_error; }
-static uint32_t    wlStallCount()       { return s_stall_count; }
+static uint32_t    wlStallCount()       { return wlState().stall_count; }
 
 // onLink: wifi_link pushes IP/SSID/mode here on every interface IP change.
 // Forward to the additive LVGL link-status label (display builds only). The
@@ -1006,31 +1032,32 @@ void setup() {
     DBG_PRINTLN("[FS] LittleFS smoke test failed");
   }
 
-  // ---- NVS: load globals before applying anything ----
+  // ---- NVS: load the settings before applying anything ----
   if (!NvsStore::begin()) {
     DBG_PRINTLN("[NVS] begin failed; defaults will apply");
   }
-  NvsStore::loadAllToGlobals();
+  NvsStore::loadAll(&s_settings);
 
   // ---- Generator init ----
   // ============================================================
-  // ====== USER: SELECT BACKEND OUTPUT PINS ====================
+  // ====== OUTPUT PINS COME FROM THE BOARD FILE ================
   // All three channels — crank + cam1 + cam2 — are driven via the
-  // begin() call below. The pins themselves are assigned ONCE, at
-  // the top of this file:
-  //   #define PIN_CKP_OUT / PIN_CAM1_OUT / PIN_CAM2_OUT (lines 74-76)
-  // To re-map a channel, edit those macros — they are the single
-  // user-editable source of truth for output pins.
+  // begin() call below. The pin numbers are not in this file: they
+  // are board::signalPins() of the board file compiled into this
+  // image (boards/jc4827w543/board_jc4827w543.cpp, a locked pin
+  // table). To re-map a channel, edit that board file.
   //
-  // Each pin is validated inside TableCkpGenerator::begin() by the
-  // isValidEsp32S3OutputPin() helper; any pin rejected as
-  // invalid/reserved is logged to Serial with the exact reason and
-  // the call fails (genOk == false).
+  // Each pin is checked inside TableCkpGenerator::begin() against
+  // board::outputPinRefusal() of the same board file; a pin it
+  // refuses is logged to Serial with the board's reason and the
+  // call fails (genOk == false).
   // ============================================================
-  const bool genOk = gGen.begin(PIN_CKP_OUT, PIN_CAM1_OUT, PIN_CAM2_OUT);
+  TableCkpGenerator::setLog(&gGenLog);   // before begin(): its [gen] lines go to Serial
+  const board::SignalPins& pins = board::signalPins();
+  const bool genOk = gGen.begin(pins.ckp_out, pins.cam1_out, pins.cam2_out);
   Serial.printf("[boot] generator init: %s (crank pin=%d cam1 pin=%d cam2 pin=%d)\n",
                 genOk ? "OK" : "FAILED",
-                (int)PIN_CKP_OUT, (int)PIN_CAM1_OUT, (int)PIN_CAM2_OUT);
+                (int)pins.ckp_out, (int)pins.cam1_out, (int)pins.cam2_out);
   if (!genOk) {
     Serial.printf("[boot] generator error: %s\n",
                   genErrorString(gGen.lastError()));
@@ -1044,7 +1071,7 @@ void setup() {
     DBG_PRINTLN("[SWP] sweep init failed");
   }
 
-  const bool capOk = capRX.begin(PIN_CAPTURE_IN);
+  const bool capOk = capRX.begin(pins.capture_in);
   if (!capOk) {
     DBG_PRINTLN("[CAP] queue/interrupt init failed");
   }
@@ -1055,22 +1082,28 @@ void setup() {
     DBG_PRINTLN("[UI] init failed; running defaults only");
   }
 
-  gCtrlQ = xQueueCreate(16, sizeof(CtrlMsg));
-  if (!gCtrlQ) {
+  // Bus queue (16 items), state mutex and call semaphore. setup() runs in the
+  // Arduino loop task, the only task that may use app_bus::call (plan 15 I13).
+  // The first commit gives readers the loaded settings at once.
+  const bool busOk = app_bus_owner::begin(xTaskGetCurrentTaskHandle());
+  publishState();
+  if (!busOk) {
     ui_show_error("Queue alloc failed");
   } else {
     const BaseType_t ok = xTaskCreatePinnedToCore(managerTask, "managerTask",
                                                    8192, nullptr, 3, nullptr, 1);
     if (ok != pdPASS) {
       ui_show_error("Task create failed");
+    } else {
+      app_bus_owner::ownerStarted();   // from here app_bus::call may wait for the manager
     }
   }
 
   // ---- Restore last applied pattern from NVS ----
-  gCfg.rpm = g_rpm;
+  gCfg.rpm = s_settings.rpm;
   const PatternRef* p = nullptr;
-  if (g_pattern_key[0] != '\0') {
-    p = PatternLibrary::findByKey(g_pattern_key);
+  if (s_settings.pattern_key[0] != '\0') {
+    p = PatternLibrary::findByKey(s_settings.pattern_key);
   }
   if (!p) {
     p = PatternLibrary::builtinByIndex(0);
@@ -1078,8 +1111,8 @@ void setup() {
   if (p && applyChecked(*p, gCfg.rpm)) {
     gActivePattern = p;
     if (p->name_key) {
-      strncpy(g_pattern_key, p->name_key, sizeof(g_pattern_key) - 1);
-      g_pattern_key[sizeof(g_pattern_key) - 1] = '\0';
+      strncpy(s_settings.pattern_key, p->name_key, sizeof(s_settings.pattern_key) - 1);
+      s_settings.pattern_key[sizeof(s_settings.pattern_key) - 1] = '\0';
     }
     // Locate the index for UI sync (linear search; 64 entries max).
     const int bidx = builtinIndexOf(p);
@@ -1093,26 +1126,28 @@ void setup() {
   // ---- Restore sweep from NVS ----
   {
     SweepConfig sc{};
-    sc.low_rpm        = g_sweep_low_rpm;
-    sc.high_rpm       = g_sweep_high_rpm;
-    sc.mode           = (SweepMode)g_sweep_mode;
-    sc.interval_us    = g_sweep_interval_us;
+    sc.low_rpm        = s_settings.sweep_low_rpm;
+    sc.high_rpm       = s_settings.sweep_high_rpm;
+    sc.mode           = (SweepMode)s_settings.sweep_mode;
+    sc.interval_us    = s_settings.sweep_interval_us;
     sc.waypoints      = nullptr;
     sc.waypoint_count = 0;
     sweepSet(sc);
   }
 
   // ---- Restore invert mask + start ----
-  gGen.setInverted(g_invert_mask);
-  gInverted = ((g_invert_mask & 0x01u) != 0);
+  gGen.setInverted(s_settings.invert_mask);
+  gInverted = ((s_settings.invert_mask & 0x01u) != 0);
 
-  const bool startOk = gGen.start();
+  const GenError startErr = gGen.startR();   // this call's reason (plan 15 D15)
   // The engine's own flag, not the call result (cycle 14, rev 2). This is
   // setup()'s one write of gRunning.
   gRunning = gGen.isRunning();
-  if (!startOk) {
-    Serial.printf("[boot] start failed: %s\n", genErrorString(gGen.lastError()));
+  if (startErr != GenError::OK) {
+    Serial.printf("[boot] start failed: %s\n", genErrorString(startErr));
   }
+  // setup()'s last commit of the state, before the serial CLI starts (plan 15 I8).
+  publishState();
 
   // ---- Serial CLI ----
   serialCliBegin();
@@ -1120,8 +1155,8 @@ void setup() {
   // ---- Cycle 7: WiFi companion-app transport ----
   // Spawns the wifi_link task (Core 0, prio 1), brings up WiFi (STA-with-
   // timeout or SoftAP fallback), advertises mDNS, and serves NDJSON over TCP
-  // 3333. A SECOND transport onto the SAME gCtrlQ — never a new backend.
-  // Must run AFTER gCtrlQ exists + the generator is started (above) so the
+  // 3333. A SECOND transport onto the SAME application bus — never a new backend.
+  // Must run AFTER the bus queue exists + the generator is started (above) so the
   // first inbound control frame has a live queue and the first telemetry
   // frame reads a valid snapshot.
   wifiLinkInit(&gWifiHooks);
