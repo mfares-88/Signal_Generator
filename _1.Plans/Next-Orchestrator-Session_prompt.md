@@ -85,7 +85,7 @@ The board is on USB (usbipd into WSL) and the PicoScope 4425A on Windows. Full p
   - `pio run -e esp32-s3-n4r8 -t upload --upload-port <port>` (PATH must include `.venv/bin`). Ask me before flashing.
   - For app-only flashing in bisects: `esptool.py --chip esp32s3 write_flash 0x10000 firmware.bin`.
 - **My saved settings:** before bench work, record my settings; afterwards, restore them. They are `four_minus_one_with_cam`, RPM 1000, invert 0x01, sweep `600 6000 0 2000000`.
-- **Raw data:** captures go under `captures/cycle<N>/`. Commit the `.report.txt` files and logs. **Do not commit** raw CSV/NPZ (storage decision pending, open item) or firmware images (`.bin`/`.elf`).
+- **Raw data:** captures go under `captures/cycle<N>/`. Commit the `.report.txt` files and logs. Raw CSV/NPZ and firmware images (`.bin`/`.elf`) stay local; `.gitignore` excludes them (user decision 2026-12-16). Never force-add them.
 - **Secrets:** redact the SoftAP password (`pass="..."`) from any serial log before committing.
 
 ## Lessons from cycle 14 (orchestration hints)
@@ -106,7 +106,7 @@ The board is on USB (usbipd into WSL) and the PicoScope 4425A on Windows. Full p
 
 ## Open items for me (ask once, grouped, only when they block)
 
-P4 chip revision; raw capture storage (git or LFS); Guition header pin numbers for GPIO 5/6/7/9/14/15/16/17/18; target ECUs and VR input types; a real car PicoScope CSV (Phase 7); the 5 V / 12 V ECU interface (an open-collector stage) before any ECU bench test.
+P4 chip revision; Guition header pin numbers for GPIO 5/6/7/9/14/15/16/17/18; target ECUs and VR input types; a real car PicoScope CSV (Phase 7); the 5 V / 12 V ECU interface (an open-collector stage) before any ECU bench test.
 
 ## Your first steps
 

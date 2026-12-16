@@ -8,3 +8,9 @@ node_modules
 .history
 .pipeline/
 __pycache__/
+
+# Raw bench data stays local (decision 2026-12-16); commit only .report.txt and logs
+captures/**/*.csv
+captures/**/*.npz
+captures/**/*.bin
+captures/**/*.elf
