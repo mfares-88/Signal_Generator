@@ -6,6 +6,7 @@
 #include "app_core/AppState.h"
 #include "app_core/Command.h"
 #include "app_core/Saved.h"
+#include "app_core/Stored.h"
 
 namespace app_bus {
 
@@ -19,6 +20,7 @@ void  textFree(const char* p);        // nullptr is allowed
 void  readState(app::AppState* out);  // copy; drop_count is filled in here
 void  readNotes(app::AppNotes* out);  // copy
 void  readSaved(app::SavedList* out);   // copy under the state mutex
+void  readStored(app::StoredList* out);   // copy under the state mutex (cycle 17)
 void  readLive(app::Live* out);         // no lock
 // Fills *info. When info->valid and info->seq != have_seq, copies min(slot_count, cap) table
 // bytes to dst under the state mutex and returns true. Otherwise copies nothing, returns false.

@@ -385,6 +385,8 @@ bool isKnownTextWord(const char* line, size_t len) {
 
 void serialBegin(SerialSession* s) {
   s->legacy_idx = 0;
+  s->legacy_runs = false;
+  s->word_runs = 0;
   resetLine(s);
 }
 

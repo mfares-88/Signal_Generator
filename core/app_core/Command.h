@@ -27,7 +27,9 @@ enum class CmdType : uint8_t {
   ReadUserDsl,    // u.read: name borrowed; dst/cap lent by the adapter (the core leaves them 0).
                   // On Ok, CallResult.text is owned by the caller
   DeleteUser,     // u.name borrowed
-  SelectSaved     // u.text: owned pattern key (the executor frees it). Sent by the UI only
+  SelectSaved,    // u.text: owned pattern key (the executor frees it). Sent by the UI only
+  LoadStored      // u.text: owned name of a stored DSL source as StoredList shows it (no "user/"
+                  // prefix); the executor frees it. Queued. Sent by the UI only (cycle 17)
 };
 
 struct SweepArgs {

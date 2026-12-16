@@ -79,7 +79,7 @@ present() { for f in "$@"; do [ -e "$f" ] && echo "present $f" || echo "ABSENT $
 absent_count() { present "$@" | grep -c ABSENT | sed 's/^/count=/'; }
 # Code lines, comment-free, indentation and trailing blanks removed, empty and brace-only lines dropped.
 norm() {
-  sed -E 's://.*$::; s/^[[:space:]]+//; s/[[:space:]]+$//' | grep -v '^$' | grep -vE '^[][{}();,]*$'
+  sed -E 's://.*$::; s/^[[:space:]]+//; s/[[:space:]]+$//; s/,$//' | grep -v '^$' | grep -vE '^[][{}();,]*$'
 }
 # Lines of the BASE version of a contract header that are no longer present (additive change: 0).
 dropped_from_base() {  # file

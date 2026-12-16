@@ -54,6 +54,11 @@ struct SerialSession {
   bool   text_mode_decided;
   bool   json_mode;
   int    legacy_idx;        // the legacy "current wheel" of opcodes N, p, P, S, X
+  bool     legacy_runs;     // false after serialBegin(). true: a buffered run that is not a known
+                            // word runs as legacy opcodes whatever its length (cycle-16 behaviour;
+                            // set by the differential test only)
+  uint16_t word_runs;       // runs of two or more characters handed to dispatchText by the rule
+                            // below, since serialBegin() (stops at 65535)
 };
 
 void serialBegin(SerialSession* s);

@@ -73,6 +73,9 @@ struct PatternOps {     // bound to PatternLibrary by ExecBind; false: no such p
 
 // The DSL seam (D16). Deleting the DSL after Phase 6 deletes this table, four Command types and
 // their executor cases. compile() returns no error text (D18).
+// Bytes the executor reads of a stored DSL source, terminator included (= kLoadBufLen of lib/app_host).
+constexpr size_t kDslSourceCap = 2048;
+
 struct DslOps {         // compile/discard/adopt/dropPrevious: lib/app_exec/PatternDir
   void* ctx;
   // Compiles src into a candidate (a table the directory owns until adopt or discard).
@@ -91,6 +94,13 @@ struct DslOps {         // compile/discard/adopt/dropPrevious: lib/app_exec/Patt
   bool (*save)(void* ctx, const char* name, const char* src);
   bool (*load)(void* ctx, const char* name, char* dst, uint16_t cap);
   bool (*remove)(void* ctx, const char* name);
+  // cycle 17. Either may be nullptr (a table built without them): the executor tests both.
+  // Text of the last compile() that returned false; owned by the directory, valid until the next
+  // compile(). nullptr or "": no text.
+  const char* (*lastError)(void* ctx);
+  // The table now playing was compiled from the stored source `name` (called after that table
+  // and the saved list are published). The text is borrowed for the call.
+  void (*markStored)(void* ctx, const char* name);
 };
 
 struct CaptureOps {
@@ -137,6 +147,9 @@ struct OwnerOps {       // bound to app_bus_owner forwards
   void (*setLoopbackError)(void* ctx, const char* text);
   // Frees a command-owned text (nullptr is allowed).
   void (*textFree)(void* ctx, const char* text);
+  // cycle 17. A text the executor owns and frees with textFree. nullptr (the result, or the
+  // member): out of memory.
+  char* (*textAlloc)(void* ctx, size_t bytes);
 };
 
 struct UiSink {         // bound to ui_update_* thunks
