@@ -1,0 +1,12 @@
+{
+  "format": "siggen.profile",
+  "version": 1,
+  "key": "odd_seven",
+  "name": "7 teeth",
+  "tags": "",
+  "channels": [
+    {"mode": "symmetric", "sensor": "hall", "polarity": "normal", "invert": false, "phase": 0, "teeth": 7, "duty": [1, 2]},
+    null,
+    null
+  ]
+}

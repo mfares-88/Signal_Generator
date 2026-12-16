@@ -19,6 +19,10 @@ enum class Status : uint8_t {
   VrOverlap = 31,        // reserved: v1 never returns it (section 6.7)
   RecTooShort = 40, RecBadMagic = 41, RecBadVersion = 42, RecBadCrc = 43, RecBadLayout = 44,
   RecTooLong = 45,
+  JsonSyntax = 50,       // the text is not one well-formed JSON value (contracts/profile_json, J3)
+  JsonShape = 51,        // well-formed JSON, but a member is unknown, missing, repeated, or of the wrong type or range
+  JsonVersion = 52,      // JSON: "format" is not "siggen.profile" or "version" is not 1
+  JsonTooLong = 53,      // JSON input longer than kMaxProfileJsonInput
 };
 inline const char* statusName(Status s) noexcept;   // the enumerator's name; "Unknown" otherwise
 }

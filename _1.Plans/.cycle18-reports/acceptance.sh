@@ -347,13 +347,21 @@ print("count=%d" % miss)' ;;
         printf '\n// stale-control\n' >> "$t/core/sig_edit/Ops.cpp"
         ( cd "$t" && tools/wasm/build.sh --verify | tail -1; echo "rc=${PIPESTATUS[0]}" )
         rm -rf -- "$t" ;;
-  B5.3) # negative control: without the Studio's dependencies loop B is NOT-RUN (scratch copy)
-        need tools/wasm/build.sh studio/package.json
+  B5.3) # negative control: without the Studio's dependencies loop B is NOT-RUN (scratch copy).
+        # P-F9: the two parity steps of loop B (plan 6.9, steps 2-3: WASM verify, fixture run) need
+        # the module and its runner only. They run first and are not behind the Studio package test.
+        need tools/wasm/build.sh tools/wasm/run_fixtures.mjs "$WASM"
         t=$(mktemp -d) || exit 2
         cp -r core adapters tools contracts "$t/" && mkdir -p "$t/studio" &&
           ( cd studio && tar cf - --exclude=node_modules --exclude=test-results --exclude=playwright-report . ) | ( cd "$t/studio" && tar xf - )
-        ( cd "$t" && PIPELINE_OUT="$t/.pipeline" tools/run_pipeline.sh --studio; echo "rc=$?" )
-        rm -rf -- "$t" ;;
+        ( cd "$t" && tools/wasm/build.sh --verify | tail -1; echo "verify_rc=${PIPESTATUS[0]}" )
+        ( cd "$t" && node tools/wasm/run_fixtures.mjs | tail -1; echo "fixtures_rc=${PIPESTATUS[0]}" )
+        if [ -e studio/package.json ]; then
+          ( cd "$t" && PIPELINE_OUT="$t/.pipeline" tools/run_pipeline.sh --studio; echo "rc=$?" ); rc=0
+        else
+          echo "missing: studio/package.json"; rc=3
+        fi
+        rm -rf -- "$t"; exit "$rc" ;;
   B5.4) tools/run_pipeline.sh --all; echo "rc=$?" ;;
   B5.5) # the pipeline can never print PASS for loop B or for a run that holds it
         grep -cE 'L_STATUS=PASS' <(sed -n '/^# -\{20,\} loop B$/,/^# -\{20,\} main$/p' tools/run_pipeline.sh) | sed 's/^/loop_b_pass_assignments=/'
@@ -469,6 +477,13 @@ print("count=%d" % miss)' ;;
     yes ADAPTER_ifdef     "$RE_ADAPTER_PP" '#ifdef __EMSCRIPTEN__'
     yes ADAPTER_header    "$RE_ADAPTER_PP" '#include <emscripten.h>'
     no  ADAPTER_include   "$RE_ADAPTER_PP" '#include "sig_edit/Session.h"'
+    # B5.3 (P-F9): the WASM verify and the fixture run come before, and outside, the Studio package test
+    b53=$(sed -n '/^  B5\.3)/,/;;$/p' "$ROOT/_1.Plans/.cycle18-reports/acceptance.sh")
+    printf '%s\n' "$b53" | grep -E '^[[:space:]]*need ' | grep -q 'studio/package\.json' && bad B53_need_guard || ok B53_need_guard
+    b53v=$(printf '%s\n' "$b53" | grep -n 'tools/wasm/build\.sh --verify' | head -1 | cut -d: -f1)
+    b53f=$(printf '%s\n' "$b53" | grep -n 'node tools/wasm/run_fixtures\.mjs' | head -1 | cut -d: -f1)
+    b53g=$(printf '%s\n' "$b53" | grep -n -- '-e studio/package\.json' | head -1 | cut -d: -f1)
+    [ -n "$b53v" ] && [ -n "$b53f" ] && [ -n "$b53g" ] && [ "$b53v" -lt "$b53g" ] && [ "$b53f" -lt "$b53g" ] && ok B53_parity_first || bad "B53_parity_first ($b53v $b53f $b53g)"
     # helpers
     n=$(printf 'a\nb\n' | count | tail -1); [ "$n" = "count=2" ] && ok count || bad "count ($n)"
     n=$(printf '' | count | tail -1); [ "$n" = "count=0" ] && ok count_empty || bad "count_empty ($n)"
