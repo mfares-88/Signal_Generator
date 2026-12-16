@@ -94,6 +94,10 @@ static void testLayoutAndStatus() {
       {Status::RecBadCrc, "RecBadCrc", 43},
       {Status::RecBadLayout, "RecBadLayout", 44},
       {Status::RecTooLong, "RecTooLong", 45},
+      {Status::JsonSyntax, "JsonSyntax", 50},
+      {Status::JsonShape, "JsonShape", 51},
+      {Status::JsonVersion, "JsonVersion", 52},
+      {Status::JsonTooLong, "JsonTooLong", 53},
   };
   for (const S& e : all) {
     CHECK(strcmp(statusName(e.s), e.name) == 0);
