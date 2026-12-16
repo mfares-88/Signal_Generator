@@ -7,10 +7,17 @@
 // (serialCliBegin / wifiLinkInit). Nothing but a copy happens under the mutex (plan 15 D8, K12).
 // No critical section guards the state; the drop counter keeps its portMUX. Task context only,
 // never an ISR.
+//
+// Cycle 16 (plan 16 §6.5, G3): the same mutex also guards the saved list (app::SavedList) and
+// the record of the table the engine plays (pointer + app::TableInfo). Readers copy the list,
+// or the table bytes, under the mutex; the owner publishes a replacing table before it frees the
+// replaced one, so a copy never reads freed memory. readLive takes no lock: the live source
+// reads single aligned words.
 #include "AppBus.h"
 #include "app_bus_owner.h"
 
 #include <stdlib.h>
+#include <string.h>
 
 #include "freertos/FreeRTOS.h"
 #include "freertos/queue.h"
@@ -33,6 +40,10 @@ SemaphoreHandle_t s_call_done   = nullptr;  // given by the manager when a call 
 
 app::AppState     s_state;   // guarded by s_state_mutex
 app::AppNotes     s_notes;   // guarded by s_state_mutex
+app::SavedList    s_saved;   // guarded by s_state_mutex (cycle 16)
+const uint8_t*    s_table = nullptr;   // guarded by s_state_mutex; with s_table_info
+app::TableInfo    s_table_info{};      // seq 0, valid 0 until the first setActiveTable
+void (*s_live_fn)(app::Live*) = nullptr;   // written once in setup() before the UI starts
 
 // Drop counter: failed counted enqueues (WiFi path, UI callbacks). Unchanged code moved from
 // main.cpp (plan 15 §6.6 rule 4).
@@ -60,6 +71,7 @@ bool app_bus_owner::begin(void* call_task) {
   if (s_state_mutex == nullptr) {
     app::stateInit(&s_state);
     app::notesInit(&s_notes);
+    if (s_saved.seq == 0) app::savedInit(&s_saved);   // keeps a list published before begin()
     s_state_mutex = xSemaphoreCreateMutexStatic(&s_state_mutex_buf);
     s_call_done   = xSemaphoreCreateBinaryStatic(&s_call_done_buf);
   }
@@ -110,6 +122,44 @@ void app_bus_owner::bumpDrop() {
   ++gUiMsgDropCount;
   portEXIT_CRITICAL(&gUiMsgDropMux);
 }
+
+namespace {
+void storeTable(const uint8_t* table, uint16_t slot_count, uint16_t degrees,
+                uint8_t channel_mask) {
+  s_table                   = table;
+  s_table_info.seq          = app::tableSeqNext(s_table_info.seq);
+  s_table_info.slot_count   = slot_count;
+  s_table_info.degrees      = degrees;
+  s_table_info.channel_mask = channel_mask;
+  s_table_info.valid        = 1;
+}
+}  // namespace
+
+void app_bus_owner::setActiveTable(const uint8_t* table, uint16_t slot_count, uint16_t degrees,
+                                   uint8_t channel_mask) {
+  if (s_state_mutex == nullptr) {   // before begin(): no reader reads the record yet
+    storeTable(table, slot_count, degrees, channel_mask);
+    return;
+  }
+  xSemaphoreTake(s_state_mutex, portMAX_DELAY);
+  storeTable(table, slot_count, degrees, channel_mask);
+  xSemaphoreGive(s_state_mutex);
+}
+
+void app_bus_owner::mutateSaved(void (*fn)(app::SavedList*, void*), void* arg) {
+  if (fn == nullptr) return;
+  if (s_state_mutex == nullptr) {   // before begin(): no reader reads the list yet
+    app::savedBegin(&s_saved);
+    fn(&s_saved, arg);
+    return;
+  }
+  xSemaphoreTake(s_state_mutex, portMAX_DELAY);
+  app::savedBegin(&s_saved);
+  fn(&s_saved, arg);
+  xSemaphoreGive(s_state_mutex);
+}
+
+void app_bus_owner::setLiveSource(void (*fn)(app::Live*)) { s_live_fn = fn; }
 
 // ---- adapter side (ports/AppBus.h) ------------------------------------------------------------
 
@@ -169,4 +219,45 @@ void app_bus::readNotes(app::AppNotes* out) {
   xSemaphoreTake(s_state_mutex, portMAX_DELAY);
   *out = s_notes;
   xSemaphoreGive(s_state_mutex);
+}
+
+void app_bus::readSaved(app::SavedList* out) {
+  if (out == nullptr) return;
+  if (s_state_mutex == nullptr) {
+    app::savedInit(out);
+    return;
+  }
+  xSemaphoreTake(s_state_mutex, portMAX_DELAY);
+  *out = s_saved;
+  xSemaphoreGive(s_state_mutex);
+}
+
+void app_bus::readLive(app::Live* out) {
+  if (out == nullptr) return;
+  void (*fn)(app::Live*) = s_live_fn;
+  if (fn == nullptr) {
+    memset(out, 0, sizeof *out);
+    return;
+  }
+  fn(out);
+}
+
+bool app_bus::readActiveTable(uint32_t have_seq, app::TableInfo* info, uint8_t* dst, size_t cap) {
+  if (info == nullptr) return false;
+  if (s_state_mutex == nullptr) {
+    memset(info, 0, sizeof *info);   // valid = 0, seq = 0: nothing published
+    return false;
+  }
+  bool copied = false;
+  xSemaphoreTake(s_state_mutex, portMAX_DELAY);
+  *info = s_table_info;
+  if (info->valid && info->seq != have_seq) {
+    size_t n = info->slot_count;
+    if (n > cap) n = cap;
+    if (dst == nullptr || s_table == nullptr) n = 0;
+    if (n > 0) memcpy(dst, s_table, n);
+    copied = true;
+  }
+  xSemaphoreGive(s_state_mutex);
+  return copied;
 }

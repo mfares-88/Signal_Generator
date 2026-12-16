@@ -35,6 +35,14 @@ struct AppNotes {
   char     loopback_error[kLoopbackErrorLen];  // "" = no error
 };
 
+// Values read from the engine and the sweep without the state mutex (each is one aligned word).
+struct Live { uint32_t rpm_now; uint32_t cycle_us; uint16_t edge; };
+// The table the engine plays. seq changes whenever the owner publishes a table and is never 0.
+struct TableInfo { uint32_t seq; uint16_t slot_count; uint16_t degrees; uint8_t channel_mask;
+                   uint8_t valid; };   // valid == 0: no table published yet (seq == 0)
+// seq + 1, skipping 0.
+uint32_t tableSeqNext(uint32_t seq);
+
 // All fields zero, channel_mask = 0x01.
 void stateInit(AppState* s);
 // key == nullptr is stored as "". A key of kKeyBufLen or more characters is cut to kKeyBufLen-1.

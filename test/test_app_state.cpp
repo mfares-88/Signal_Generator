@@ -216,6 +216,24 @@ static void testNotes() {
   free(n);
 }
 
+static void testTableSeqNext() {
+  CHECK_EQ(tableSeqNext(0), 1);
+  CHECK_EQ(tableSeqNext(1), 2);
+  CHECK_EQ(tableSeqNext(5), 6);
+  CHECK_EQ(tableSeqNext(0xFFFFFFFEu), 0xFFFFFFFFu);
+  CHECK_EQ(tableSeqNext(0xFFFFFFFFu), 1);   // wraps past 0: seq is never 0 once published
+  uint32_t s = 0xFFFFFFF0u;
+  for (int i = 0; i < 64; ++i) { s = tableSeqNext(s); CHECK(s != 0); }
+}
+
+static void testLiveAndTableInfoShapes() {
+  CHECK_EQ(sizeof(Live), 12);
+  CHECK_EQ(sizeof(TableInfo), 12);
+  TableInfo t = {};
+  CHECK_EQ(t.valid, 0);
+  CHECK_EQ(t.seq, 0);
+}
+
 int main() {
   testSizes();
   testInit();
@@ -224,5 +242,7 @@ int main() {
   testInvert();
   testCommit();
   testNotes();
+  testTableSeqNext();
+  testLiveAndTableInfoShapes();
   return sigtest::finish("test_app_state");
 }

@@ -44,6 +44,11 @@ void stateSetInvert(AppState* s, uint8_t mask) {
 
 void stateCommit(AppState* s) { s->generation = s->generation + 1u; }
 
+uint32_t tableSeqNext(uint32_t seq) {
+  const uint32_t n = seq + 1u;
+  return n == 0u ? 1u : n;
+}
+
 void notesInit(AppNotes* n) { memset(n, 0, sizeof *n); }
 
 void notesSetDslError(AppNotes* n, const char* msg) {
