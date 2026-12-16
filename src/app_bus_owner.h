@@ -1,4 +1,5 @@
-// src/app_bus_owner.h — manager side of the application bus (cycle 15, plan 15 §6.6, G6).
+// src/app_bus_owner.h — manager side of the application bus (cycle 15, plan 15 §6.6, G6;
+// cycle 16, plan 16 §6.5, G3: table record, saved list, live source).
 // Included by src/main.cpp and src/app_bus.cpp only. Task context only, never an ISR.
 //
 // The command queue carries Item. The manager task is the only consumer and the only writer of
@@ -30,5 +31,17 @@ void  mutateState(void (*fn)(app::AppState*, void*), void* arg);
 void  mutateNotes(void (*fn)(app::AppNotes*, void*), void* arg);
 // +1 on the drop counter (its own portMUX, unchanged code).
 void  bumpDrop();
+
+// ---- cycle 16 (plan 16 §6.5, G3) ----
+// The table the engine plays: lock; store the record (valid = 1); seq = tableSeqNext(seq);
+// unlock. The owner calls it before it frees a table it replaces (plan 16 I8): once it has
+// returned, no reader is copying from the previous table.
+void  setActiveTable(const uint8_t* table, uint16_t slot_count, uint16_t degrees,
+                     uint8_t channel_mask);
+// lock; savedBegin; fn; unlock. fn fills the list with savedAdd / savedSetActive only.
+void  mutateSaved(void (*fn)(app::SavedList*, void*), void* arg);
+// The values app_bus::readLive returns. Called once in setup() before the UI starts; fn must be
+// task-safe (each value it reads is one aligned word) and must not block.
+void  setLiveSource(void (*fn)(app::Live*));
 
 }  // namespace app_bus_owner

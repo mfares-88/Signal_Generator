@@ -1,8 +1,8 @@
 // Minimal LVGL UI wrapper for ESP32-S3.
 //
 // M2.3+: extended with LED indicators per channel, M3.4 64-pattern
-// scrollable dropdown with search, M4.5 sweep tab, M5.7
-// DSL editor modal, M7 waveform canvas. See implementation_plan.md §6
+// scrollable dropdown with search, M4.5 sweep tab,
+// and M7 waveform canvas. See implementation_plan.md §6
 // (Agent E).
 
 #pragma once
@@ -17,9 +17,6 @@
 
 #include <lvgl.h>
 #include <stdint.h>
-
-#include "CkpGenerator.h"
-#include "PatternRef.h"
 
 typedef void (*ui_on_rpm_cb)(uint32_t rpm);
 typedef void (*ui_on_pattern_cb)(uint8_t pattern_index);
@@ -39,6 +36,9 @@ void ui_update_pattern(uint8_t pattern_index);
 void ui_update_running(bool running);
 void ui_update_inverted(bool inverted);
 void ui_show_error(const char* msg);
+// The saved-pattern list or the active saved pattern changed (any task; applied on the
+// next ui_task_handler(): one app_bus::readSaved, dropdown rebuilt and reselected).
+void ui_update_saved();
 
 // M2.3: live channel-state LEDs. invert_mask: bit0=crank, bit1=cam1, bit2=cam2.
 // channel_mask: bits set indicate the active pattern actually uses that

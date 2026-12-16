@@ -6,6 +6,11 @@
 // header PINS_JC4827W543.h (they move here in cycle 16). Exactly one board file is
 // compiled into an image (platformio.ini build_src_filter); no macro selects a board.
 //
+// display_diag_mm (cycle 16, plan 16 §6.1, G1b): 109 mm is assumption A1, not a measurement. No
+// vendor file states the panel size; it follows from the 4.3" product name and the usual
+// 95.04 x 53.86 mm active area (109.2 mm). It only selects the UI class (below 170 = Compact).
+// Correct it after the ruler check of user gate P12 if the active area differs.
+//
 // LOCKED (AGENTS.md section 4): the signal pins and the pin rules below are the values verified
 // on the bench in cycle 14. They were moved here verbatim from
 // lib/ckp_gen/TableCkpGenerator.cpp:35-93 at 1659031 (isValidEsp32S3OutputPin): same tests,
@@ -28,6 +33,7 @@ const BoardCaps kCaps = {
     1,             // capture_inputs
     480,           // display_width
     272,           // display_height
+    109,           // display_diag_mm: 4.3" panel, 95.04 x 53.86 mm active area (assumption A1)
 };
 
 // Signal outputs and the capture input. Previously the PIN_* macros of src/main.cpp:70-73.

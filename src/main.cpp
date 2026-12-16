@@ -158,39 +158,15 @@ extern "C" uint16_t ui_get_edge_counter() {
 }
 #endif
 
-// ---- DSL scratch leak management (TODO 2) ------------------------------
+// ---- DSL scratch table (cycle 16, plan 16 D9) ---------------------------
 //
-// The manager owns the lifetime of the single "scratch_dsl" PSRAM table
-// produced by a LoadDsl command. On a
-// subsequent compile we must dslFree() the previous table before
-// publishing the new one. cleanupScratchDsl() is the single drain point
-// for any swap that may abandon the active DSL table.
-//
-// ESP32 doesn't truly "shutdown" — power loss is the practical exit — so
-// the manual call surface exists primarily for defensive correctness:
-// every code path that switches gActivePattern away from the DSL scratch
-// MUST invoke cleanupScratchDsl() so the PSRAM block is reclaimed.
+// The manager owns the single "scratch_dsl" PSRAM table produced by a LoadDsl
+// command. It stays registered and alive until the next successful LoadDsl
+// replaces it, also while another pattern plays, so `SELECT scratch_dsl`
+// always reaches a live table. The replacing LoadDsl publishes the new table
+// (publishActive) and only then frees the old one (plan 16 I8). Manager task
+// only. At most one table (<= 4,096 B of PSRAM) is held.
 static PatternRef s_scratch_dsl{};   // valid iff .table != nullptr
-static bool       s_scratch_active = false;  // true iff gActivePattern points at s_scratch_dsl
-
-static void cleanupScratchDsl() {
-  if (s_scratch_dsl.table) {
-    PatternRef tmp = s_scratch_dsl;
-    dslFree(tmp);
-  }
-  s_scratch_dsl = PatternRef{};
-  s_scratch_active = false;
-}
-
-// DSL error text back to the UI (AppNotes.dsl_error, polled by the LVGL timer
-// through app_bus::readNotes). "" or nullptr clears it; longer texts are cut
-// at 127 characters, as before.
-static void notesDslErrorFn(app::AppNotes* n, void* arg) {
-  app::notesSetDslError(n, static_cast<const char*>(arg));
-}
-static void publish_dsl_error(const char* msg) {
-  app_bus_owner::mutateNotes(notesDslErrorFn, const_cast<char*>(msg));
-}
 
 // --- UI → manager callbacks -------------------------------------------------
 
@@ -300,6 +276,54 @@ static void publishState() {
   app_bus_owner::mutateState(fillStateFn, nullptr);
 }
 
+// ---- Saved list and table record (cycle 16, plan 16 §6.6 items 3-4) -------
+// The SAVED list the UI shows: every registered user pattern (registry order)
+// and the row of the active pattern (-1 when the active pattern is not a user
+// pattern). Built under the bus mutex by mutateSaved; the UI task copies it
+// with app_bus::readSaved and never walks the user tier itself (plan 16 I7).
+// The key is the pattern's name_key: both registration sites of this file
+// (LoadDsl, CaptureStop) register under the same text they store there.
+static void fillSavedFn(app::SavedList* l, void*) {
+  const PatternRef* active = gActivePattern;
+  const char* active_key = nullptr;
+  const size_t n = PatternLibrary::userCount();
+  for (size_t i = 0; i < n; ++i) {
+    const PatternRef* r = PatternLibrary::userByIndex(i);
+    if (!r) continue;
+    (void)app::savedAdd(l, r->name_key, r->slot_count, r->degrees, r->channel_mask);
+    if (r == active) active_key = r->name_key;
+  }
+  app::savedSetActive(l, active_key);
+}
+static void publishSaved() {
+  app_bus_owner::mutateSaved(fillSavedFn, nullptr);
+}
+
+// Publishes the pattern in gActivePattern: the table record (for the WAVE
+// view's copy), AppState and the saved list, in that order. Called wherever
+// gActivePattern is written, before any ui_* call of the same command (plan
+// 16 I9), and before a replaced table is freed (I8). A null pattern publishes
+// an empty record, so no reader can still copy from a table freed afterwards.
+static void publishActive() {
+  const PatternRef* p = gActivePattern;
+  if (p) {
+    app_bus_owner::setActiveTable(p->table, p->slot_count, p->degrees, p->channel_mask);
+  } else {
+    app_bus_owner::setActiveTable(nullptr, 0, 0, 0);
+  }
+  publishState();
+  publishSaved();
+}
+
+// The values app_bus::readLive returns (plan 16 §6.6 item 7): the RPM on the
+// output and the engine's edge counter and cycle length. Each read is one
+// aligned word; called from the reader's task, never from an ISR.
+static void liveFn(app::Live* l) {
+  l->rpm_now  = sweepCurrentRpm();
+  l->edge     = gGen.getEdgeCounter();
+  l->cycle_us = gGen.getCycleDurationUs();
+}
+
 // Index of a built-in pattern pointer, or -1 when it is not a built-in (a
 // user, DSL or loaded table has no dropdown row). Used by the boot restore
 // and the SelectNamed command (cycle 14, G7).
@@ -369,14 +393,10 @@ static const PatternRef* applyPatternRef(const PatternRef* ref, uint32_t rpm, Ge
   *err = GenError::OK;
   if (!ref) return gActivePattern;
   if (applyChecked(*ref, rpm, err)) {
-    // Successfully switched away from whatever was active. If the prior
-    // active table was the DSL scratch (owned by the manager), release
-    // its PSRAM now to avoid leaking it.
-    if (s_scratch_active && ref != &s_scratch_dsl) {
-      cleanupScratchDsl();
-    }
+    // Switched away from whatever was active. Nothing is freed here: the
+    // DSL scratch table stays registered until a LoadDsl replaces it (D9).
     gActivePattern = ref;
-    publishState();
+    publishActive();
     ui_update_channels(ref->channel_mask, gGen.getInverted());
     return ref;
   }
@@ -389,6 +409,39 @@ static const PatternRef* applyPatternRef(const PatternRef* ref, uint32_t rpm, Ge
     (void)applyChecked(*gActivePattern, rpm);
   }
   return gActivePattern;
+}
+
+// SelectNamed and SelectSaved (cycle 16, plan 16 §6.6 item 6): one path for
+// both, so their success and failure paths, replies and log lines are the
+// same. `key` is not null. Manager task only.
+static void selectByKey(const char* key, uint8_t* lastGoodPattern) {
+  const PatternRef* p = PatternLibrary::findByKey(key);
+  if (!p) {
+    ui_show_error("Unknown pattern key");
+    return;
+  }
+  GenError err = GenError::OK;
+  const PatternRef* applied = applyPatternRef(p, gCfg.rpm, &err);
+  if (applied == p) {
+    if (p->name_key) {
+      strncpy(s_settings.pattern_key, p->name_key, sizeof(s_settings.pattern_key) - 1);
+      s_settings.pattern_key[sizeof(s_settings.pattern_key) - 1] = '\0';
+      (void)NvsStore::setPatternKey(p->name_key);
+    }
+    // Dropdown sync (cycle 14, G7). A user pattern has no dropdown
+    // row; the dropdown is then left as it is.
+    const int bidx = builtinIndexOf(p);
+    if (bidx >= 0) {
+      gPatternIdx = (uint8_t)bidx;
+      *lastGoodPattern = gPatternIdx;
+      ui_update_pattern(gPatternIdx);
+    }
+    uiClearError();
+  } else {
+    ui_update_pattern(gPatternIdx);
+    ui_show_error(applyFailText(err));
+    Serial.printf("[main] named pattern apply failed: %s\n", applyFailText(err));
+  }
 }
 
 // --- Manager task ----------------------------------------------------------
@@ -655,67 +708,46 @@ void managerTask(void*) {
       case app::CmdType::SelectNamed: {
         const char* key = c.u.key;
         if (!key) break;
-        const PatternRef* p = PatternLibrary::findByKey(key);
-        if (!p) {
-          ui_show_error("Unknown pattern key");
-          break;
-        }
-        GenError err = GenError::OK;
-        const PatternRef* applied = applyPatternRef(p, gCfg.rpm, &err);
-        if (applied == p) {
-          if (p->name_key) {
-            strncpy(s_settings.pattern_key, p->name_key, sizeof(s_settings.pattern_key) - 1);
-            s_settings.pattern_key[sizeof(s_settings.pattern_key) - 1] = '\0';
-            (void)NvsStore::setPatternKey(p->name_key);
-          }
-          // Dropdown sync (cycle 14, G7). A user pattern has no dropdown
-          // row; the dropdown is then left as it is.
-          const int bidx = builtinIndexOf(p);
-          if (bidx >= 0) {
-            gPatternIdx = (uint8_t)bidx;
-            lastGoodPattern = gPatternIdx;
-            ui_update_pattern(gPatternIdx);
-          }
-          uiClearError();
-        } else {
-          ui_update_pattern(gPatternIdx);
-          ui_show_error(applyFailText(err));
-          Serial.printf("[main] named pattern apply failed: %s\n", applyFailText(err));
-        }
+        selectByKey(key, &lastGoodPattern);
         // The key is not owned (Command.h: a stable key pointer returned by
         // Host::resolveKey, .rodata for built-ins); it is never freed here.
         break;
       }
 
+      // SAVED row of the UI (cycle 16, plan 16 §6.6 item 6): the SelectNamed
+      // paths, with a key the command owns (Command.h). The text is freed on
+      // every path, also when it is null or unknown.
+      case app::CmdType::SelectSaved: {
+        const char* key = c.u.text;
+        if (key) selectByKey(key, &lastGoodPattern);
+        app_bus::textFree(key);
+        break;
+      }
+
       case app::CmdType::LoadDsl: {
+        // No error text is kept: its only reader (the LCD builder) is gone
+        // (cycle 16, plan 16 D18). A compile or apply failure leaves the
+        // active pattern and the scratch table as they were.
         const char* src = c.u.text;
-        if (!src) { publish_dsl_error("Empty DSL source"); break; }
+        if (!src) break;
         DslResult r = dslCompile(src);
         if (r.ok) {
           if (applyChecked(r.pattern, gCfg.rpm)) {
             // Manager owns the PSRAM table now; track via PatternLibrary
             // under a transient key so it survives until next overwrite.
+            PatternRef old = s_scratch_dsl;
             (void)PatternLibrary::unregisterUser("scratch_dsl");
-            // Free the prior scratch table (TODO 2) before publishing the
-            // new one. cleanupScratchDsl() is also called by applyPatternRef
-            // when the user swaps to a builtin.
-            cleanupScratchDsl();
             r.pattern.name_key = "scratch_dsl";
             (void)PatternLibrary::registerUserPattern("scratch_dsl", r.pattern);
-            s_scratch_dsl   = r.pattern;
-            s_scratch_active = true;
+            s_scratch_dsl  = r.pattern;
             gActivePattern = PatternLibrary::findByKey("scratch_dsl");
-            publishState();
-            publish_dsl_error("");
+            // Publish the new table, then free the replaced one (D9, I8).
+            publishActive();
+            if (old.table) dslFree(old);
             uiClearError();
           } else {
             dslFree(r.pattern);
-            publish_dsl_error("DSL apply failed");
           }
-        } else {
-          char buf[128];
-          snprintf(buf, sizeof(buf), "%s @%u", r.error, (unsigned)r.error_offset);
-          publish_dsl_error(buf);
         }
         // Free the owned DSL source text passed from the sender (plan 15 I7).
         app_bus::textFree(src);
@@ -766,8 +798,12 @@ void managerTask(void*) {
           s_cap_idx = (s_cap_idx + 1) % 4;
           captured.name_key = key;
           (void)PatternLibrary::registerUserPattern(key, captured);
+          // Republished whether or not the registration succeeded: a fifth
+          // capture rewrites a ring key in place (plan 16 D10, F8).
+          publishSaved();
           uiClearError();
         } else {
+          publishSaved();
           ui_show_error("No capture data");
         }
         break;
@@ -971,14 +1007,8 @@ static bool        wlInverted()         { return wlState().inverted != 0; }
 static uint16_t    wlEdgeCounter()      { return gGen.getEdgeCounter(); }
 static uint32_t    wlCycleDurationUs()  { return gGen.getCycleDurationUs(); }
 static uint32_t    wlDropCount()        { return wlState().drop_count; }
-static const char* wlDslError() {
-  static char s_wl_dsl_error[app::kDslErrorLen];
-  app::AppNotes n;
-  app_bus::readNotes(&n);
-  memcpy(s_wl_dsl_error, n.dsl_error, sizeof(s_wl_dsl_error));
-  s_wl_dsl_error[sizeof(s_wl_dsl_error) - 1] = '\0';
-  return s_wl_dsl_error;
-}
+// No DSL error text is kept (cycle 16, plan 16 D18): always "".
+static const char* wlDslError()  { return ""; }
 static uint32_t    wlStallCount()       { return wlState().stall_count; }
 
 // onLink: wifi_link pushes IP/SSID/mode here on every interface IP change.
@@ -1076,6 +1106,9 @@ void setup() {
     DBG_PRINTLN("[CAP] queue/interrupt init failed");
   }
 
+  // Live values for app_bus::readLive, before the UI starts (plan 16 §6.5).
+  app_bus_owner::setLiveSource(liveFn);
+
   const bool uiOk = ui_init(on_ui_rpm, on_ui_pattern, on_ui_run,
                             on_ui_invert);
   if (!uiOk) {
@@ -1119,7 +1152,9 @@ void setup() {
     if (bidx >= 0) {
       gPatternIdx = (uint8_t)bidx;
     }
+    publishActive();   // table record, state, saved list (plan 16 §6.6 item 3)
   } else {
+    publishSaved();    // the saved list is published once at boot either way (item 4)
     ui_show_error("Restore pattern failed");
   }
 

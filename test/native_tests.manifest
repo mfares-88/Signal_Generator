@@ -37,3 +37,6 @@ test_app_dispatch_diff  | -O1 -g -fsanitize=address,undefined -fno-sanitize-reco
 test_board_jc4827w543   | -O2 -Iports -Itest | test/test_board_jc4827w543.cpp boards/jc4827w543/board_jc4827w543.cpp
 test_gen_log            | -O2 -Iports -Ilib/ckp_gen -Itest | test/test_gen_log.cpp lib/ckp_gen/GenLog.cpp
 test_ref_golden_check   | -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -Icore -Itest -Itest/reference/frozen -Itest/reference/shim -Ilib/patterns -Ilib/ckp_gen | test/ref_golden_check.cpp test/reference/ref_world.cpp test/reference/ref_serial_cli.cpp test/reference/ref_cmd_dispatch.cpp lib/patterns/PatternLibrary.cpp
+# cycle 16 (G1)
+test_app_ui_policy      | -O2 -Icore -Itest | test/test_app_ui_policy.cpp core/app_core/UiPolicy.cpp
+test_app_saved          | -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -Icore -Itest | test/test_app_saved.cpp core/app_core/Saved.cpp

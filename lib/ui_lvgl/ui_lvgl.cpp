@@ -2,7 +2,7 @@
 //
 // Phase 4..7 / 9 (Agent E): adds channel-state LEDs (M2.3), the full
 // 64-pattern scrollable dropdown with search (M3.4), Sweep
-// tab (M4.5), DSL editor modal (M5.7), Capture page (M6), and the 3-lane
+// tab (M4.5), Capture page (M6), and the 3-lane
 // waveform canvas (M7). All cross-core updates continue to use the
 // existing pending-flag pattern (s_ui_mux) — no new sync mechanism.
 //
@@ -32,7 +32,6 @@
 #include <limits.h>  // INT_MIN — fuzzy scorer "no match" sentinel
 
 #include "PatternLibrary.h"
-#include "Sweep.h"
 #include "AppBus.h"
 
 
@@ -89,11 +88,9 @@ static ui_on_invert_cb  s_on_invert = nullptr;
 
 // ---- LVGL objects ----
 static lv_obj_t* screen_main = nullptr;
-// 3-tab navigation (Cycle 6.a D1). HOME = index 0 (default),
-// CUSTOM = index 1, ADVANCED = index 2.
+// 2-tab navigation: HOME = index 0 (default), ADVANCED = index 1.
 static lv_obj_t* tabview = nullptr;
 static lv_obj_t* tab_home   = nullptr;
-static lv_obj_t* tab_custom = nullptr;
 static lv_obj_t* tab_adv    = nullptr;
 static lv_obj_t* arc_rpm = nullptr;
 static lv_obj_t* lbl_rpm_value = nullptr;
@@ -132,7 +129,14 @@ static uint8_t s_pattern_dd_entry_count = 0;
 static lv_obj_t* ta_pattern_filter = nullptr;
 static char s_pattern_filter[32] = {0};
 
-// On-screen keyboard for the filter / DSL textareas. Lazily created on
+// SAVED category (plan 16 §6.8): the UI's own copy of the saved list, refreshed
+// by one app_bus::readSaved() (list and active index are consistent). A saved
+// row holds -2 - k (k = index in this copy) in s_pattern_dd_to_builtin[]; a
+// header row holds -1.
+static app::SavedList s_saved{};
+static uint8_t s_last_pattern = 0;   // last built-in index from ui_update_pattern
+
+// On-screen keyboard for the filter textarea. Lazily created on
 // lv_layer_top() the first time a textarea is focused (see ui_get_keyboard).
 static lv_obj_t* kb_filter = nullptr;
 
@@ -146,9 +150,7 @@ static lv_obj_t* lbl_sweep_live = nullptr;
 static lv_timer_t* tmr_sweep_live = nullptr;
 static lv_obj_t* arc_sweep_live = nullptr;   // page-local live RPM arc (Decision 14)
 
-// Page-local live RPM arc for WAVE (Decision 14). DSL arc/timer
-// removed (E2-6/D12): the DSL page now has no live arc; the editor textarea
-// claims the freed width.
+// Page-local live RPM arc for WAVE (Decision 14).
 static lv_obj_t* arc_wave_live = nullptr;
 static lv_timer_t* tmr_wave_live = nullptr;
 
@@ -157,7 +159,7 @@ static lv_timer_t* tmr_wave_live = nullptr;
 static lv_obj_t* lbl_sweep_status  = nullptr;
 
 // Sweep arc center value + direction glyph (D17). Updated each tick from
-// sweepCurrentRpm(); the glyph compares against the previous tick's RPM.
+// app_bus::readLive(); the glyph compares against the previous tick's RPM.
 static lv_obj_t* lbl_sweep_arc_val = nullptr;
 static lv_obj_t* lbl_sweep_arc_dir = nullptr;
 static uint32_t  s_sweep_prev_rpm  = 0;
@@ -173,23 +175,14 @@ static const char* const kKeypadMap[] = {
 };
 static lv_obj_t* overlay_keypad    = nullptr;
 static lv_obj_t* lbl_keypad_value  = nullptr;
-// `out` (Cycle 6.a D5b): when non-null, close_numeric_keypad writes the
-// clamped commit value into *out and calls the builder re-render hook.
-static struct { lv_obj_t* target; int32_t min, max; char buf[16]; uint8_t len; int32_t* out; } s_kp;
+static struct { lv_obj_t* target; int32_t min, max; char buf[16]; uint8_t len; } s_kp;
 
 // Per-value-box keypad field descriptor (D9). lv_spinbox_get_range/get_min/
 // get_max DO NOT EXIST in 9.2.2, so min/max/name are bound per box via
 // lv_obj_set_user_data and read back in on_value_box_clicked. <=3 boxes/page,
 // one page open at a time -> the array stays valid while the keypad is up.
-// `out` (D5b, Cycle 6.a): optional write-back target. When non-null, the
-// keypad-commit path (close_numeric_keypad) writes the clamped value into
-// *out and calls the builder hook so the live ledger + Output-Waveform
-// refresh (lv_spinbox fires no VALUE_CHANGED event in 9.2.2). NULL for the
-// Sweep value boxes (that reads their spinbox on START).
-struct KpField { int32_t min, max; const char* name; int32_t* out; };
-// Capacity 48 (Cycle 6.a D5): step-3 worst case = 3 channels ×
-// (3 fixed boxes + CB_MAX_DYN_ROWS dynamic rows) = 3×(3+12) = 45.
-static KpField  s_kp_fields[48];
+struct KpField { int32_t min, max; const char* name; };
+static KpField  s_kp_fields[8];
 static uint8_t  s_kp_field_n = 0;
 
 // M7: waveform canvas.
@@ -198,12 +191,6 @@ static lv_obj_t*   canvas_wave    = nullptr;
 static lv_color_t* canvas_wave_buf = nullptr;
 static lv_timer_t* tmr_wave        = nullptr;
 
-// Cycle 6.a — CUSTOM-tab builder Output-Waveform canvas (D6). DISTINCT from the
-// retained advanced WAVE page's canvas_wave/canvas_wave_buf — they coexist (the
-// WAVE overlay can sit above the persistent CUSTOM tab). PSRAM buffer; freed +
-// nulled on leaving step-4, on tab-switch away, and idempotently (null-guard).
-static lv_obj_t*   cb_canvas     = nullptr;
-static lv_color_t* cb_canvas_buf = nullptr;
 // Q24.8 continuous view model (E-wave-1, Decision 9b). All slot-space
 // quantities are in 1/256-slot fixed point; 256 == 1.0 slot.
 //   s_wave_zoom_x256 : 256 == 1.0x == full-fit; clamp [256, 256*32].
@@ -253,6 +240,7 @@ static volatile uint8_t s_pending_invert_mask  = 0x00;
 // (Core 0) stashes a preformatted line under s_ui_mux; the LVGL thread applies
 // it to lbl_link in apply_pending_updates(). 48 chars covers
 // "CONNECTING SignalGen-1A2B" / "STA 255.255.255.255" comfortably.
+static volatile bool s_pending_saved = false;
 static volatile bool s_pending_link = false;
 static char          s_pending_link_text[48];
 
@@ -280,9 +268,7 @@ static uint8_t pick_display_rotation();
 static void init_styles();
 static void create_main_screen();
 static void build_home_tab(lv_obj_t* page);
-static void build_custom_tab(lv_obj_t* page);
 static void build_advanced_tab(lv_obj_t* page);
-static void on_tabview_changed(lv_event_t* e);
 static void ui_force_output_off();
 static void ui_force_output_on();
 // Shared page helpers (full-screen overlay chrome + live RPM arc, Decision 14).
@@ -309,27 +295,24 @@ static void apply_pending_updates();
 // ON/OFF status pill + modal numeric keypad + value-box infra (D7/D8/D9).
 static void update_status_pill(lv_obj_t* lbl);
 static lv_obj_t* make_status_pill(lv_obj_t* parent, int x, int y);
-static void open_numeric_keypad(lv_obj_t* target_spin, const char* field_name, int32_t min, int32_t max,
-                                int32_t* out = nullptr);
+static void open_numeric_keypad(lv_obj_t* target_spin, const char* field_name, int32_t min, int32_t max);
 static void close_numeric_keypad(bool commit);
 static void keypad_update_display();
 static void on_keypad_button_click(lv_event_t* e);
 static void make_value_box(lv_obj_t* parent, const char* caption, lv_obj_t** out_spin,
                            int32_t min, int32_t max, int32_t initial,
                            int cap_x, int cap_y, int box_x, int box_y, int box_w, int box_h,
-                           int digit_count = 4, int32_t* out = nullptr);
+                           int digit_count = 4);
 static void on_value_box_clicked(lv_event_t* e);
 
-// Cycle 6.a — Custom-tab builder forward decls (defined after the WAVE page).
-static void render_custom_step();
-static void cb_free_canvas();   // idempotent PSRAM-buffer free (D6)
-
-// M3.4 / M4.5 / M5.7 / M7 forward decls.
+// M3.4 / M4.5 / M7 forward decls.
 static void rebuild_pattern_dropdown_options(const char* filter);
+static void select_saved_row(int k);
+static void resync_saved();
 static void on_pattern_filter_changed(lv_event_t* e);
 static const char* category_for_pattern(const PatternRef* p);
 
-// On-screen keyboard lifecycle (R3) — shared by the filter + DSL textareas.
+// On-screen keyboard lifecycle (R3) — used by the filter textarea.
 static lv_obj_t* ui_get_keyboard();
 static void kb_show_for(lv_obj_t* ta);
 static void kb_hide();
@@ -482,14 +465,14 @@ static void init_styles() {
 static void make_value_box(lv_obj_t* parent, const char* caption, lv_obj_t** out_spin,
                            int32_t min, int32_t max, int32_t initial,
                            int cap_x, int cap_y, int box_x, int box_y, int box_w, int box_h,
-                           int digit_count, int32_t* out) {
+                           int digit_count) {
   lv_obj_t* lbl = lv_label_create(parent);
   lv_label_set_text(lbl, caption);
   lv_obj_add_style(lbl, &style_caption, 0);
   lv_obj_align(lbl, LV_ALIGN_TOP_LEFT, cap_x, cap_y);
 
   lv_obj_t* spin = lv_spinbox_create(parent);
-  // D5c (Cycle 6.a): set the digit format BEFORE the range so an explicit
+  // Set the digit format BEFORE the range so an explicit
   // wide range (e.g. teeth up to 65535 needs 5 digits) is not silently
   // re-clamped to 10^digit_count-1 by lv_spinbox_set_digit_format.
   lv_spinbox_set_digit_format(spin, (uint8_t)digit_count, 0);
@@ -503,7 +486,7 @@ static void make_value_box(lv_obj_t* parent, const char* caption, lv_obj_t** out
   lv_textarea_set_cursor_click_pos(spin, false);
   if (s_kp_field_n < (uint8_t)(sizeof(s_kp_fields) / sizeof(s_kp_fields[0]))) {
     KpField* f = &s_kp_fields[s_kp_field_n++];
-    f->min = min; f->max = max; f->name = caption; f->out = out;
+    f->min = min; f->max = max; f->name = caption;
     lv_obj_set_user_data(spin, f);
     lv_obj_add_event_cb(spin, on_value_box_clicked, LV_EVENT_CLICKED, NULL);
   }
@@ -515,19 +498,7 @@ static void make_value_box(lv_obj_t* parent, const char* caption, lv_obj_t** out
 static void on_value_box_clicked(lv_event_t* e) {
   lv_obj_t* spin = lv_event_get_target_obj(e);
   KpField* f = (KpField*)lv_obj_get_user_data(spin);
-  if (f) open_numeric_keypad(spin, f->name, f->min, f->max, f->out);
-}
-
-// Tabview VALUE_CHANGED (Cycle 6.a D6). Frees the CUSTOM-tab builder's PSRAM
-// Output-Waveform buffer whenever the user navigates AWAY from the CUSTOM tab
-// (the tab is persistent — never torn down — so render_custom_step's
-// "leaving step-4" free does not fire on a HOME/ADVANCED tap). Idempotent +
-// null-guarded so it can't double-free with the render-path free. Fires on
-// user tap/swipe only, never on a programmatic set_active (none in this fw).
-static void on_tabview_changed(lv_event_t* e) {
-  LV_UNUSED(e);
-  if (!tabview || !tab_custom) return;
-  if (lv_tabview_get_tab_active(tabview) != 1u) cb_free_canvas();
+  if (f) open_numeric_keypad(spin, f->name, f->min, f->max);
 }
 
 // HOME-tab density (inline, Decision 12a).
@@ -598,6 +569,7 @@ static void build_home_tab(lv_obj_t* page) {
 
   // D15: nudged down to (232,52) to clear the relocated LED row @ (321,15).
   dd_patterns = lv_dropdown_create(page);
+  app_bus::readSaved(&s_saved);
   rebuild_pattern_dropdown_options(nullptr);
   lv_obj_align(dd_patterns, LV_ALIGN_TOP_LEFT, 232, 52);
   lv_obj_set_size(dd_patterns, 212, 34);
@@ -738,8 +710,7 @@ static void make_adv_row(lv_obj_t* list, const char* sym, const char* name,
 }
 
 static void build_advanced_tab(lv_obj_t* page) {
-  // Vertical scrollable 3-row list (Cycle 6.a: the DSL EDITOR row was removed —
-  // subsumed by the new CUSTOM tab's guided builder).
+  // Vertical scrollable list of advanced pages.
   lv_obj_set_style_pad_all(page, ADV_GAP, 0);
   lv_obj_set_style_pad_row(page, ADV_GAP, 0);
   lv_obj_set_flex_flow(page, LV_FLEX_FLOW_COLUMN);
@@ -763,11 +734,10 @@ static void create_main_screen() {
   lv_tabview_set_tab_bar_size(tabview, 44);
   lv_obj_add_style(tabview, &style_bg, 0);
 
-  // Cycle 6.a D1 — tab order HOME | CUSTOM | ADVANCED. lv_tabview_add_tab has
-  // NO index parameter (it always APPENDS), so call order == tab order.
+  // Tab order HOME | ADVANCED. lv_tabview_add_tab has NO index parameter
+  // (it always APPENDS), so call order == tab order.
   tab_home   = lv_tabview_add_tab(tabview, "HOME");      // index 0, default active
-  tab_custom = lv_tabview_add_tab(tabview, "CUSTOM");    // index 1
-  tab_adv    = lv_tabview_add_tab(tabview, "ADVANCED");  // index 2
+  tab_adv    = lv_tabview_add_tab(tabview, "ADVANCED");  // index 1
 
   // Style the tab bar: COL_SURFACE bg + 1px COL_ACCENT-opa TOP border.
   lv_obj_t* bar = lv_tabview_get_tab_bar(tabview);
@@ -785,15 +755,12 @@ static void create_main_screen() {
       if (!tb) continue;
       lv_obj_set_style_text_color(tb, lv_color_hex(COL_MUTED), LV_PART_MAIN);
       lv_obj_set_style_text_color(tb, lv_color_hex(COL_ACCENT),
-                                  LV_PART_MAIN | LV_STATE_CHECKED);
+                                  (lv_style_selector_t)LV_PART_MAIN | (lv_style_selector_t)LV_STATE_CHECKED);
       lv_obj_set_style_bg_opa(tb, LV_OPA_TRANSP, LV_PART_MAIN);
     }
   }
 
-  lv_obj_add_event_cb(tabview, on_tabview_changed, LV_EVENT_VALUE_CHANGED, NULL);
-
   build_home_tab(tab_home);
-  build_custom_tab(tab_custom);
   build_advanced_tab(tab_adv);
 }
 
@@ -914,10 +881,19 @@ static lv_obj_t* make_page_live_arc(lv_obj_t* parent) {
 // Gate-dim the indicator / show 0 when output is stopped (Decision 14) so a
 // stopped output never displays a misleading non-zero RPM. When stopped the
 // arc floors to 100 @ OPA_30. RPM is constrained to the arc range [100,6000] before display.
+static uint32_t live_rpm_clamped() {
+  app::Live lv_live{};
+  app_bus::readLive(&lv_live);
+  uint32_t r = lv_live.rpm_now;
+  if (r < 100u) r = 100u;
+  if (r > 6000u) r = 6000u;
+  return r;
+}
+
 static void update_live_arc(lv_obj_t* arc) {
   if (!arc) return;
   if (s_running) {
-    lv_arc_set_value(arc, (int32_t)constrain(sweepCurrentRpm(), 100u, 6000u));
+    lv_arc_set_value(arc, (int32_t)live_rpm_clamped());
     lv_obj_set_style_arc_opa(arc, LV_OPA_COVER, LV_PART_INDICATOR);
   } else {
     lv_arc_set_value(arc, 100);  // floor of range == visually empty
@@ -945,7 +921,7 @@ static void on_arc_changed(lv_event_t* e) {
   static uint32_t s_last_send_ms  = 0;
 
   const lv_event_code_t code = lv_event_get_code(e);
-  const uint32_t now_ms = millis();
+  const uint32_t now_ms = lv_tick_get();
   const bool released = (code == LV_EVENT_RELEASED);
   const bool throttled_ok = (now_ms - s_last_send_ms) >= 50;
 
@@ -966,10 +942,10 @@ static void on_pattern_changed(lv_event_t* e) {
   // Resolve through the dd->builtin mapping. Category headers map to -1
   // and the next real entry is auto-selected.
   int16_t builtin_idx = s_pattern_dd_to_builtin[sel];
-  if (builtin_idx < 0) {
-    // Header row — advance to next valid entry.
+  if (builtin_idx == -1) {
+    // Header row — advance to next valid entry (built-in or saved).
     for (uint8_t i = sel + 1; i < s_pattern_dd_entry_count; ++i) {
-      if (s_pattern_dd_to_builtin[i] >= 0) {
+      if (s_pattern_dd_to_builtin[i] != -1) {
         s_suppress_pattern_cb = true;
         lv_dropdown_set_selected(dd, i);
         s_suppress_pattern_cb = false;
@@ -977,7 +953,11 @@ static void on_pattern_changed(lv_event_t* e) {
         break;
       }
     }
-    if (builtin_idx < 0) return;
+    if (builtin_idx == -1) return;
+  }
+  if (builtin_idx <= -2) {
+    select_saved_row((int)(-2 - builtin_idx));
+    return;
   }
   if (s_on_pattern) s_on_pattern((uint8_t)builtin_idx);
 }
@@ -1127,6 +1107,12 @@ void ui_update_inverted(bool inverted) {
   portEXIT_CRITICAL(&s_ui_mux);
 }
 
+void ui_update_saved() {
+  portENTER_CRITICAL(&s_ui_mux);
+  s_pending_saved = true;
+  portEXIT_CRITICAL(&s_ui_mux);
+}
+
 void ui_show_error(const char* msg) {
   portENTER_CRITICAL(&s_ui_mux);
   strncpy(s_pending_error_msg, msg ? msg : "", sizeof(s_pending_error_msg));
@@ -1208,6 +1194,7 @@ static void apply_pending_updates() {
   uint8_t chan_mask = 0x01;
   uint8_t inv_mask  = 0x00;
 
+  bool hasSaved = false;
   bool hasLink = false;
   char linkText[sizeof(s_pending_link_text)];
 
@@ -1228,6 +1215,7 @@ static void apply_pending_updates() {
     inv_mask  = s_pending_invert_mask;
     s_pending_channels = false;
   }
+  if (s_pending_saved) { hasSaved = true; s_pending_saved = false; }
   if (s_pending_link) {
     hasLink = true;
     strncpy(linkText, s_pending_link_text, sizeof(linkText));
@@ -1250,10 +1238,11 @@ static void apply_pending_updates() {
 
     if (lbl_rpm_value) {
       lv_obj_set_style_text_color(lbl_rpm_value, lv_color_hex(COL_WARN), 0);
-      s_rpm_flash_until_ms = millis() + 600;
+      s_rpm_flash_until_ms = lv_tick_get() + 600;
     }
   }
 
+  if (hasPattern) s_last_pattern = pattern;
   if (hasPattern && dd_patterns) {
     // M3.4: reverse-map builtin index -> dd row.
     int row = -1;
@@ -1266,6 +1255,10 @@ static void apply_pending_updates() {
       s_suppress_pattern_cb = false;
     }
   }
+
+  // Saved list or active saved pattern changed: one read, rebuild, reselect.
+  // After the built-in reselect above, so an active saved row wins.
+  if (hasSaved) resync_saved();
 
   if (hasRunning) {
     s_suppress_run_cb = true;
@@ -1293,7 +1286,7 @@ static void apply_pending_updates() {
     }
   }
 
-  if (lbl_rpm_value && s_rpm_flash_until_ms != 0 && (int32_t)(millis() - s_rpm_flash_until_ms) >= 0) {
+  if (lbl_rpm_value && s_rpm_flash_until_ms != 0 && (int32_t)(lv_tick_get() - s_rpm_flash_until_ms) >= 0) {
     lv_obj_set_style_text_color(lbl_rpm_value, lv_color_hex(COL_ACCENT), 0);
     s_rpm_flash_until_ms = 0;
   }
@@ -1426,9 +1419,9 @@ static bool name_matches_filter(const char* friendly, const char* key,
 // One scored dropdown candidate. Kept tiny + plain-old-data so the working
 // array below can live in .bss (see note on the static array).
 struct Cand {
-  int16_t     idx;    // builtin index (always a real pattern, never a header)
+  int16_t     idx;    // builtin index (>= 0) or saved row (-2 - k); never a header
   int         score;  // fuzzy_score(); 0 when no filter is active
-  const char* label;  // friendly name (or raw key) — points into .rodata
+  const char* label;  // friendly name (or raw key) — .rodata, or s_saved for SAVED rows
 };
 
 static void rebuild_pattern_dropdown_options(const char* filter) {
@@ -1444,14 +1437,28 @@ static void rebuild_pattern_dropdown_options(const char* filter) {
   // that LVGL event dispatch already burdens.
   static Cand cands[UI_PATTERN_DD_CAP];
 
-  const char* cats[] = { "Distributor", "Missing-tooth", "Crank+Cam", "Angular OEM" };
+  const char* cats[] = { "SAVED", "Distributor", "Missing-tooth", "Crank+Cam", "Angular OEM" };
   const size_t n = PatternLibrary::builtinCount();
   const bool has_filter = (filter && *filter);
 
-  for (int ci = 0; ci < 4; ++ci) {
+  for (int ci = 0; ci < 5; ++ci) {
     // Collect (and score) every matching pattern in this category.
     int cand_count = 0;
-    for (size_t i = 0; i < n; ++i) {
+    if (ci == 0) {
+      // SAVED rows first, so the capacity cuts never remove them. Row label =
+      // the key; the filter applies to keys.
+      for (int k = 0; k < (int)s_saved.count && k < (int)app::kSavedMax; ++k) {
+        const char* key = s_saved.entry[k].key;
+        const int score = fuzzy_score(nullptr, key, filter);
+        if (score == INT_MIN) continue;
+        if (cand_count >= UI_PATTERN_DD_CAP) break;
+        cands[cand_count].idx   = (int16_t)(-2 - k);
+        cands[cand_count].score = score;
+        cands[cand_count].label = key;
+        ++cand_count;
+      }
+    }
+    for (size_t i = 0; ci > 0 && i < n; ++i) {
       const PatternRef* p = PatternLibrary::builtinByIndex(i);
       if (!p) continue;
       if (strcmp(category_for_pattern(p), cats[ci]) != 0) continue;
@@ -1523,10 +1530,53 @@ static void on_pattern_filter_changed(lv_event_t* e) {
   rebuild_pattern_dropdown_options(s_pattern_filter);
 }
 
+// Row of the dropdown that shows the current pattern: the active saved entry
+// when there is one, else the last built-in index the backend announced.
+static int current_pattern_row() {
+  if (s_saved.active >= 0 && s_saved.active < (int8_t)s_saved.count) {
+    const int16_t want = (int16_t)(-2 - s_saved.active);
+    for (uint8_t i = 0; i < s_pattern_dd_entry_count; ++i)
+      if (s_pattern_dd_to_builtin[i] == want) return i;
+    return -1;
+  }
+  for (uint8_t i = 0; i < s_pattern_dd_entry_count; ++i)
+    if (s_pattern_dd_to_builtin[i] == (int16_t)s_last_pattern) return i;
+  return -1;
+}
+
+static void resync_saved() {
+  app_bus::readSaved(&s_saved);
+  if (!dd_patterns) return;
+  s_suppress_pattern_cb = true;
+  rebuild_pattern_dropdown_options(s_pattern_filter);
+  const int row = current_pattern_row();
+  if (row >= 0) lv_dropdown_set_selected(dd_patterns, (uint16_t)row);
+  s_suppress_pattern_cb = false;
+}
+
+// A saved row was chosen: send its key as owned text (the executor frees it).
+// Any failure frees the text, reports the full queue and restores the row.
+static void select_saved_row(int k) {
+  if (k < 0 || k >= (int)s_saved.count || k >= (int)app::kSavedMax) return;
+  const char* key = s_saved.entry[k].key;
+  const size_t len = strlen(key);
+  char* t = app_bus::textAlloc(len + 1);
+  if (t) {
+    memcpy(t, key, len + 1);
+    app::Command c{};
+    c.type = app::CmdType::SelectSaved;
+    c.u.text = t;
+    if (app_bus::submit(c, true)) return;
+    app_bus::textFree(t);
+  }
+  ui_show_error("Control queue full");
+  resync_saved();
+}
+
 // ---- On-screen keyboard (R3) ----
 //
 // One lazily-created keyboard on lv_layer_top(), shared by the filter and
-// DSL textareas. The project default font (dejavu_16_persian_hebrew,
+// textarea. The project default font (dejavu_16_persian_hebrew,
 // lv_conf.h:522) lacks the LV_SYMBOL_* glyphs, so the keyboard's special
 // keys render as tofu — we MUST force montserrat_14 which carries them.
 static lv_obj_t* ui_get_keyboard() {
@@ -1594,25 +1644,15 @@ static void keypad_update_display() {
 // commit: clamp buf to [min,max] and write into the target spinbox; discard
 // otherwise. Always tears down the overlay (D8).
 static void close_numeric_keypad(bool commit) {
-  bool builder_commit = false;
   if (commit && s_kp.target) {
     long v = strtol(s_kp.buf, NULL, 10);
     if (v < s_kp.min) v = s_kp.min;
     if (v > s_kp.max) v = s_kp.max;
     lv_spinbox_set_value(s_kp.target, (int32_t)v);
-    // D5b (Cycle 6.a): builder value boxes bind an s_cb write-back target.
-    // lv_spinbox fires no VALUE_CHANGED, so this is the only commit trigger:
-    // write the clamped value into s_cb then re-render so the live ledger +
-    // Output-Waveform refresh.
-    if (s_kp.out) { *s_kp.out = (int32_t)v; builder_commit = true; }
   }
   if (overlay_keypad) { lv_obj_del(overlay_keypad); overlay_keypad = nullptr; }
   lbl_keypad_value = nullptr;
   s_kp.target = nullptr;
-  s_kp.out = nullptr;
-  // render_custom_step() rebuilds step-3, which destroys this very spinbox —
-  // safe ONLY after the overlay teardown + state reset above.
-  if (builder_commit) render_custom_step();
 }
 
 // VALUE_CHANGED dispatch (D8): get_selected_button -> get_button_text -> strcmp.
@@ -1635,8 +1675,7 @@ static void on_keypad_button_click(lv_event_t* e) {
 }
 
 // Open the modal over `target_spin`, seeded empty, header "name (min-max)".
-static void open_numeric_keypad(lv_obj_t* target_spin, const char* field_name, int32_t min, int32_t max,
-                                int32_t* out) {
+static void open_numeric_keypad(lv_obj_t* target_spin, const char* field_name, int32_t min, int32_t max) {
   if (overlay_keypad) return;            // single-modal
   kb_hide();                             // hide on-screen keyboard first
 
@@ -1645,7 +1684,6 @@ static void open_numeric_keypad(lv_obj_t* target_spin, const char* field_name, i
   s_kp.max = max;
   s_kp.len = 0;
   s_kp.buf[0] = '\0';
-  s_kp.out = out;
 
   overlay_keypad = lv_obj_create(lv_layer_top());
   lv_obj_set_size(overlay_keypad, lv_pct(100), lv_pct(100));
@@ -1686,9 +1724,10 @@ static void open_numeric_keypad(lv_obj_t* target_spin, const char* field_name, i
   lv_obj_add_event_cb(bm, on_keypad_button_click, LV_EVENT_VALUE_CHANGED, NULL);
 
   // Inline cyan glow on the primary actions only — OK + Back (D11).
-  lv_obj_set_style_shadow_width(bm, 8, LV_PART_ITEMS | LV_STATE_PRESSED);
-  lv_obj_set_style_shadow_color(bm, lv_color_hex(COL_ACCENT), LV_PART_ITEMS | LV_STATE_PRESSED);
-  lv_obj_set_style_shadow_opa(bm, LV_OPA_50, LV_PART_ITEMS | LV_STATE_PRESSED);
+  const lv_style_selector_t items_pressed = (lv_style_selector_t)LV_PART_ITEMS | (lv_style_selector_t)LV_STATE_PRESSED;
+  lv_obj_set_style_shadow_width(bm, 8, items_pressed);
+  lv_obj_set_style_shadow_color(bm, lv_color_hex(COL_ACCENT), items_pressed);
+  lv_obj_set_style_shadow_opa(bm, LV_OPA_50, items_pressed);
 
   keypad_update_display();
 }
@@ -1731,7 +1770,7 @@ static void on_sweep_live_tick(lv_timer_t* t) {
   update_status_pill(lbl_sweep_status);
 
   // Arc center value + direction glyph (D17). Compare current vs previous RPM.
-  const uint32_t rpm = (uint32_t)constrain(sweepCurrentRpm(), 100u, 6000u);
+  const uint32_t rpm = live_rpm_clamped();
   if (lbl_sweep_arc_val) lv_label_set_text_fmt(lbl_sweep_arc_val, "%lu", (unsigned long)rpm);
   if (lbl_sweep_arc_dir) {
     if (rpm > s_sweep_prev_rpm)      lv_label_set_text(lbl_sweep_arc_dir, LV_SYMBOL_UP);
@@ -1849,26 +1888,38 @@ static void open_sweep_panel(lv_event_t* e) {
 // M7 — Waveform canvas
 // =====================================================
 
-// Active pattern access — main.cpp maintains gActivePattern; we hook
-// a getter via an extern. For independence, fall back to the first
-// builtin if unset.
-extern "C" const PatternRef* ui_get_active_pattern_for_wave();
+// Active table access (D11): the WAVE view draws from its own copy of the
+// table the engine plays, fetched through app_bus::readActiveTable() when the
+// published sequence differs from the one the copy was taken at. The copy
+// buffer lives with the canvas (PSRAM); s_wave_table_seq is reset to 0 at the
+// allocation and at the free, so a reopened view always copies. No table
+// published yet -> built-in 0, constant data.
+static constexpr size_t kWaveTableCap = 4096;
+static uint8_t* s_wave_table_buf = nullptr;
+static uint32_t s_wave_table_seq = 0;
+static uint16_t s_wave_copy_slots = 0;
 
-// Default hook returns first builtin if main.cpp's symbol isn't linked
-// (e.g. unit-test stub).
-__attribute__((weak)) const PatternRef* ui_get_active_pattern_for_wave() {
-  return PatternLibrary::builtinByIndex(0);
+struct WaveSrc { const uint8_t* table; uint16_t slot_count; };
+
+static WaveSrc wave_source() {
+  app::TableInfo info{};
+  if (s_wave_table_buf) {
+    if (app_bus::readActiveTable(s_wave_table_seq, &info, s_wave_table_buf, kWaveTableCap)) {
+      s_wave_table_seq = info.seq;
+      s_wave_copy_slots = info.slot_count > kWaveTableCap ? (uint16_t)kWaveTableCap : info.slot_count;
+    }
+    if (info.valid && s_wave_table_seq == info.seq) return WaveSrc{s_wave_table_buf, s_wave_copy_slots};
+  }
+  const PatternRef* b0 = PatternLibrary::builtinByIndex(0);
+  if (!b0) return WaveSrc{nullptr, 0};
+  return WaveSrc{b0->table, b0->slot_count};
 }
 
-// At 1000 RPM the cursor must traverse pattern in
-//    60 ms (360 deg)  or 120 ms (720 deg).
-// Math: rev_us = 60 / RPM seconds = 60_000_000/RPM us. For RPM=1000 →
-// 60_000 us = 60 ms. A 720-degree pattern covers 2 revs → 120 ms.
-// Cursor index = (now_us - cycle_start_us) / period_us; period_us =
-// rev_us / slot_count. We compute it from PatternRef + IGenerator state
-// (gGen.getEdgeCounter() gives exact slot — preferred).
-extern "C" uint16_t ui_get_edge_counter();
-__attribute__((weak)) uint16_t ui_get_edge_counter() { return 0; }
+static uint16_t wave_edge() {
+  app::Live lv_live{};
+  app_bus::readLive(&lv_live);
+  return lv_live.edge;
+}
 
 // ---- Bounded direct-to-canvas pixel helpers (R4) ----
 //
@@ -1926,8 +1977,8 @@ static void on_wave_tick(lv_timer_t* t) {
   s_wave_dirty = false;
   lv_draw_buf_t* db = lv_canvas_get_draw_buf(canvas_wave);
   if (!db || !db->data) return;
-  const PatternRef* p = ui_get_active_pattern_for_wave();
-  if (!p || !p->table || p->slot_count == 0) return;
+  const WaveSrc p = wave_source();
+  if (!p.table || p.slot_count == 0) return;
 
   const int w = (int)db->header.w;
   const int h = (int)db->header.h;
@@ -1950,7 +2001,7 @@ static void on_wave_tick(lv_timer_t* t) {
   const int lane_h = h / 3;
   // Clamp slot_count to the DSL cap (4096). slot_count is uint16_t so it can
   // legally exceed the cap; the int64_t products below are sized for the cap.
-  int slot_count = (int)p->slot_count;
+  int slot_count = (int)p.slot_count;
   if (slot_count > 4096) slot_count = 4096;
   if (slot_count <= 0) { lv_obj_invalidate(canvas_wave); return; }
 
@@ -1990,7 +2041,7 @@ static void on_wave_tick(lv_timer_t* t) {
       // Envelope over the slot range: any HIGH / any LOW.
       bool any_hi = false, any_lo = false;
       for (int s = s0; s <= s1; ++s) {
-        if (p->table[s] & lane_bits[lane]) any_hi = true;
+        if (p.table[s] & lane_bits[lane]) any_hi = true;
         else any_lo = true;
         if (any_hi && any_lo) break;
       }
@@ -2014,7 +2065,7 @@ static void on_wave_tick(lv_timer_t* t) {
 
   // Cursor — 1 px, through the same window (E-wave-4). When paused it sticks at
   // the frozen slot; lanes are always static-from-table.
-  const uint16_t cur = s_wave_paused ? s_wave_frozen_cursor : ui_get_edge_counter();
+  const uint16_t cur = s_wave_paused ? s_wave_frozen_cursor : wave_edge();
   if (cur < slot_count) {
     const long long cur_x256 = (long long)cur << 8;
     if (cur_x256 >= left && cur_x256 < left + visible) {
@@ -2041,9 +2092,9 @@ static lv_obj_t* btn_wave_pause_lbl = nullptr;  // PAUSE/PLAY relabel target
 // Helper: current visible span (x256) for the active pattern at the current
 // zoom. Returns 0 when no pattern (callers treat that as "no-op").
 static long long wave_visible_x256() {
-  const PatternRef* p = ui_get_active_pattern_for_wave();
-  if (!p || p->slot_count == 0) return 0;
-  int slot_count = (int)p->slot_count;
+  const WaveSrc p = wave_source();
+  if (!p.table || p.slot_count == 0) return 0;
+  int slot_count = (int)p.slot_count;
   if (slot_count > 4096) slot_count = 4096;
   const int zoom = (s_wave_zoom_x256 >= 256 ? s_wave_zoom_x256 : 256);
   const long long full = (long long)slot_count << 8;
@@ -2055,9 +2106,9 @@ static long long wave_visible_x256() {
 
 // Center-anchored zoom (E-wave-5): keep the view center fixed, clamp pan.
 static void wave_zoom_by(int new_zoom_x256) {
-  const PatternRef* p = ui_get_active_pattern_for_wave();
-  if (!p || p->slot_count == 0) return;
-  int slot_count = (int)p->slot_count;
+  const WaveSrc p = wave_source();
+  if (!p.table || p.slot_count == 0) return;
+  int slot_count = (int)p.slot_count;
   if (slot_count > 4096) slot_count = 4096;
   if (new_zoom_x256 < 256)        new_zoom_x256 = 256;
   if (new_zoom_x256 > 256 * 32)   new_zoom_x256 = 256 * 32;
@@ -2098,7 +2149,7 @@ static void on_wave_zoom_out(lv_event_t* e) {
 static void on_wave_pause(lv_event_t* e) {
   LV_UNUSED(e);
   s_wave_paused = !s_wave_paused;
-  if (s_wave_paused) s_wave_frozen_cursor = ui_get_edge_counter();
+  if (s_wave_paused) s_wave_frozen_cursor = wave_edge();
   if (btn_wave_pause_lbl) lv_label_set_text(btn_wave_pause_lbl, s_wave_paused ? "PLAY" : "PAUSE");
   s_wave_dirty = true;
 }
@@ -2113,9 +2164,9 @@ static void on_wave_drag(lv_event_t* e) {
   const int w = (int)db->header.w;
   if (w <= 0) return;
 
-  const PatternRef* p = ui_get_active_pattern_for_wave();
-  if (!p || p->slot_count == 0) return;
-  int slot_count = (int)p->slot_count;
+  const WaveSrc p = wave_source();
+  if (!p.table || p.slot_count == 0) return;
+  int slot_count = (int)p.slot_count;
   if (slot_count > 4096) slot_count = 4096;
 
   const long long full    = (long long)slot_count << 8;
@@ -2149,6 +2200,8 @@ static void close_wave_panel(lv_event_t* e) {
   if (tmr_wave) { lv_timer_del(tmr_wave); tmr_wave = nullptr; }
   if (tmr_wave_live) { lv_timer_del(tmr_wave_live); tmr_wave_live = nullptr; }
   if (canvas_wave_buf) { heap_caps_free(canvas_wave_buf); canvas_wave_buf = nullptr; }
+  if (s_wave_table_buf) { heap_caps_free(s_wave_table_buf); s_wave_table_buf = nullptr; }
+  s_wave_table_seq = 0;
   if (overlay_wave) { lv_obj_del(overlay_wave); overlay_wave = nullptr; }
   canvas_wave = nullptr;
   wave_canvas_cont = nullptr;
@@ -2234,6 +2287,9 @@ static void open_wave_panel(lv_event_t* e) {
   // (~135 KB would risk internal OOM) — show a "PSRAM required" label instead.
   canvas_wave_buf = (lv_color_t*)heap_caps_malloc(buf_bytes,
                                                   MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+  s_wave_table_seq = 0;
+  s_wave_copy_slots = 0;
+  s_wave_table_buf = (uint8_t*)heap_caps_malloc(kWaveTableCap, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
   if (canvas_wave_buf) {
     canvas_wave = lv_canvas_create(wave_canvas_cont);
     lv_canvas_set_buffer(canvas_wave, canvas_wave_buf, cw, ch, LV_COLOR_FORMAT_NATIVE);
@@ -2258,1157 +2314,6 @@ static void open_wave_panel(lv_event_t* e) {
   if (canvas_wave) tmr_wave = lv_timer_create(on_wave_tick, 50, NULL);
   // Lazy live RPM arc timer (Decision 14).
   tmr_wave_live = lv_timer_create(on_wave_live_tick, 100, NULL);
-}
-
-// =====================================================
-// Cycle 6.a — CUSTOM tab: 5-step guided DSL builder + Output-Waveform
-// (mirrors docs/ui_overhaul_playground.html 1:1; remove the raw DSL editor).
-//
-//   Channel index: 0 = CKP (crank, pin1, bit0, rot 'C', 360°)
-//                  1 = CMP1 (cam1, pin2, bit1, rot 'c', 720° group)
-//                  2 = CMP2 (cam2, pin3, bit2, rot 'c', 720° group)
-//   Any cam enabled => whole pattern is 720°.
-// =====================================================
-
-#define CB_MAX_DYN_ROWS 12          // per-channel cap (D5/D16): runs[] / ang[]
-#define CB_TEETH_MAX    65535       // Parser.cpp: total teeth 0..0xFFFF
-#define CB_SLOT_MAX     4096        // Validator/Compiler per-wheel & LCM cap
-#define CB_N_CHAN       3
-#define CB_N_STEPS      5
-
-enum CbSub { CB_SYM = 0, CB_MISS = 1, CB_ANG = 2 };   // S / M / A
-
-// One missing-run row: `count` teeth of type t (present) or m (gap).
-struct CbRun { int32_t count; char t; };              // t == 't' | 'm'
-
-struct CbParams {
-  int32_t n, d, teeth;                 // duty n/d + total teeth
-  CbRun   runs[CB_MAX_DYN_ROWS];       // Missing: emission-order run rows
-  int32_t runN;                        // active run-row count
-  int32_t ang[CB_MAX_DYN_ROWS];        // Angular: degree rows (alt HIGH/LOW)
-  int32_t angN;                        // active degree-row count
-};
-
-struct CbState {
-  bool      enable[CB_N_CHAN];         // [0]=ckp(always), [1]=cmp1, [2]=cmp2
-  CbSub     sub[CB_N_CHAN];
-  CbParams  p[CB_N_CHAN];
-  int32_t   step;                      // 0..4
-  bool      applied_valid;             // last APPLY produced a result
-  char      applied_msg[96];           // status surfaced in step 5
-};
-
-// Seeded to the HTML defaults (docs/...:663-673): ckp = Missing 60-2
-// (runs {58,t},{2,m}); cams default Symmetric, disabled.
-static CbState s_cb = {
-  { true, false, false },                       // enable
-  { CB_MISS, CB_SYM, CB_SYM },                  // sub
-  {
-    // ckp
-    { 1, 2, 60, { {58,'t'}, {2,'m'} }, 2, {120,60,180}, 3 },
-    // cmp1
-    { 1, 2, 1,  { {1,'t'} },           1, {360,360},     2 },
-    // cmp2
-    { 1, 2, 1,  { {1,'t'} },           1, {360,360},     2 },
-  },
-  0,        // step
-  false,    // applied_valid
-  {0},      // applied_msg
-};
-
-// ---- model helpers (mirror HTML cb* functions, lines 1033-1137) ----
-
-static inline bool cb_enabled(int ch)  { return ch == 0 ? true : s_cb.enable[ch]; }
-static inline bool cb_has_cam()        { return s_cb.enable[1] || s_cb.enable[2]; }
-static inline int  cb_span_for(int ch) { return ch == 0 ? 360 : 720; }
-static inline int  cb_pin_of(int ch)   { return ch + 1; }          // 1/2/3
-static inline char cb_rot_of(int ch)   { return ch == 0 ? 'C' : 'c'; }
-static inline const char* cb_label_of(int ch) {
-  return ch == 0 ? "CKP" : (ch == 1 ? "CMP1" : "CMP2");
-}
-
-static uint32_t cb_gcd(uint32_t a, uint32_t b) {
-  while (b) { uint32_t t = a % b; a = b; b = t; }
-  return a;
-}
-// lcm = a/gcd*b, 0 on overflow past the slot cap (matches Compiler.cpp:129-137).
-static uint32_t cb_lcm(uint32_t a, uint32_t b) {
-  if (!a || !b) return 0;
-  uint32_t g = cb_gcd(a, b);
-  uint64_t l = (uint64_t)(a / g) * b;
-  if (l > (uint64_t)CB_SLOT_MAX) return (uint32_t)(CB_SLOT_MAX + 1);  // sentinel > cap
-  return (uint32_t)l;
-}
-
-// Per-channel native slot count (NO cam doubling — that is crank-only).
-//   S/M => teeth*d ; Angular => sum(deg).
-static int cb_native_slots(int ch) {
-  const CbParams* p = &s_cb.p[ch];
-  if (s_cb.sub[ch] == CB_ANG) {
-    int s = 0;
-    for (int i = 0; i < p->angN; ++i) s += (p->ang[i] > 0 ? p->ang[i] : 0);
-    return s;
-  }
-  return p->teeth * p->d;   // Symmetric and Missing
-}
-
-// Per-channel validation (strict superset of the real compiler). Returns true
-// when valid; writes the first error into `err` (size `errn`) when not.
-static bool cb_validate(int ch, char* err, size_t errn) {
-  const CbParams* p = &s_cb.p[ch];
-  CbSub sub = s_cb.sub[ch];
-  #define CB_FAIL(...) do { if (err && errn) snprintf(err, errn, __VA_ARGS__); return false; } while (0)
-  if (sub == CB_SYM || sub == CB_MISS) {
-    if (!(p->n >= 1))      CB_FAIL("duty numerator n >= 1");
-    if (!(p->d >= 2))      CB_FAIL("duty denom d >= 2");
-    if (!(p->d <= 32))     CB_FAIL("duty denom d <= 32");
-    if (!(p->n < p->d))    CB_FAIL("need n < d");
-    if (!(p->teeth >= 1))  CB_FAIL("teeth >= 1");
-    if (p->teeth > CB_TEETH_MAX) CB_FAIL("teeth <= %d", CB_TEETH_MAX);
-  }
-  if (sub == CB_MISS) {
-    int present = 0, miss = 0;
-    for (int i = 0; i < p->runN; ++i) {
-      if (p->runs[i].t == 't') present += (p->runs[i].count > 0 ? p->runs[i].count : 0);
-      else                     miss    += (p->runs[i].count > 0 ? p->runs[i].count : 0);
-      if (!(p->runs[i].count >= 1)) CB_FAIL("run #%d count >= 1", i + 1);
-    }
-    if (present + miss != p->teeth) CB_FAIL("run rows sum %d != teeth %d", present + miss, p->teeth);
-    if (miss < 1) CB_FAIL("need >=1 missing (m) row");
-  }
-  if (sub == CB_ANG) {
-    int want = cb_span_for(ch), sum = 0;
-    for (int i = 0; i < p->angN; ++i) {
-      if (!(p->ang[i] > 0)) CB_FAIL("degree #%d > 0", i + 1);
-      sum += p->ang[i];
-    }
-    if (sum != want) CB_FAIL("degrees sum %d != %d", sum, want);
-  }
-  int slots = cb_native_slots(ch);
-  if (!(slots >= 2))        CB_FAIL("slots >= 2");
-  if (slots > CB_SLOT_MAX)  CB_FAIL("slots <= %d", CB_SLOT_MAX);
-  #undef CB_FAIL
-  return true;
-}
-
-// Expand one wheel to a 0/1 vector into `out` (cap 4096). Returns the length
-// (0 on overflow). Mirrors Compiler.cpp expandWheel + the crank-only doubling
-// for a 720 group (Compiler.cpp dslCompileAst(), "Cam-doubling for CW wheels" step). Cam wheels are NEVER doubled.
-// The compiler applies no cam reversal (cycle 13); this expansion and Compiler.cpp
-// expandWheel produce the same slot order. APPLY uses the real compiler.
-static int cb_expand_wheel(int ch, bool group_is_720, uint8_t* out) {
-  const CbParams* p = &s_cb.p[ch];
-  CbSub sub = s_cb.sub[ch];
-  int len = 0;
-  #define CB_PUSH(bit) do { if (len >= CB_SLOT_MAX) return 0; out[len++] = (uint8_t)(bit); } while (0)
-  if (sub == CB_SYM) {
-    for (int i = 0; i < p->teeth; ++i) {
-      for (int k = 0; k < p->n; ++k)        CB_PUSH(1);
-      for (int k = 0; k < p->d - p->n; ++k) CB_PUSH(0);
-    }
-  } else if (sub == CB_MISS) {
-    for (int r = 0; r < p->runN; ++r) {
-      for (int t = 0; t < p->runs[r].count; ++t) {
-        if (p->runs[r].t == 't') {
-          for (int k = 0; k < p->n; ++k)        CB_PUSH(1);
-          for (int k = 0; k < p->d - p->n; ++k) CB_PUSH(0);
-        } else {
-          for (int k = 0; k < p->d; ++k)        CB_PUSH(0);
-        }
-      }
-    }
-  } else {  // Angular: 1 slot/deg, alternating HIGH then LOW, starting HIGH
-    int lvl = 1;
-    for (int i = 0; i < p->angN; ++i) {
-      for (int dgr = 0; dgr < p->ang[i]; ++dgr) CB_PUSH(lvl);
-      lvl = lvl ? 0 : 1;
-    }
-  }
-  // crank doubling only (CW wheel in a 720 group)
-  if (group_is_720 && ch == 0) {
-    int base = len;
-    for (int i = 0; i < base; ++i) CB_PUSH(out[i]);
-  }
-  #undef CB_PUSH
-  return len;
-}
-
-// Authoritative slot math: per-wheel expanded length + LCM merge.
-// Returns the LCM slot count (> CB_SLOT_MAX sentinel on overflow); writes span.
-static int cb_compiled_stats(int* span_out) {
-  static uint8_t scratch[CB_SLOT_MAX];   // .bss, not stack
-  bool is720 = cb_has_cam();
-  uint32_t L = 0;
-  for (int ch = 0; ch < CB_N_CHAN; ++ch) {
-    if (!cb_enabled(ch)) continue;
-    int n = cb_expand_wheel(ch, is720, scratch);
-    if (n <= 0) { if (span_out) *span_out = is720 ? 720 : 360; return CB_SLOT_MAX + 1; }
-    L = (L == 0) ? (uint32_t)n : cb_lcm(L, (uint32_t)n);
-    if (L > (uint32_t)CB_SLOT_MAX) { if (span_out) *span_out = is720 ? 720 : 360; return CB_SLOT_MAX + 1; }
-  }
-  if (span_out) *span_out = is720 ? 720 : 360;
-  return (int)L;
-}
-
-// Emit ONE wheel's compact DSL token into `buf` (mirror HTML cbEmitWheel).
-static void cb_emit_wheel(int ch, char* buf, size_t bufn) {
-  const CbParams* p = &s_cb.p[ch];
-  int pin = cb_pin_of(ch); char rot = cb_rot_of(ch);
-  if (s_cb.sub[ch] == CB_SYM) {
-    snprintf(buf, bufn, "%d,%c,S,%d/%d,%d", pin, rot, p->n, p->d, p->teeth);
-  } else if (s_cb.sub[ch] == CB_MISS) {
-    int off = snprintf(buf, bufn, "%d,%c,M,%d/%d,%d", pin, rot, p->n, p->d, p->teeth);
-    for (int r = 0; r < p->runN && off > 0 && (size_t)off < bufn; ++r) {
-      off += snprintf(buf + off, bufn - off, ",%d%c", p->runs[r].count, p->runs[r].t);
-    }
-  } else {  // Angular: pin,rot,A,deg,deg,...
-    int off = snprintf(buf, bufn, "%d,%c,A", pin, rot);
-    for (int i = 0; i < p->angN && off > 0 && (size_t)off < bufn; ++i) {
-      off += snprintf(buf + off, bufn - off, ",%d", p->ang[i]);
-    }
-  }
-}
-
-// Emit the full colon-joined DSL payload into `buf` (mirror HTML cbEmitDsl).
-static void cb_emit_dsl(char* buf, size_t bufn) {
-  buf[0] = '\0';
-  size_t off = 0;
-  bool first = true;
-  char tok[160];
-  for (int ch = 0; ch < CB_N_CHAN; ++ch) {
-    if (!cb_enabled(ch)) continue;
-    cb_emit_wheel(ch, tok, sizeof(tok));
-    int w = snprintf(buf + off, bufn - off, "%s%s", first ? "" : ":", tok);
-    if (w < 0 || (size_t)w >= bufn - off) break;
-    off += w;
-    first = false;
-  }
-}
-
-// True when every enabled channel validates AND the LCM merge is in 2..4096.
-static bool cb_compile_ok(char* msg, size_t msgn) {
-  for (int ch = 0; ch < CB_N_CHAN; ++ch) {
-    if (!cb_enabled(ch)) continue;
-    char e[80];
-    if (!cb_validate(ch, e, sizeof(e))) {
-      if (msg) snprintf(msg, msgn, "%s: %s", cb_label_of(ch), e);
-      return false;
-    }
-  }
-  int span = 0;
-  int slots = cb_compiled_stats(&span);
-  if (slots < 2)            { if (msg) snprintf(msg, msgn, "compiled to <2 slots"); return false; }
-  if (slots > CB_SLOT_MAX)  { if (msg) snprintf(msg, msgn, "LCM exceeds %d-slot limit", CB_SLOT_MAX); return false; }
-  if (msg) snprintf(msg, msgn, "OK - compiled %d slots - span %d deg", slots, span);
-  return true;
-}
-
-// ---- builder UI scaffold ----
-
-static lv_obj_t* cb_stepstrip = nullptr;   // persistent pill row
-static lv_obj_t* cb_body      = nullptr;   // scrollable per-step body
-static lv_obj_t* cb_btn_next  = nullptr;   // bottom-nav NEXT (inert on step 5)
-
-// Idempotent free of the builder's Output-Waveform PSRAM buffer (D6).
-static void cb_free_canvas() {
-  if (cb_canvas) { lv_obj_del(cb_canvas); cb_canvas = nullptr; }
-  if (cb_canvas_buf) { heap_caps_free(cb_canvas_buf); cb_canvas_buf = nullptr; }
-}
-
-// ---- step renderers ----
-static void cb_render_step1();
-static void cb_render_step2();
-static void cb_render_step3();
-static void cb_render_step4();
-static void cb_render_step5();
-
-// =====================================================
-// Builder-local UI primitives (cyan HUD theme; flex-based, D10).
-// All children of cb_body; rebuilt fresh on every render_custom_step().
-// =====================================================
-
-// A small uppercase section-heading label (mirror HTML .cb-sect).
-static void cb_section(const char* txt) {
-  lv_obj_t* l = lv_label_create(cb_body);
-  lv_label_set_text(l, txt);
-  lv_obj_add_style(l, &style_caption, 0);
-  lv_obj_set_style_text_font(l, &lv_font_montserrat_10, 0);
-}
-
-// A bordered card container (flex column). Returns the card to fill (mirror .cb-card).
-static lv_obj_t* cb_card() {
-  lv_obj_t* card = lv_obj_create(cb_body);
-  lv_obj_set_width(card, lv_pct(100));
-  lv_obj_set_height(card, LV_SIZE_CONTENT);
-  lv_obj_set_style_bg_color(card, lv_color_hex(COL_SURFACE), 0);
-  lv_obj_set_style_bg_opa(card, LV_OPA_COVER, 0);
-  lv_obj_set_style_border_color(card, lv_color_hex(COL_ACCENT), 0);
-  lv_obj_set_style_border_width(card, 1, 0);
-  lv_obj_set_style_border_opa(card, LV_OPA_40, 0);
-  lv_obj_set_style_radius(card, 8, 0);
-  lv_obj_set_style_pad_all(card, 8, 0);
-  lv_obj_set_style_pad_row(card, 6, 0);
-  lv_obj_clear_flag(card, LV_OBJ_FLAG_SCROLLABLE);
-  lv_obj_set_flex_flow(card, LV_FLEX_FLOW_COLUMN);
-  return card;
-}
-
-// A horizontal flex row inside `parent` (label left, control right).
-static lv_obj_t* cb_row(lv_obj_t* parent) {
-  lv_obj_t* row = lv_obj_create(parent);
-  lv_obj_set_width(row, lv_pct(100));
-  lv_obj_set_height(row, LV_SIZE_CONTENT);
-  lv_obj_set_style_bg_opa(row, LV_OPA_TRANSP, 0);
-  lv_obj_set_style_border_width(row, 0, 0);
-  lv_obj_set_style_pad_all(row, 0, 0);
-  lv_obj_set_style_pad_column(row, 6, 0);
-  lv_obj_clear_flag(row, LV_OBJ_FLAG_SCROLLABLE);
-  lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
-  lv_obj_set_flex_align(row, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-  return row;
-}
-
-// A muted left-aligned label that grows to fill the row.
-static lv_obj_t* cb_row_label(lv_obj_t* row, const char* txt) {
-  lv_obj_t* l = lv_label_create(row);
-  lv_label_set_text(l, txt);
-  lv_obj_set_style_text_color(l, lv_color_hex(COL_MUTED), 0);
-  lv_obj_set_style_text_font(l, &lv_font_montserrat_12, 0);
-  lv_obj_set_flex_grow(l, 1);
-  return l;
-}
-
-// A small rounded accent "chip" label (mirror .cb-chip).
-static lv_obj_t* cb_chip(lv_obj_t* row, const char* txt) {
-  lv_obj_t* chip = lv_label_create(row);
-  lv_label_set_text(chip, txt);
-  lv_obj_set_style_text_color(chip, lv_color_hex(COL_ACCENT), 0);
-  lv_obj_set_style_text_font(chip, &lv_font_montserrat_10, 0);
-  lv_obj_set_style_bg_color(chip, lv_color_hex(COL_SUNKEN), 0);
-  lv_obj_set_style_bg_opa(chip, LV_OPA_COVER, 0);
-  lv_obj_set_style_border_color(chip, lv_color_hex(COL_ACCENT), 0);
-  lv_obj_set_style_border_width(chip, 1, 0);
-  lv_obj_set_style_border_opa(chip, LV_OPA_40, 0);
-  lv_obj_set_style_radius(chip, 9, 0);
-  lv_obj_set_style_pad_hor(chip, 7, 0);
-  lv_obj_set_style_pad_ver(chip, 2, 0);
-  return chip;
-}
-
-// A free-standing muted readout/hint paragraph (mirror .cb-readout / .hint).
-static lv_obj_t* cb_readout(lv_obj_t* parent, const char* txt) {
-  lv_obj_t* l = lv_label_create(parent);
-  lv_label_set_text(l, txt);
-  lv_obj_set_style_text_color(l, lv_color_hex(COL_MUTED), 0);
-  lv_obj_set_style_text_font(l, &lv_font_montserrat_10, 0);
-  lv_label_set_long_mode(l, LV_LABEL_LONG_WRAP);
-  lv_obj_set_width(l, lv_pct(100));
-  return l;
-}
-
-// A live OK/err ledger line (mirror .cb-led). green = ok, red = err.
-static void cb_ledger(lv_obj_t* parent, bool ok, const char* txt) {
-  lv_obj_t* l = lv_label_create(parent);
-  lv_label_set_text_fmt(l, "%s %s", ok ? LV_SYMBOL_OK : LV_SYMBOL_CLOSE, txt);
-  lv_obj_set_style_text_color(l, ok ? lv_color_hex(0x2BE39B) : lv_color_hex(0xFF6B81), 0);
-  lv_obj_set_style_text_font(l, &lv_font_montserrat_10, 0);   // symbol glyphs (D11)
-  lv_label_set_long_mode(l, LV_LABEL_LONG_WRAP);
-  lv_obj_set_width(l, lv_pct(100));
-}
-
-// ---- channel switch (step 1) ----
-// user_data carries the channel index; on change writes s_cb.enable + re-renders.
-static void on_cb_cam_toggle(lv_event_t* e) {
-  lv_obj_t* sw = lv_event_get_target_obj(e);
-  int ch = (int)(intptr_t)lv_obj_get_user_data(sw);
-  s_cb.enable[ch] = lv_obj_has_state(sw, LV_STATE_CHECKED);
-  render_custom_step();
-}
-
-// ---- segmented subtype control (step 2): 3 lv_btn, one-of-N (D7) ----
-// user_data of each btn = (ch<<4 | subtype). On click: write s_cb.sub + re-render
-// (the re-render rebuilds the seg with the new CHECKED state, so explicit
-// remove_state on the siblings is unnecessary — the whole step is recreated).
-static void on_cb_seg_clicked(lv_event_t* e) {
-  lv_obj_t* btn = lv_event_get_target_obj(e);
-  int packed = (int)(intptr_t)lv_obj_get_user_data(btn);
-  int ch  = packed >> 4;
-  int sub = packed & 0xF;
-  s_cb.sub[ch] = (CbSub)sub;
-  render_custom_step();   // re-render (step-3-style params depend on subtype)
-}
-
-// Build a 3-button segmented control writing s_cb.sub[ch].
-static void cb_segmented(lv_obj_t* parent, int ch) {
-  static const char* kSubNames[3] = { "Symmetric", "Missing", "Angular" };
-  lv_obj_t* seg = lv_obj_create(parent);
-  lv_obj_set_width(seg, lv_pct(100));
-  lv_obj_set_height(seg, LV_SIZE_CONTENT);
-  lv_obj_set_style_bg_opa(seg, LV_OPA_TRANSP, 0);
-  lv_obj_set_style_border_width(seg, 0, 0);
-  lv_obj_set_style_pad_all(seg, 0, 0);
-  lv_obj_set_style_pad_column(seg, 4, 0);
-  lv_obj_clear_flag(seg, LV_OBJ_FLAG_SCROLLABLE);
-  lv_obj_set_flex_flow(seg, LV_FLEX_FLOW_ROW);
-  lv_obj_set_flex_align(seg, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-  for (int s = 0; s < 3; ++s) {
-    lv_obj_t* b = lv_btn_create(seg);
-    lv_obj_set_flex_grow(b, 1);
-    lv_obj_set_height(b, 30);
-    lv_obj_set_style_radius(b, 7, 0);
-    // Inactive: sunken fill, muted text, faint border.
-    lv_obj_set_style_bg_color(b, lv_color_hex(COL_SUNKEN), LV_PART_MAIN);
-    lv_obj_set_style_bg_opa(b, LV_OPA_COVER, LV_PART_MAIN);
-    lv_obj_set_style_border_color(b, lv_color_hex(COL_ACCENT), LV_PART_MAIN);
-    lv_obj_set_style_border_width(b, 1, LV_PART_MAIN);
-    lv_obj_set_style_border_opa(b, LV_OPA_40, LV_PART_MAIN);
-    lv_obj_set_style_text_color(b, lv_color_hex(COL_MUTED), LV_PART_MAIN);
-    lv_obj_set_style_shadow_width(b, 0, LV_PART_MAIN);
-    // Active (CHECKED): cyan fill, dark text (D7 styling).
-    lv_obj_set_style_bg_color(b, lv_color_hex(COL_ACCENT), LV_PART_MAIN | LV_STATE_CHECKED);
-    lv_obj_set_style_text_color(b, lv_color_hex(COL_BG), LV_PART_MAIN | LV_STATE_CHECKED);
-    lv_obj_set_style_border_opa(b, LV_OPA_COVER, LV_PART_MAIN | LV_STATE_CHECKED);
-    if ((int)s_cb.sub[ch] == s) lv_obj_add_state(b, LV_STATE_CHECKED);
-    lv_obj_set_user_data(b, (void*)(intptr_t)((ch << 4) | s));
-    lv_obj_add_event_cb(b, on_cb_seg_clicked, LV_EVENT_CLICKED, NULL);
-    lv_obj_t* lbl = lv_label_create(b);
-    lv_label_set_text(lbl, kSubNames[s]);
-    lv_obj_set_style_text_font(lbl, &lv_font_montserrat_10, 0);
-    lv_obj_center(lbl);
-  }
-}
-
-// ---- builder numeric value box (step 3) ----
-// A compact spinbox bound (via the keypad commit hook, D5b) to an s_cb int.
-// digit_count==5 for teeth (range up to 65535, D5c); 4 otherwise.
-static void cb_numbox(lv_obj_t* parent, const char* caption, int32_t* target,
-                      int32_t min, int32_t max, int digit_count, int box_w) {
-  lv_obj_t* spin = lv_spinbox_create(parent);
-  lv_spinbox_set_digit_format(spin, (uint8_t)digit_count, 0);   // BEFORE range (D5c)
-  lv_spinbox_set_range(spin, min, max);
-  lv_spinbox_set_value(spin, *target);
-  lv_obj_set_size(spin, box_w, 28);
-  lv_obj_add_style(spin, &style_dropdown, 0);
-  lv_obj_set_style_text_font(spin, &lv_font_montserrat_12, 0);
-  lv_textarea_set_cursor_click_pos(spin, false);
-  // Bind keypad field (D5/D5b): write-back into the s_cb int + re-render.
-  if (s_kp_field_n < (uint8_t)(sizeof(s_kp_fields) / sizeof(s_kp_fields[0]))) {
-    KpField* f = &s_kp_fields[s_kp_field_n++];
-    f->min = min; f->max = max; f->name = caption; f->out = target;
-    lv_obj_set_user_data(spin, f);
-    lv_obj_add_event_cb(spin, on_value_box_clicked, LV_EVENT_CLICKED, NULL);
-  }
-}
-
-// ---- dynamic run-row handlers (Missing) ----
-// user_data packs (ch<<8 | row_index) where useful; ch-only for add.
-static void on_cb_run_add(lv_event_t* e) {
-  int ch = (int)(intptr_t)lv_obj_get_user_data(lv_event_get_target_obj(e));
-  CbParams* p = &s_cb.p[ch];
-  if (p->runN < CB_MAX_DYN_ROWS) { p->runs[p->runN].count = 1; p->runs[p->runN].t = 't'; p->runN++; }
-  render_custom_step();
-}
-static void on_cb_run_del(lv_event_t* e) {
-  int packed = (int)(intptr_t)lv_obj_get_user_data(lv_event_get_target_obj(e));
-  int ch = packed >> 8, i = packed & 0xFF;
-  CbParams* p = &s_cb.p[ch];
-  if (p->runN > 1 && i < p->runN) {
-    for (int k = i; k < p->runN - 1; ++k) p->runs[k] = p->runs[k + 1];
-    p->runN--;
-  }
-  render_custom_step();
-}
-// run-type t/m segmented toggle (two small lv_btn).
-static void on_cb_run_type(lv_event_t* e) {
-  int packed = (int)(intptr_t)lv_obj_get_user_data(lv_event_get_target_obj(e));
-  int ch = packed >> 9, i = (packed >> 1) & 0xFF, ism = packed & 1;
-  s_cb.p[ch].runs[i].t = ism ? 'm' : 't';
-  render_custom_step();
-}
-
-// ---- dynamic degree-row handlers (Angular) ----
-static void on_cb_ang_add(lv_event_t* e) {
-  int ch = (int)(intptr_t)lv_obj_get_user_data(lv_event_get_target_obj(e));
-  CbParams* p = &s_cb.p[ch];
-  if (p->angN < CB_MAX_DYN_ROWS) { p->ang[p->angN] = 1; p->angN++; }
-  render_custom_step();
-}
-static void on_cb_ang_del(lv_event_t* e) {
-  int packed = (int)(intptr_t)lv_obj_get_user_data(lv_event_get_target_obj(e));
-  int ch = packed >> 8, i = packed & 0xFF;
-  CbParams* p = &s_cb.p[ch];
-  if (p->angN > 1 && i < p->angN) {
-    for (int k = i; k < p->angN - 1; ++k) p->ang[k] = p->ang[k + 1];
-    p->angN--;
-  }
-  render_custom_step();
-}
-
-// A dashed "+ add ..." button (mirror .cb-addrow).
-static lv_obj_t* cb_addrow_btn(lv_obj_t* parent, const char* txt, int ch, lv_event_cb_t cb) {
-  lv_obj_t* b = lv_btn_create(parent);
-  lv_obj_set_height(b, 26);
-  lv_obj_set_width(b, LV_SIZE_CONTENT);
-  lv_obj_set_style_bg_opa(b, LV_OPA_TRANSP, 0);
-  lv_obj_set_style_border_color(b, lv_color_hex(COL_ACCENT), 0);
-  lv_obj_set_style_border_width(b, 1, 0);
-  lv_obj_set_style_border_opa(b, LV_OPA_40, 0);
-  lv_obj_set_style_radius(b, 7, 0);
-  lv_obj_set_style_shadow_width(b, 0, 0);
-  lv_obj_set_user_data(b, (void*)(intptr_t)ch);
-  lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, NULL);
-  lv_obj_t* lbl = lv_label_create(b);
-  lv_label_set_text_fmt(lbl, LV_SYMBOL_PLUS " %s", txt);
-  lv_obj_set_style_text_color(lbl, lv_color_hex(COL_ACCENT), 0);
-  lv_obj_set_style_text_font(lbl, &lv_font_montserrat_10, 0);   // symbol glyph (D11)
-  lv_obj_center(lbl);
-  return b;
-}
-
-// A small red delete (trash) button (mirror .cb-rrow .rx).
-static lv_obj_t* cb_del_btn(lv_obj_t* parent, int packed, lv_event_cb_t cb) {
-  lv_obj_t* b = lv_btn_create(parent);
-  lv_obj_set_size(b, 28, 26);
-  lv_obj_set_style_bg_color(b, lv_color_hex(COL_SUNKEN), 0);
-  lv_obj_set_style_bg_opa(b, LV_OPA_COVER, 0);
-  lv_obj_set_style_border_color(b, lv_color_hex(0xFF6B81), 0);
-  lv_obj_set_style_border_width(b, 1, 0);
-  lv_obj_set_style_border_opa(b, LV_OPA_40, 0);
-  lv_obj_set_style_radius(b, 6, 0);
-  lv_obj_set_style_shadow_width(b, 0, 0);
-  lv_obj_set_user_data(b, (void*)(intptr_t)packed);
-  lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, NULL);
-  lv_obj_t* lbl = lv_label_create(b);
-  lv_label_set_text(lbl, LV_SYMBOL_TRASH);
-  lv_obj_set_style_text_color(lbl, lv_color_hex(0xFF6B81), 0);
-  lv_obj_set_style_text_font(lbl, &lv_font_montserrat_12, 0);   // symbol glyph (D11)
-  lv_obj_center(lbl);
-  return b;
-}
-
-// =====================================================
-// STEP 1 — Channels (mirror HTML cbRenderStep1)
-// =====================================================
-static void cb_render_step1() {
-  cb_section("Step 1 - Channels");
-  lv_obj_t* card = cb_card();
-
-  // CKP — locked / required.
-  lv_obj_t* r1 = cb_row(card);
-  cb_row_label(r1, "CKP (crank - pin1)");
-  cb_chip(r1, "required - C / 360");
-
-  // CMP1 / CMP2 switches.
-  for (int ch = 1; ch <= 2; ++ch) {
-    lv_obj_t* r = cb_row(card);
-    cb_row_label(r, ch == 1 ? "CMP1 (cam1 - pin2)" : "CMP2 (cam2 - pin3)");
-    lv_obj_t* sw = lv_switch_create(r);
-    lv_obj_set_size(sw, 44, 22);
-    lv_obj_set_style_bg_color(sw, lv_color_hex(COL_ACCENT), LV_PART_INDICATOR | LV_STATE_CHECKED);
-    if (s_cb.enable[ch]) lv_obj_add_state(sw, LV_STATE_CHECKED);
-    lv_obj_set_user_data(sw, (void*)(intptr_t)ch);
-    lv_obj_add_event_cb(sw, on_cb_cam_toggle, LV_EVENT_VALUE_CHANGED, NULL);
-  }
-
-  // Rotation (auto) chip.
-  lv_obj_t* r4 = cb_row(card);
-  cb_row_label(r4, "Rotation (auto)");
-  cb_chip(r4, cb_has_cam() ? "720 - crank x2" : "360 - crank only");
-
-  cb_readout(cb_body, cb_has_cam()
-    ? "Adding a cam makes the whole pattern 720 deg; the crank wheel is repeated twice internally."
-    : "Knock / pin4 not offered. Enable a cam to extend to 720 deg.");
-}
-
-// =====================================================
-// STEP 2 — Subtype per channel (mirror HTML cbRenderStep2)
-// =====================================================
-static void cb_render_step2() {
-  cb_section("Step 2 - Subtype per channel");
-  for (int ch = 0; ch < CB_N_CHAN; ++ch) {
-    if (!cb_enabled(ch)) continue;
-    lv_obj_t* card = cb_card();
-    lv_obj_t* r = cb_row(card);
-    cb_row_label(r, cb_label_of(ch));
-    char chip[24];
-    snprintf(chip, sizeof(chip), "%c / %d", cb_rot_of(ch), cb_span_for(ch));
-    cb_chip(r, chip);
-    cb_segmented(card, ch);
-  }
-}
-
-// =====================================================
-// STEP 3 — Parameters (mirror HTML cbRenderStep3, switch(subtype) per D15)
-// =====================================================
-
-// Duty n/d row: two 4-digit value boxes with a "/" between.
-static void cb_duty_row(lv_obj_t* card, int ch) {
-  CbParams* p = &s_cb.p[ch];
-  lv_obj_t* r = cb_row(card);
-  cb_row_label(r, "Duty n/d");
-  lv_obj_t* frac = lv_obj_create(r);
-  lv_obj_set_size(frac, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
-  lv_obj_set_style_bg_opa(frac, LV_OPA_TRANSP, 0);
-  lv_obj_set_style_border_width(frac, 0, 0);
-  lv_obj_set_style_pad_all(frac, 0, 0);
-  lv_obj_set_style_pad_column(frac, 4, 0);
-  lv_obj_clear_flag(frac, LV_OBJ_FLAG_SCROLLABLE);
-  lv_obj_set_flex_flow(frac, LV_FLEX_FLOW_ROW);
-  lv_obj_set_flex_align(frac, LV_FLEX_ALIGN_END, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-  cb_numbox(frac, "Duty n", &p->n, 1, 32, 4, 46);
-  lv_obj_t* sl = lv_label_create(frac);
-  lv_label_set_text(sl, "/");
-  lv_obj_set_style_text_color(sl, lv_color_hex(COL_MUTED), 0);
-  cb_numbox(frac, "Duty d", &p->d, 2, 32, 4, 46);
-}
-
-static void cb_render_step3() {
-  cb_section("Step 3 - Parameters (live validation)");
-  for (int ch = 0; ch < CB_N_CHAN; ++ch) {
-    if (!cb_enabled(ch)) continue;
-    CbParams* p = &s_cb.p[ch];
-    CbSub sub = s_cb.sub[ch];
-
-    lv_obj_t* card = cb_card();
-    lv_obj_t* hdr = cb_row(card);
-    char hlbl[40];
-    snprintf(hlbl, sizeof(hlbl), "%s - %s", cb_label_of(ch),
-             sub == CB_SYM ? "Symmetric" : (sub == CB_MISS ? "Missing" : "Angular"));
-    cb_row_label(hdr, hlbl);
-    char slotchip[24];
-    snprintf(slotchip, sizeof(slotchip), "slots %d", cb_native_slots(ch));
-    cb_chip(hdr, slotchip);
-
-    if (sub == CB_SYM || sub == CB_MISS) {
-      cb_duty_row(card, ch);
-      lv_obj_t* tr = cb_row(card);
-      cb_row_label(tr, "Total teeth");
-      cb_numbox(tr, "Total teeth", &p->teeth, 1, CB_TEETH_MAX, 5, 70);   // 5-digit (D5c)
-    }
-    if (sub == CB_SYM) {
-      char derived[64];
-      snprintf(derived, sizeof(derived), "derived slots = teeth x d = %d x %d = %d",
-               p->teeth, p->d, p->teeth * p->d);
-      cb_readout(card, derived);
-    }
-
-    if (sub == CB_MISS) {
-      cb_section("Run rows (order - t=present, m=gap)");
-      lv_obj_t* rows = cb_card();
-      lv_obj_set_style_pad_row(rows, 5, 0);
-      int present = 0, miss = 0;
-      for (int i = 0; i < p->runN; ++i) {
-        if (p->runs[i].t == 't') present += (p->runs[i].count > 0 ? p->runs[i].count : 0);
-        else                     miss    += (p->runs[i].count > 0 ? p->runs[i].count : 0);
-        lv_obj_t* rr = cb_row(rows);
-        lv_obj_set_flex_align(rr, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-        cb_numbox(rr, "Run count", &p->runs[i].count, 1, CB_TEETH_MAX, 5, 60);
-        // t/m two-button segmented toggle.
-        lv_obj_t* seg2 = lv_obj_create(rr);
-        lv_obj_set_size(seg2, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
-        lv_obj_set_style_bg_opa(seg2, LV_OPA_TRANSP, 0);
-        lv_obj_set_style_border_width(seg2, 0, 0);
-        lv_obj_set_style_pad_all(seg2, 0, 0);
-        lv_obj_set_style_pad_column(seg2, 3, 0);
-        lv_obj_clear_flag(seg2, LV_OBJ_FLAG_SCROLLABLE);
-        lv_obj_set_flex_flow(seg2, LV_FLEX_FLOW_ROW);
-        for (int s = 0; s < 2; ++s) {   // 0 -> 't', 1 -> 'm'
-          bool on = (p->runs[i].t == (s ? 'm' : 't'));
-          lv_obj_t* b = lv_btn_create(seg2);
-          lv_obj_set_size(b, 30, 26);
-          lv_obj_set_style_radius(b, 6, 0);
-          lv_obj_set_style_bg_color(b, lv_color_hex(on ? COL_ACCENT : COL_SUNKEN), 0);
-          lv_obj_set_style_bg_opa(b, LV_OPA_COVER, 0);
-          lv_obj_set_style_border_color(b, lv_color_hex(COL_ACCENT), 0);
-          lv_obj_set_style_border_width(b, 1, 0);
-          lv_obj_set_style_border_opa(b, on ? LV_OPA_COVER : LV_OPA_40, 0);
-          lv_obj_set_style_shadow_width(b, 0, 0);
-          lv_obj_set_user_data(b, (void*)(intptr_t)((ch << 9) | (i << 1) | s));
-          lv_obj_add_event_cb(b, on_cb_run_type, LV_EVENT_CLICKED, NULL);
-          lv_obj_t* bl = lv_label_create(b);
-          lv_label_set_text(bl, s ? "m" : "t");
-          lv_obj_set_style_text_color(bl, lv_color_hex(on ? COL_BG : COL_MUTED), 0);
-          lv_obj_set_style_text_font(bl, &lv_font_montserrat_12, 0);
-          lv_obj_center(bl);
-        }
-        cb_del_btn(rr, (ch << 8) | i, on_cb_run_del);
-      }
-      if (p->runN < CB_MAX_DYN_ROWS)
-        cb_addrow_btn(card, "add run row", ch, on_cb_run_add);
-      char led[80];
-      bool ok = (present + miss == p->teeth) && miss >= 1;
-      snprintf(led, sizeof(led), "present %d + missing %d = %d / teeth %d%s",
-               present, miss, present + miss, p->teeth, miss < 1 ? " - need >=1 m" : "");
-      cb_ledger(card, ok, led);
-    }
-
-    if (sub == CB_ANG) {
-      cb_section("Degree rows (alternating HIGH/LOW, starts HIGH)");
-      lv_obj_t* rows = cb_card();
-      lv_obj_set_style_pad_row(rows, 5, 0);
-      int want = cb_span_for(ch), sum = 0;
-      for (int i = 0; i < p->angN; ++i) {
-        sum += (p->ang[i] > 0 ? p->ang[i] : 0);
-        bool hi = (i % 2 == 0);
-        lv_obj_t* rr = cb_row(rows);
-        lv_obj_set_flex_align(rr, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-        lv_obj_t* dl = lv_label_create(rr);
-        lv_label_set_text_fmt(dl, "#%d %s", i + 1, hi ? "HIGH" : "LOW");
-        lv_obj_set_style_text_color(dl, lv_color_hex(hi ? COL_ACCENT : COL_MUTED), 0);
-        lv_obj_set_style_text_font(dl, &lv_font_montserrat_10, 0);
-        lv_obj_set_flex_grow(dl, 1);
-        cb_numbox(rr, "Degrees", &p->ang[i], 1, 720, 4, 56);
-        lv_obj_t* deg = lv_label_create(rr);
-        lv_label_set_text(deg, "deg");
-        lv_obj_set_style_text_color(deg, lv_color_hex(COL_MUTED), 0);
-        lv_obj_set_style_text_font(deg, &lv_font_montserrat_10, 0);
-        cb_del_btn(rr, (ch << 8) | i, on_cb_ang_del);
-      }
-      if (p->angN < CB_MAX_DYN_ROWS)
-        cb_addrow_btn(card, "add degree row", ch, on_cb_ang_add);
-      char led[64];
-      snprintf(led, sizeof(led), "sum %d / %d deg", sum, want);
-      cb_ledger(card, sum == want, led);
-    }
-
-    // First validation error, if any (mirror HTML trailing led).
-    char verr[80];
-    if (!cb_validate(ch, verr, sizeof(verr)))
-      cb_ledger(card, false, verr);
-  }
-}
-
-// =====================================================
-// STEP 4 — Output-Waveform preview (WP-E-wave; D6/D8/D13)
-// =====================================================
-
-// Draw the waveform into cb_canvas's draw buffer using wave_* primitives ONLY.
-static void cb_draw_waveform() {
-  if (!cb_canvas) return;
-  lv_draw_buf_t* db = lv_canvas_get_draw_buf(cb_canvas);
-  if (!db || !db->data) return;
-  if (db->header.cf != LV_COLOR_FORMAT_NATIVE) return;
-  const int W = (int)db->header.w, H = (int)db->header.h;
-  if (W <= 0 || H <= 0) return;
-
-  const uint16_t cBg   = (uint16_t)lv_color_to_u16(lv_color_hex(COL_SUNKEN));
-  const uint16_t cAcc  = (uint16_t)lv_color_to_u16(lv_color_hex(COL_ACCENT));
-  const uint16_t cGrid = (uint16_t)lv_color_to_u16(lv_color_hex(0x1B2438));
-  const uint16_t cGap  = (uint16_t)lv_color_to_u16(lv_color_hex(0x3A2030));  // dim red band
-  wave_clear(db, cBg);
-
-  const int padL = 30, padR = 6, padT = 4, padB = 4;
-  const int plotW = W - padL - padR;
-  if (plotW <= 1) return;
-  bool is720 = cb_has_cam();
-  int span = is720 ? 720 : 360;
-
-  // 90-degree gridlines (dotted) across the plot, mapped deg->x over span.
-  for (int d = 0; d <= span; d += 90) {
-    int x = padL + (int)((long)plotW * d / span);
-    for (int y = padT; y < H - padB; y += 3) wave_vfill(db, x, y, y, cGrid);
-  }
-  // TDC dashed marker at 0 deg (accent).
-  for (int y = padT; y < H - padB; y += 4) {
-    wave_vfill(db, padL,     y, y + 1, cAcc);
-    wave_vfill(db, padL + 1, y, y + 1, cAcc);
-  }
-
-  // Count enabled lanes; one HIGH/LOW lane per channel over 0..span.
-  int nLanes = 0;
-  for (int ch = 0; ch < CB_N_CHAN; ++ch) if (cb_enabled(ch)) nLanes++;
-  if (nLanes < 1) return;
-  int laneH = (H - padT - padB) / nLanes;
-  if (laneH < 8) laneH = 8;
-
-  static uint8_t vbuf[CB_SLOT_MAX];   // reuse a bounded scratch (D16; .bss)
-  int li = 0;
-  for (int ch = 0; ch < CB_N_CHAN; ++ch) {
-    if (!cb_enabled(ch)) continue;
-    int top = padT + li * laneH;
-    int hi  = top + 3;
-    int lo  = top + laneH - 5;
-    // Shaded labeled missing-gap band(s) BEFORE the trace so the line sits on top.
-    if (s_cb.sub[ch] == CB_MISS) {
-      CbParams* p = &s_cb.p[ch];
-      int reps = (ch == 0 && is720) ? 2 : 1;
-      int totalTeeth = p->teeth > 0 ? p->teeth : 1;
-      int segDeg = span / (reps > 0 ? reps : 1);
-      for (int rep = 0; rep < reps; ++rep) {
-        int toothIdx = 0;
-        for (int r = 0; r < p->runN; ++r) {
-          if (p->runs[r].t == 'm') {
-            int a = toothIdx, b = toothIdx + p->runs[r].count;
-            int x0 = padL + (int)((long)plotW * (rep * segDeg + (long)a * segDeg / totalTeeth) / span);
-            int x1 = padL + (int)((long)plotW * (rep * segDeg + (long)b * segDeg / totalTeeth) / span);
-            if (x1 < x0 + 2) x1 = x0 + 2;
-            for (int y = top + 2; y < top + laneH - 4; ++y) wave_hfill(db, y, x0, x1, cGap);
-          }
-          toothIdx += p->runs[r].count;
-        }
-      }
-    }
-    // The HIGH/LOW trace from the (already crank-doubled for 720) expansion.
-    int n = cb_expand_wheel(ch, is720, vbuf);
-    if (n > 0) {
-      int prevY = vbuf[0] ? hi : lo, prevX = padL;
-      for (int j = 0; j < n; ++j) {
-        int x0 = padL + (int)((long)plotW * j / n);
-        int x1 = padL + (int)((long)plotW * (j + 1) / n);
-        int y  = vbuf[j] ? hi : lo;
-        if (j > 0 && y != prevY) wave_vfill(db, x0, hi, lo, cAcc);   // edge
-        wave_hfill(db, y, x0, x1, cAcc);
-        prevY = y; prevX = x1; (void)prevX;
-      }
-    }
-    // (Channel name labels are omitted in-canvas: wave_* writes pixels only,
-    //  never lv_draw_* text per D8. The step-3/5 recap names each channel.)
-    li++;
-  }
-  lv_obj_invalidate(cb_canvas);
-}
-
-static void cb_render_step4() {
-  cb_section("Step 4 - Preview");
-
-  // Card wrapping the canvas + readout.
-  lv_obj_t* card = cb_card();
-  lv_obj_set_style_pad_all(card, 4, 0);
-
-  // Canvas dimensions (D6/WP-E-wave): width fits the card content (~452),
-  // height sized for up to 3 short lanes within the ~228px tab content.
-  const int cw = SCREEN_W - 2 * 4 /*tab pad*/ - 2 * 6 /*body pad*/ - 2 * 4 /*card pad*/ - 6;  // ~452
-  const int ch = 110;
-  const size_t buf_bytes = LV_CANVAS_BUF_SIZE(cw, ch, LV_COLOR_DEPTH, LV_DRAW_BUF_STRIDE_ALIGN);
-  cb_canvas_buf = (lv_color_t*)heap_caps_malloc(buf_bytes, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
-  if (cb_canvas_buf) {
-    cb_canvas = lv_canvas_create(card);
-    lv_canvas_set_buffer(cb_canvas, cb_canvas_buf, cw, ch, LV_COLOR_FORMAT_NATIVE);
-    lv_obj_set_size(cb_canvas, cw, ch);
-    cb_draw_waveform();
-  } else {
-    lv_obj_t* lbl = lv_label_create(card);
-    lv_label_set_text(lbl, "PSRAM required");
-    lv_obj_add_style(lbl, &style_caption, 0);
-  }
-
-  int span = 0;
-  int slots = cb_compiled_stats(&span);
-  char ro[64];
-  if (slots > CB_SLOT_MAX) snprintf(ro, sizeof(ro), "slots >%d/%d - span %d deg", CB_SLOT_MAX, CB_SLOT_MAX, span);
-  else                     snprintf(ro, sizeof(ro), "slots %d/%d - span %d deg", slots, CB_SLOT_MAX, span);
-  lv_obj_t* rl = cb_readout(card, ro);
-  lv_obj_set_style_text_color(rl, lv_color_hex(COL_ACCENT), 0);
-
-  cb_readout(cb_body, "Slots / span and validity are exact; APPLY uses the real compiler.");
-}
-
-// =====================================================
-// STEP 5 — Apply (WP-E-apply; D4/D12)
-// =====================================================
-static lv_obj_t* cb_status_lbl = nullptr;   // step-5 status (DSL error note surface)
-static lv_timer_t* cb_status_tmr = nullptr;
-
-static void cb_status_set(const char* txt, bool ok) {
-  if (!cb_status_lbl) return;
-  lv_label_set_text(cb_status_lbl, txt);
-  lv_obj_set_style_text_color(cb_status_lbl, ok ? lv_color_hex(0x2BE39B) : lv_color_hex(0xFF6B81), 0);
-}
-
-// Read the DSL error note a short while after submit (mirror the removed 250ms tick, D12).
-static void on_cb_status_tick(lv_timer_t* t) {
-  if (!cb_status_lbl) { lv_timer_del(t); cb_status_tmr = nullptr; return; }
-  app::AppNotes notes{};
-  app_bus::readNotes(&notes);
-  const char* err = notes.dsl_error;
-  if (err[0]) cb_status_set(err, false);
-  else               cb_status_set("OK", true);
-  lv_timer_del(t);
-  cb_status_tmr = nullptr;
-}
-
-// Submit the emitted DSL as a LoadDsl command (mirror old on_dsl_compile).
-static bool cb_send_dsl() {
-  char msg[96];
-  if (!cb_compile_ok(msg, sizeof(msg))) { cb_status_set(msg, false); return false; }
-  char dsl[512];
-  cb_emit_dsl(dsl, sizeof(dsl));
-  char* heap = app_bus::textAlloc(strlen(dsl) + 1);
-  if (!heap) { cb_status_set("out of memory", false); return false; }
-  strcpy(heap, dsl);
-  app::Command c{};
-  c.type = app::CmdType::LoadDsl;
-  c.u.text = heap;
-  if (!app_bus::submit(c, false)) {
-    app_bus::textFree(heap);
-    cb_status_set("queue full", false);
-    return false;
-  }
-  cb_status_set("applying...", true);
-  if (cb_status_tmr) { lv_timer_del(cb_status_tmr); cb_status_tmr = nullptr; }
-  cb_status_tmr = lv_timer_create(on_cb_status_tick, 300, NULL);
-  return true;
-}
-
-static void on_cb_apply(lv_event_t* e) { LV_UNUSED(e); cb_send_dsl(); }
-static void on_cb_apply_start(lv_event_t* e) {
-  LV_UNUSED(e);
-  if (cb_send_dsl()) ui_force_output_on();
-}
-
-static void cb_render_step5() {
-  cb_status_lbl = nullptr;   // recreated below; stale ptr would dangle (cleaned tree)
-  cb_section("Step 5 - Apply");
-
-  // Recap card: one line per enabled channel + span/slots summary.
-  lv_obj_t* card = cb_card();
-  for (int ch = 0; ch < CB_N_CHAN; ++ch) {
-    if (!cb_enabled(ch)) continue;
-    char tok[180];
-    cb_emit_wheel(ch, tok, sizeof(tok));
-    char line[220];
-    CbSub sub = s_cb.sub[ch];
-    snprintf(line, sizeof(line), "%s: %s - %s", cb_label_of(ch),
-             sub == CB_SYM ? "Symmetric" : (sub == CB_MISS ? "Missing" : "Angular"), tok);
-    lv_obj_t* l = lv_label_create(card);
-    lv_label_set_text(l, line);
-    lv_obj_set_style_text_color(l, lv_color_hex(COL_TEXT), 0);
-    lv_obj_set_style_text_font(l, &lv_font_montserrat_10, 0);
-    lv_label_set_long_mode(l, LV_LABEL_LONG_WRAP);
-    lv_obj_set_width(l, lv_pct(100));
-  }
-  int span = 0, slots = cb_compiled_stats(&span);
-  char sm[48];
-  if (slots > CB_SLOT_MAX) snprintf(sm, sizeof(sm), "span %d deg - slots >%d", span, CB_SLOT_MAX);
-  else                     snprintf(sm, sizeof(sm), "span %d deg - slots %d/%d", span, slots, CB_SLOT_MAX);
-  lv_obj_t* sl = lv_label_create(card);
-  lv_label_set_text(sl, sm);
-  lv_obj_set_style_text_color(sl, lv_color_hex(COL_MUTED), 0);
-  lv_obj_set_style_text_font(sl, &lv_font_montserrat_10, 0);
-
-  // Emitted DSL string (compact payload).
-  char dsl[512];
-  cb_emit_dsl(dsl, sizeof(dsl));
-  lv_obj_t* dslbox = lv_label_create(cb_body);
-  lv_label_set_text(dslbox, dsl);
-  lv_obj_set_width(dslbox, lv_pct(100));
-  lv_label_set_long_mode(dslbox, LV_LABEL_LONG_WRAP);
-  lv_obj_set_style_text_color(dslbox, lv_color_hex(COL_ACCENT), 0);
-  lv_obj_set_style_text_font(dslbox, &lv_font_montserrat_12, 0);
-  lv_obj_set_style_bg_color(dslbox, lv_color_hex(COL_BG), 0);
-  lv_obj_set_style_bg_opa(dslbox, LV_OPA_COVER, 0);
-  lv_obj_set_style_border_color(dslbox, lv_color_hex(COL_ACCENT), 0);
-  lv_obj_set_style_border_width(dslbox, 1, 0);
-  lv_obj_set_style_radius(dslbox, 8, 0);
-  lv_obj_set_style_pad_all(dslbox, 7, 0);
-
-  // APPLY / APPLY+START buttons INSIDE the body (nav stays Back/Next).
-  char gmsg[96];
-  bool can_apply = cb_compile_ok(gmsg, sizeof(gmsg));
-
-  lv_obj_t* brow = lv_obj_create(cb_body);
-  lv_obj_set_width(brow, lv_pct(100));
-  lv_obj_set_height(brow, 38);
-  lv_obj_set_style_bg_opa(brow, LV_OPA_TRANSP, 0);
-  lv_obj_set_style_border_width(brow, 0, 0);
-  lv_obj_set_style_pad_all(brow, 0, 0);
-  lv_obj_set_style_pad_column(brow, 8, 0);
-  lv_obj_clear_flag(brow, LV_OBJ_FLAG_SCROLLABLE);
-  lv_obj_set_flex_flow(brow, LV_FLEX_FLOW_ROW);
-  lv_obj_set_flex_align(brow, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-
-  lv_obj_t* bApply = lv_btn_create(brow);
-  lv_obj_set_flex_grow(bApply, 1);
-  lv_obj_set_height(bApply, 36);
-  lv_obj_add_style(bApply, &style_btn, 0);
-  lv_obj_add_event_cb(bApply, on_cb_apply, LV_EVENT_CLICKED, NULL);
-  if (!can_apply) lv_obj_add_state(bApply, LV_STATE_DISABLED);
-  lv_obj_t* la = lv_label_create(bApply);
-  lv_label_set_text(la, "APPLY");
-  lv_obj_set_style_text_font(la, &lv_font_montserrat_12, 0);
-  lv_obj_center(la);
-
-  lv_obj_t* bStart = lv_btn_create(brow);
-  lv_obj_set_flex_grow(bStart, 1);
-  lv_obj_set_height(bStart, 36);
-  lv_obj_add_style(bStart, &style_btn, 0);
-  lv_obj_set_style_bg_color(bStart, lv_color_hex(COL_ACCENT), 0);
-  lv_obj_set_style_bg_opa(bStart, LV_OPA_COVER, 0);
-  lv_obj_set_style_text_color(bStart, lv_color_hex(COL_BG), 0);
-  lv_obj_add_event_cb(bStart, on_cb_apply_start, LV_EVENT_CLICKED, NULL);
-  if (!can_apply) lv_obj_add_state(bStart, LV_STATE_DISABLED);
-  lv_obj_t* ls = lv_label_create(bStart);
-  lv_label_set_text(ls, "APPLY + START");
-  lv_obj_set_style_text_font(ls, &lv_font_montserrat_12, 0);
-  lv_obj_center(ls);
-
-  // Status line (gated message before apply; DSL error note after).
-  cb_status_lbl = lv_label_create(cb_body);
-  lv_label_set_long_mode(cb_status_lbl, LV_LABEL_LONG_WRAP);
-  lv_obj_set_width(cb_status_lbl, lv_pct(100));
-  lv_obj_set_style_text_font(cb_status_lbl, &lv_font_montserrat_10, 0);
-  if (can_apply) cb_status_set("ready - tap APPLY", true);
-  else           cb_status_set(gmsg, false);
-}
-
-// Highlight the active step pill (and mark earlier ones "done").
-static void rebuild_step_strip() {
-  if (!cb_stepstrip) return;
-  uint32_t n = lv_obj_get_child_count(cb_stepstrip);
-  for (uint32_t i = 0; i < n; ++i) {
-    lv_obj_t* pill = lv_obj_get_child(cb_stepstrip, i);
-    if (!pill) continue;
-    bool on = ((int)i == s_cb.step);
-    lv_obj_set_style_bg_color(pill, lv_color_hex(on ? COL_ACCENT : COL_SUNKEN), 0);
-    lv_obj_set_style_bg_opa(pill, LV_OPA_COVER, 0);
-    lv_obj_t* lbl = lv_obj_get_child(pill, 0);
-    if (lbl) lv_obj_set_style_text_color(lbl, lv_color_hex(on ? COL_BG : COL_MUTED), 0);
-  }
-}
-
-// Track the step we are LEAVING so the step-4 canvas buffer is freed on exit.
-static int s_cb_prev_step = -1;
-
-// Full per-step (re)render. Frees the step-4 canvas on leave; hides the
-// keyboard; clears the body; resets the keypad-field cursor; dispatches.
-static void render_custom_step() {
-  if (!cb_body) return;
-  if (s_cb_prev_step == 3 && s_cb.step != 3) cb_free_canvas();   // leaving step-4 (D6)
-  s_cb_prev_step = s_cb.step;
-
-  kb_hide();                     // keyboard hygiene before any delete (D17)
-  // The step-5 status label + its one-shot poll timer live inside cb_body; null
-  // the cached pointer and kill the pending timer BEFORE the clean so the timer
-  // can't fire against a freed label.
-  if (cb_status_tmr) { lv_timer_del(cb_status_tmr); cb_status_tmr = nullptr; }
-  cb_status_lbl = nullptr;
-  lv_obj_clean(cb_body);         // frees children (user_data is static, leak-free)
-  s_kp_field_n = 0;              // reset keypad-field cursor (D5)
-
-  rebuild_step_strip();
-  // NEXT is inert on step 5 (mirrors HTML cbNext early-return).
-  if (cb_btn_next) {
-    if (s_cb.step >= CB_N_STEPS - 1) lv_obj_add_state(cb_btn_next, LV_STATE_DISABLED);
-    else                              lv_obj_remove_state(cb_btn_next, LV_STATE_DISABLED);
-  }
-
-  switch (s_cb.step) {
-    case 0: cb_render_step1(); break;
-    case 1: cb_render_step2(); break;
-    case 2: cb_render_step3(); break;
-    case 3: cb_render_step4(); break;
-    case 4: cb_render_step5(); break;
-    default: break;
-  }
-  lv_obj_scroll_to_y(cb_body, 0, LV_ANIM_OFF);
-}
-
-static void cb_go(int step) {
-  if (step < 0) step = 0;
-  if (step > CB_N_STEPS - 1) step = CB_N_STEPS - 1;
-  s_cb.step = step;
-  render_custom_step();
-}
-
-static void on_cb_pill_clicked(lv_event_t* e) {
-  lv_obj_t* pill = lv_event_get_target_obj(e);
-  int idx = (int)(intptr_t)lv_obj_get_user_data(pill);
-  cb_go(idx);
-}
-static void on_cb_back(lv_event_t* e) { LV_UNUSED(e); cb_go(s_cb.step - 1); }
-static void on_cb_next(lv_event_t* e) {
-  LV_UNUSED(e);
-  if (s_cb.step >= CB_N_STEPS - 1) return;   // inert on step 5 (Apply buttons live in-body)
-  cb_go(s_cb.step + 1);
-}
-
-// Build the persistent CUSTOM-tab chrome: tappable step-strip pills + a
-// scrollable body container + a Back/Next bottom nav bar. Content per step is
-// produced by render_custom_step() / cb_render_step1..5().
-static void build_custom_tab(lv_obj_t* tab) {
-  lv_obj_clear_flag(tab, LV_OBJ_FLAG_SCROLLABLE);
-  lv_obj_set_style_pad_all(tab, 4, 0);
-  lv_obj_set_flex_flow(tab, LV_FLEX_FLOW_COLUMN);
-  lv_obj_set_flex_align(tab, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-  lv_obj_set_style_pad_row(tab, 4, 0);
-
-  // --- step strip (5 tappable pills, D14) ---
-  cb_stepstrip = lv_obj_create(tab);
-  lv_obj_set_size(cb_stepstrip, lv_pct(100), 30);
-  lv_obj_set_style_bg_opa(cb_stepstrip, LV_OPA_TRANSP, 0);
-  lv_obj_set_style_border_width(cb_stepstrip, 0, 0);
-  lv_obj_set_style_pad_all(cb_stepstrip, 0, 0);
-  lv_obj_set_style_pad_column(cb_stepstrip, 4, 0);
-  lv_obj_clear_flag(cb_stepstrip, LV_OBJ_FLAG_SCROLLABLE);
-  lv_obj_set_flex_flow(cb_stepstrip, LV_FLEX_FLOW_ROW);
-  lv_obj_set_flex_align(cb_stepstrip, LV_FLEX_ALIGN_SPACE_BETWEEN,
-                        LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-  static const char* kStepNames[CB_N_STEPS] = { "Channels", "Subtype", "Parameters", "Preview", "Apply" };
-  for (int i = 0; i < CB_N_STEPS; ++i) {
-    lv_obj_t* pill = lv_obj_create(cb_stepstrip);
-    lv_obj_set_flex_grow(pill, 1);
-    lv_obj_set_height(pill, 28);
-    lv_obj_set_style_radius(pill, 8, 0);
-    lv_obj_set_style_border_color(pill, lv_color_hex(COL_ACCENT), 0);
-    lv_obj_set_style_border_width(pill, 1, 0);
-    lv_obj_set_style_border_opa(pill, LV_OPA_40, 0);
-    lv_obj_set_style_pad_all(pill, 2, 0);
-    lv_obj_clear_flag(pill, LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_add_flag(pill, LV_OBJ_FLAG_CLICKABLE);
-    lv_obj_set_user_data(pill, (void*)(intptr_t)i);
-    lv_obj_add_event_cb(pill, on_cb_pill_clicked, LV_EVENT_CLICKED, NULL);
-    lv_obj_t* lbl = lv_label_create(pill);
-    lv_label_set_text_fmt(lbl, "%d", i + 1);
-    lv_obj_set_style_text_font(lbl, &lv_font_montserrat_12, 0);
-    lv_obj_center(lbl);
-    (void)kStepNames;   // names shown in the step body header; pills numbered to fit 480px
-  }
-
-  // --- scrollable per-step body (flex-grows to fill the middle) ---
-  cb_body = lv_obj_create(tab);
-  lv_obj_set_width(cb_body, lv_pct(100));
-  lv_obj_set_flex_grow(cb_body, 1);
-  lv_obj_set_style_bg_color(cb_body, lv_color_hex(COL_SUNKEN), 0);
-  lv_obj_set_style_bg_opa(cb_body, LV_OPA_COVER, 0);
-  lv_obj_set_style_border_color(cb_body, lv_color_hex(COL_ACCENT), 0);
-  lv_obj_set_style_border_width(cb_body, 1, 0);
-  lv_obj_set_style_border_opa(cb_body, LV_OPA_40, 0);
-  lv_obj_set_style_radius(cb_body, 8, 0);
-  lv_obj_set_style_pad_all(cb_body, 6, 0);
-  lv_obj_set_style_pad_row(cb_body, 4, 0);
-  lv_obj_set_flex_flow(cb_body, LV_FLEX_FLOW_COLUMN);
-  lv_obj_add_flag(cb_body, LV_OBJ_FLAG_SCROLLABLE);
-
-  // --- bottom nav: Back / Next (Apply buttons live IN step-5 body, D-fidelity) ---
-  lv_obj_t* nav = lv_obj_create(tab);
-  lv_obj_set_size(nav, lv_pct(100), 40);
-  lv_obj_set_style_bg_opa(nav, LV_OPA_TRANSP, 0);
-  lv_obj_set_style_border_width(nav, 0, 0);
-  lv_obj_set_style_pad_all(nav, 0, 0);
-  lv_obj_clear_flag(nav, LV_OBJ_FLAG_SCROLLABLE);
-  lv_obj_set_flex_flow(nav, LV_FLEX_FLOW_ROW);
-  lv_obj_set_flex_align(nav, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-
-  lv_obj_t* btnBack = lv_btn_create(nav);
-  lv_obj_set_size(btnBack, 140, 36);
-  lv_obj_add_style(btnBack, &style_btn, 0);
-  lv_obj_add_event_cb(btnBack, on_cb_back, LV_EVENT_CLICKED, NULL);
-  lv_obj_t* lb = lv_label_create(btnBack);
-  lv_label_set_text(lb, LV_SYMBOL_LEFT " Back");
-  lv_obj_set_style_text_font(lb, &lv_font_montserrat_14, 0);
-  lv_obj_center(lb);
-
-  cb_btn_next = lv_btn_create(nav);
-  lv_obj_set_size(cb_btn_next, 140, 36);
-  lv_obj_add_style(cb_btn_next, &style_btn, 0);
-  lv_obj_add_event_cb(cb_btn_next, on_cb_next, LV_EVENT_CLICKED, NULL);
-  lv_obj_t* ln = lv_label_create(cb_btn_next);
-  lv_label_set_text(ln, "Next " LV_SYMBOL_RIGHT);
-  lv_obj_set_style_text_font(ln, &lv_font_montserrat_14, 0);
-  lv_obj_center(ln);
-
-  s_cb_prev_step = -1;
-  render_custom_step();
 }
 
 #endif  // SIGGEN_HAS_DISPLAY
