@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""check_core_purity.py - purity rules P1-P10 for core/ (cycle 13, plan 13 section 6.11).
+"""check_core_purity.py - purity rules P1-P11 for core/ (cycle 13, plan 13 section 6.11).
 
 No argument:        run the self-test, then scan core/ (both must pass).
 --root <dir>:       scan that tree only.
@@ -23,11 +23,21 @@ FRAME_LIMIT = 512
 ALLOWED_SECTIONS = (".text", ".rodata", ".comment", ".note", ".eh_frame", ".group",
                     ".gnu.warning", ".gcc_except_table")
 
+# FreeRTOS and Arduino names (F9.1), as whole identifiers and as prefixes. Listed apart so the
+# self-test can iterate them; they are folded into P7_WHOLE and P7_PREFIX below.
+P7_RTOS_WORDS = ["TaskHandle_t", "QueueHandle_t", "SemaphoreHandle_t", "TimerHandle_t",
+                 "EventGroupHandle_t", "TickType_t", "BaseType_t", "UBaseType_t", "millis",
+                 "micros", "delay", "delayMicroseconds", "yield", "Serial", "String", "pinMode",
+                 "digitalWrite", "digitalRead", "pdTRUE", "pdFALSE", "pdPASS", "pdMS_TO_TICKS"]
+P7_RTOS_PREFIXES = ["xTask", "vTask", "uxTask", "ulTask", "xQueue", "vQueue", "uxQueue",
+                    "xSemaphore", "vSemaphore", "xTimer", "xEventGroup", "xPort", "vPort",
+                    "portMUX_", "portENTER_", "portEXIT_", "portMAX_", "taskENTER_", "taskEXIT_",
+                    "taskYIELD"]
 # P7. Prefix entries match the start of an identifier; the rest match a whole identifier.
 P7_PREFIX = ["ESP_", "esp_", "lv_", "LV_", "CONFIG_", "BOARD_", "gpio_", "__builtin_",
              "Arduino", "ARDUINO", "GPIO", "freertos", "FreeRTOS", "IRAM_ATTR", "DRAM_ATTR",
              "_Float", "__float", "_Decimal",
-             "__attribute", "__atomic_", "__sync_"]
+             "__attribute", "__atomic_", "__sync_"] + P7_RTOS_PREFIXES
 P7_WHOLE = ["malloc", "calloc", "realloc", "free", "new", "delete", "strdup", "strndup",
             "wcsdup", "aligned_alloc", "posix_memalign", "memalign", "valloc", "pvalloc",
             "alloca", "asprintf", "vasprintf", "getline", "getdelim", "realpath", "fopen",
@@ -35,7 +45,7 @@ P7_WHOLE = ["malloc", "calloc", "realloc", "free", "new", "delete", "strdup", "s
             "get_temporary_buffer", "stable_sort", "stable_partition", "inplace_merge",
             "float", "double", "float_t", "double_t",
             "virtual", "throw", "try", "catch", "printf", "thread_local", "mutable",
-            "asm", "__asm", "__asm__", "__declspec"]
+            "asm", "__asm", "__asm__", "__declspec"] + P7_RTOS_WORDS
 # Words that are banned only as a std:: name (std::string, std::function, std::map, std::vector).
 P7_STD = ["vector", "string", "function", "map"]
 
@@ -276,6 +286,23 @@ def p10(root, cpps, add):
         shutil.rmtree(tmp, ignore_errors=True)
 
 
+def p11(root, headers, add):
+    """P11: every header compiles on its own, with the core root as the only include path, so a
+    framework name in a header that no .cpp includes is still found."""
+    cxx = os.environ.get("CXX", "g++")
+    if shutil.which(cxx) is None:
+        add("<tools>", 0, "P11", "tool missing: " + cxx)
+        return
+    for rel in headers:
+        src = '#include "%s"\n' % os.path.realpath(os.path.join(root, rel))
+        r = subprocess.run([cxx, "-std=c++17", "-x", "c++", "-fsyntax-only", "-Wall", "-Wextra",
+                            "-Werror", "-I", root, "-"], input=src, stdout=subprocess.PIPE,
+                           stderr=subprocess.PIPE, universal_newlines=True)
+        if r.returncode != 0:
+            lines = [l for l in r.stderr.splitlines() if "error" in l] or r.stderr.splitlines() or ["failed"]
+            add(rel, 0, "P11", "does not compile standalone: " + lines[0].strip()[:200])
+
+
 def scan(root):
     """Return (violations, file_count). A violation is (path, line, rule, text)."""
     viol = []
@@ -315,6 +342,10 @@ def scan(root):
     cpps = [r for r in sources if r.endswith(".cpp")]
     if cpps:
         p10(root, cpps, add)
+    # P11
+    hdrs = [r for r in sources if r.endswith(".h")]
+    if hdrs:
+        p11(root, hdrs, add)
     return viol, len(sources)
 
 
@@ -455,6 +486,18 @@ def run_selftest():
                        ("ESP_LOGI", "inline void f() { ESP_LOGI(0, 0); }"),
                        ("std::string", "inline int f() { std::string s; return 0; }")]:
         expect_rule("P7 " + word, "P7", hdr(body))
+    # P7, FreeRTOS and Arduino names (F9.1): one row per whole word and per prefix
+    for word in P7_RTOS_WORDS:
+        expect_rule("P7 " + word, "P7", hdr("inline void f() { (void)%s; }" % word))
+    for pre in P7_RTOS_PREFIXES:
+        expect_rule("P7 " + pre + "*", "P7", hdr("inline void f() { %sX(); }" % pre))
+    # P11: a header no .cpp includes must compile on its own
+    expect_rule("P11 header with an undeclared type, no .cpp includes it", "P11",
+                hdr("void hook(TaskHandle_t h);"))
+    expect_rule("P11 header calling an undeclared function, no .cpp includes it", "P11",
+                hdr("inline uint32_t now() { return millis(); }"))
+    expect_clean("P11 header that compiles alone",
+                 hdr("inline uint32_t twice(uint32_t x) { return 2 * x; }"))
     # P8
     for lit in ["1.5", "1e3", "2.f", "0x1p3"]:
         expect_rule("P8 " + lit, "P8", hdr("constexpr int kX = int(%s);" % lit))

@@ -1,0 +1,46 @@
+{
+  "status": "ok",
+  "edits": [
+    "_1.Plans/16.Phase1b-UISplit-Executor_plan.md (rev 2, 1105 lines; new section 19 with one row per refuter finding)",
+    "_1.Plans/.cycle16-reports/acceptance.sh (rev 2: 59 checks + selftest; new DSP.0, R2.7, R2.8, B3.4, U4.5, U5.14, U5.15, E8.5, E8.6, E8.7; RE_BUILDER, RE_FRAMEWORK, RE_MGR rewritten; U5.9 fixed to 010f615)",
+    "_1.Plans/.cycle16-reports/A0b-architect.json (this file; A0-architect.json is the rev 1 record)"
+  ],
+  "interfaces_consumed": [
+    "_1.Plans/.cycle16-reports/refute-plan-races.md, refute-plan-removal.md, refute-plan-parity.md, refute-plan-board.md",
+    "everything listed in A0-architect.json",
+    "include/lv_conf.h (LV_USE_OS, LV_USE_LOG, LV_USE_SWITCH), lib/wifi_link/wifi_link.h (WifiLinkTelemetry), lib/dsl/Compiler.cpp (host malloc/free shim)",
+    "vendored LVGL 9.2.2 display/lv_display.h and tick/lv_tick.h"
+  ],
+  "deviations": [
+    "D10 (capture ring replaces the oldest) is WITHDRAWN: it rewrote a key a queued SelectNamed may point to and changed SELECT captured_* replies. The existing ring defect (F8) is kept as it is and goes to the user as U18. Consequence: from the fifth capture on, the first SAVED captured row carries the newest name (stated at user gate P6).",
+    "Display port redesigned (D4 rev 2): the board owns the LVGL runtime (uiRuntimeStart/Pump/Lock/Unlock, touchFineMoves, pixelAlloc); ports/board.h names no LVGL type; the shell creates no display, buffer, tick or input device. IClock and ILog are no longer UI dependencies; ports/IClock.h moves from G1 to G6.",
+    "Registry has no unfiltered accessor (D6 rev 2): registryStart(UiClass), offeredCount(kind), offeredAt(kind, i).",
+    "SavedList gains the index of the active entry so the UI resync is one read (D8 rev 2).",
+    "The write-only dsl_error path is deleted at G3 and not ported (D18); AppNotes.dsl_error stays, always empty.",
+    "Logic moved out of the platform file into host-compilable lib/app_exec (PatternDir, TelHooks) and ISRCOST into the core executor; src/exec_ports_esp.cpp is forwards only (D14, D15 rev 2).",
+    "IKeyValueStore still not landed this cycle (D12, unchanged from rev 1).",
+    "removal 5 (Android/HTML mock text) and removal 6 (LV_USE_SWITCH in include/lv_conf.h) are rejected for this cycle with reasons in section 19; lv_conf.h is frozen by K.1; no user question arises because no platformio.ini or lv_conf.h change is planned."
+  ],
+  "risks": [
+    "No loop A: every screen and touch statement is hardware-deferred.",
+    "A6: the differential harness (frozen manager and boot text against shims, one forked child per stream) is still an assumption; it is the first step of G6 with a stated fallback and cut 2.",
+    "A11: the facts about esp_lvgl_port / esp_lvgl_adapter behind the new UI runtime group are from memory, not checked against vendored source or Espressif documentation (nothing is vendored yet); verified in the Phase 2 spike.",
+    "F8 kept: SAVED shows a wrong name for the first capture after a fifth capture, and one table leaks per capture beyond four (as today).",
+    "S4 (tel over WiFi) is NOT-RUN unless the bench PC can join the board's WiFi; the hooks are then covered by native tests and the WAVE cursor only.",
+    "Cycle size: cut line after B5 unchanged.",
+    "Section 10 flash and RAM figures come from nm symbol sizes, not from a build."
+  ],
+  "verification": [
+    "bash -n _1.Plans/.cycle16-reports/acceptance.sh -> exit 0",
+    "acceptance.sh selftest -> selftest pass=36 fail=0",
+    "acceptance.sh ISR.1 -> count=0; ISR.2 -> count=0; ISR.3 -> 403754d0 0000007a T ...onAlarm...; ISR.4 -> .iram0.text 83071",
+    "acceptance.sh K.1 -> count=0; K.2 -> count=0; K.3 -> count=0; K.4 -> empty; K.5 -> 29 names",
+    "acceptance.sh red counts on 010f615 (rev 2 script): C1.1=0 (lvgl_names=0) C1.2=6 C1.3=0 C1.4=0 C1.5=0 C1.6=0 R2.1=370 R2.2=3 R2.3=59 R2.5=3 R2.6=8 R2.7=12 R2.8=35 DSP.0=0 (control) B3.1=7 B3.2=0 B3.3=0 B3.4=12 U4.1=12 U4.2=0 U4.3=0 U4.4=3 U4.5=0 U5.1=14 absent U5.2=45 U5.3=0 U5.3b=6 U5.4=27 U5.5=7 U5.6=9 U5.7=0/0 U5.8=dropped 0 added 23 (control) U5.9=32 U5.10=35 U5.11=11 U5.12=0 U5.13=3 U5.14=0/0/0 U5.15=0/0/0 E6.1=21 E6.3=1/1 E8.1=69 (main_lines=1181) E8.2=0 (control) E8.3=3/26/29 E8.4=0 E8.5=1055>1028 E8.6=0 (file absent) E8.7=13",
+    "grep in vendored LVGL 9.2.2: lv_display_get_default (lv_display.h:112), lv_display_get_horizontal_resolution (:174), lv_display_get_vertical_resolution (:181), lv_tick_get (lv_tick.h:48) -> present",
+    "include/lv_conf.h: LV_USE_OS LV_OS_FREERTOS (:93), LV_USE_LOG 0 (:278), LV_USE_SWITCH 1 (:660); lv_switch used only at ui_lvgl.cpp:2805 (builder)",
+    "tools/run_pipeline.sh --logic / --firmware -> NOT-RUN by the architect (no source changed)",
+    "Loop A -> NOT-RUN: not built (Phase 2); Loop B -> NOT-RUN: not built (Phases 5-6)",
+    "Differential harness feasibility (A6) -> NOT-RUN: not attempted by the architect",
+    "Display, touch, SAVED category on the panel, WAVE reopen, tel over WiFi, signal timing, LittleFS backup, bench S0-S7 and S-BOOT -> hardware-deferred"
+  ]
+}

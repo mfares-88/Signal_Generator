@@ -1,4 +1,6 @@
 # name | compile flags, or the word python | sources or script | run arguments (optional)
+# cycle 16 (G7): the harness proof first
+test_ref16_harness      | -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -DDSL_LEXER_TEST_HOST -DDSL_HOST_TEST -Icore -Iports -Itest -Itest/reference/frozen16 -Itest/reference/frozen16/shim -Isrc -Ilib/ui_lvgl -Ilib/patterns -Ilib/ckp_gen -Ilib/dsl -Ilib/storage -Ilib/sweep -Ilib/ckp_capture | test/test_ref16_harness.cpp test/reference/ref16_manager.cpp test/reference/ref16_shims.cpp test/reference/frozen16/world16.cpp core/app_core/AppState.cpp core/app_core/Saved.cpp lib/patterns/PatternLibrary.cpp lib/dsl/Lexer.cpp lib/dsl/Parser.cpp lib/dsl/Validator.cpp lib/dsl/Compiler.cpp
 test_dsl_lexer             | -DDSL_LEXER_TEST_HOST -Ilib/dsl | test/test_dsl_lexer.cpp lib/dsl/Lexer.cpp
 test_dsl_validator         | -DDSL_LEXER_TEST_HOST -DDSL_HOST_TEST -Ilib/dsl -Ilib/ckp_gen | test/test_dsl_validator.cpp lib/dsl/Lexer.cpp lib/dsl/Parser.cpp lib/dsl/Validator.cpp lib/dsl/Compiler.cpp
 test_dsl_compiler          | -DDSL_LEXER_TEST_HOST -DDSL_HOST_TEST -Ilib/dsl -Ilib/ckp_gen | test/test_dsl_compiler.cpp lib/dsl/Lexer.cpp lib/dsl/Parser.cpp lib/dsl/Validator.cpp lib/dsl/Compiler.cpp
@@ -37,3 +39,14 @@ test_app_dispatch_diff  | -O1 -g -fsanitize=address,undefined -fno-sanitize-reco
 test_board_jc4827w543   | -O2 -Iports -Itest | test/test_board_jc4827w543.cpp boards/jc4827w543/board_jc4827w543.cpp
 test_gen_log            | -O2 -Iports -Ilib/ckp_gen -Itest | test/test_gen_log.cpp lib/ckp_gen/GenLog.cpp
 test_ref_golden_check   | -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -Icore -Itest -Itest/reference/frozen -Itest/reference/shim -Ilib/patterns -Ilib/ckp_gen | test/ref_golden_check.cpp test/reference/ref_world.cpp test/reference/ref_serial_cli.cpp test/reference/ref_cmd_dispatch.cpp lib/patterns/PatternLibrary.cpp
+# cycle 16 (G1)
+test_app_ui_policy      | -O2 -Icore -Itest | test/test_app_ui_policy.cpp core/app_core/UiPolicy.cpp
+test_app_saved          | -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -Icore -Itest | test/test_app_saved.cpp core/app_core/Saved.cpp
+test_ui_registry        | -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -Icore -Ilib/ui_lvgl -Itest | test/test_ui_registry.cpp lib/ui_lvgl/Registry.cpp core/app_core/UiPolicy.cpp
+# cycle 16 (G7)
+test_exec_bind          | -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -Icore -Iports -Ilib/app_exec -Ilib/patterns -Ilib/ckp_gen | test/test_exec_bind.cpp lib/app_exec/ExecBind.cpp lib/patterns/PatternLibrary.cpp
+test_exec_log           | -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -Icore -Iports -Ilib/app_exec -Ilib/ckp_gen | test/test_exec_log.cpp lib/app_exec/ExecLog.cpp
+test_tel_hooks          | -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -Icore -Iports -Ilib/app_exec -Ilib/wifi_link | test/test_tel_hooks.cpp lib/app_exec/TelHooks.cpp
+test_exec_patterns      | -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -DDSL_LEXER_TEST_HOST -DDSL_HOST_TEST -Icore -Iports -Ilib/app_exec -Ilib/patterns -Ilib/ckp_gen -Ilib/dsl | test/test_exec_patterns.cpp lib/app_exec/PatternDir.cpp lib/app_exec/ExecBind.cpp core/app_core/Saved.cpp core/app_core/AppState.cpp lib/patterns/PatternLibrary.cpp lib/dsl/Lexer.cpp lib/dsl/Parser.cpp lib/dsl/Validator.cpp lib/dsl/Compiler.cpp
+test_app_executor       | -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -Icore | test/test_app_executor.cpp core/app_core/Executor.cpp core/app_core/AppState.cpp
+test_app_executor_diff  | -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -DDSL_LEXER_TEST_HOST -DDSL_HOST_TEST -Icore -Iports -Itest -Itest/reference/frozen16 -Itest/reference/frozen16/shim -Isrc -Ilib/ui_lvgl -Ilib/patterns -Ilib/ckp_gen -Ilib/dsl -Ilib/storage -Ilib/sweep -Ilib/ckp_capture -Ilib/app_exec | test/test_app_executor_diff.cpp test/reference/ref16_manager.cpp test/reference/ref16_shims.cpp test/reference/frozen16/world16.cpp core/app_core/Executor.cpp core/app_core/AppState.cpp core/app_core/Saved.cpp lib/app_exec/ExecBind.cpp lib/app_exec/ExecLog.cpp lib/app_exec/PatternDir.cpp lib/patterns/PatternLibrary.cpp lib/dsl/Lexer.cpp lib/dsl/Parser.cpp lib/dsl/Validator.cpp lib/dsl/Compiler.cpp | 250 200

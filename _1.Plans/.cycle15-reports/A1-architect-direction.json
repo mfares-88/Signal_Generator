@@ -1,0 +1,53 @@
+{
+  "status": "ok",
+  "edits": [
+    "_1.Plans/15.a.WaveformEditor-DSLRemoval_proposal.md (new: decision record, DSL dependency map, removal gates R0-R7, editor architecture, capability gate, master-plan replacement text, cycle 16 scope, assumptions, risks, questions)",
+    "_1.Plans/.cycle15-reports/A1-architect-direction.json (this file)"
+  ],
+  "interfaces_consumed": [
+    "AGENTS.md section 2 (no board ifdef in core or screens; UI sends Commands, reads AppState)",
+    "_1.Plans/11.Master-Execution_plan.md sections 2, 3, 5, 6, 8, 9",
+    "_1.Plans/15.Phase1a-AppCore-Ports-StorageSplit_plan.md section 15.4; _2.Outcomes/15.Phase1a-AppCore-Ports-StorageSplit_outcome.md",
+    "_1.Plans/13.Phase3-Signal-Core_plan.md section 6.12 and follow-ups FU-1, FU-2, FU-8, FU-10",
+    "_1.Plans/8.Edge-Engine-Modular-Refactor_proposal.md sections 5 and 15; _1.Plans/9.Agentic-Verification-Loop_proposal.md section 2",
+    "core/app_core/Command.h, AppState.h, Dispatch.h, Dispatch.cpp; ports/board.h, ports/AppBus.h",
+    "core/sig_model/Profile.h, EdgeEvent.h; core/sig_compile/Compile.h, Events.h; core/sig_codec/Record.h",
+    "lib/dsl/*, lib/storage/PatternStorage.*, lib/ui_lvgl/ui_lvgl.cpp, src/main.cpp, src/app_bus.cpp, lib/app_host/AppHost.cpp, lib/wifi_link/*",
+    "test/native_tests.manifest, test/app_golden.h, test/test_dsl_profile_parity.cpp, test/reference/**",
+    "partitions_signalgen.csv, platformio.ini (read only)",
+    ".pio/build/esp32-s3-n4r8/firmware.elf and object files of the cycle-15 build (sizes)"
+  ],
+  "deviations": [
+    "Contract signatures in section 3 (core/sig_edit, UiPolicy, ScreenDesc, BoardCaps.display_diag_mm) are proposed, not frozen; no contract file or port header was edited because the task is a direction study with no code changes",
+    "Acceptance tests are given as commands for the DSL removal (section 2.6) only; Phase E, 5, 6 and 8a get gate statements, their commands belong to those cycles' plans",
+    "Recommends moving IRecordStore from cycle 16 (plan 15 section 15.4) to Phase 5: after the DSL removal nothing stores records until the pack file exists",
+    "Recommends rewording master section 2 row 'Compiler' (one compiler source, also built to WebAssembly for the Studio preview); that row is marked 'do not reopen without the user' and is raised as Q3",
+    "Budget figures for the editor (P4 flash and RAM, wasm size) are estimates; only the removal savings are derived from measured object and symbol sizes"
+  ],
+  "risks": [
+    "Authoring gap: from cycle 16 until Phase 5/6 the device has the 64 built-ins and capture only (R-9, Q1)",
+    "Emscripten is not installed here and its availability in cloud sessions is unverified (assumption AS1); fallback is a TypeScript mirror held to the same fixtures",
+    "ESP-IDF Kconfig-to-CMake source selection is stated from experience, not checked against vendored source or Espressif documentation in this run (assumption AS9)",
+    "Cycle 16 scope grows (removal + UI split + executor); cut line stated in section 8 K3",
+    "Dropping the removed serial words from the verb recogniser would turn them into batched legacy opcodes that can change the saved pattern (invariant I2, acceptance A5, mutant A8)",
+    "The class boundary 1024x600 px / 170 mm and LVGL canvas redraw rate at 1280x800 can only be confirmed in loop A and on the P4 (assumptions AS5, AS6)",
+    "Saved /patterns/*.dsl files become unreadable by the firmware (left on flash, backup command given; Q2)"
+  ],
+  "verification": [
+    "grep -rIilE dsl (repo, excluding .pio, graphify-out, node_modules, .git): per-file counts used for the dependency map: PASS (list produced)",
+    "A3 red run at 010f615: grep -rnIiE 'dsl' src lib core ports boards --include=*.cpp --include=*.h | grep -vE 'dsl_error|kDslErrorLen|notesSetDslError' | wc -l -> 213 (target after removal: 0)",
+    "A4 red run: xtensa-esp-elf-nm -C .pio/build/esp32-s3-n4r8/firmware.elf | grep -cE 'dslCompile|Lexer::|cb_render_step|PatternStorage::' -> 17 (target: 0)",
+    "A5 today: grep -cE '\"COMPILE\"|\"SAVE\"|\"LOAD\"|\"DELETE\"' core/app_core/Dispatch.cpp -> 6",
+    "A2 red run: test ! -d lib/dsl && test ! -e lib/storage/PatternStorage.cpp && test ! -e test/test_dsl_compiler.cpp; echo $? -> 1 (target: 0)",
+    "xtensa-esp-elf-size on the cycle-15 objects: lib/dsl Compiler 4822 + Validator 2103 + Lexer 1730 + Parser 5055 text (80 bss); PatternStorage 4218 text; ui_lvgl.cpp.o 42666 text, 15802 bss",
+    "xtensa-esp-elf-nm -S on firmware.elf: cb_draw_waveform()::vbuf 4096 B bss, cb_compiled_stats()::scratch 4096 B bss, s_cb 612 B data",
+    "grep -rn 'dslError|wlDslError' src lib -> main.cpp:974, main.cpp:1007, wifi_link.h:40 only (hook never read by wifi_link.cpp)",
+    "grep for PatternStorage:: callers outside lib/storage -> main.cpp saveDsl x2, loadDsl, deletePattern; AppHost.cpp static_assert (listPatterns, saveCompiledCache, loadCompiledCache have no caller)",
+    "grep -vcE '^\\s*#|^\\s*$' test/native_tests.manifest -> 29 entries",
+    "python3 test/check_core_purity.py -> core-purity-selftest: 58 checks, 0 failure(s); core-purity: 22 files, 0 violation(s)",
+    "which emcc em++ clang -> not found; node --version -> v22.22.1",
+    "git log -1 -> 010f615 (tree clean at start); firmware.bin 1,616,784 B equals the cycle-15 outcome figure",
+    "tools/run_pipeline.sh (loops A, B, C, D): NOT-RUN - direction study, no code or test changed",
+    "Serial replies of the removed verbs (A9), two-tab LCD (A10), partition backup with esptool read_flash, touch editor on the 10.1 inch panel, LIVE APPLY on the PicoScope: hardware-deferred"
+  ]
+}

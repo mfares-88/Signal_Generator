@@ -29,6 +29,9 @@
 #include <stdint.h>
 
 #include "NvsSchema.h"
+#include "app_core/Executor.h"   // app::Settings (cycle 16, plan 16 §6.10)
+
+namespace ports { struct ILog; struct IClock; }
 
 namespace NvsStore {
 
@@ -52,6 +55,12 @@ static constexpr uint32_t DEFAULT_SWEEP_INTERVAL_US = 1000;
 static constexpr size_t PATTERN_KEY_BUFLEN = 64;
 
 // ---- Lifecycle ----------------------------------------------------------
+
+// Ports (cycle 16, plan 16 §6.10): every text line of this module is one log->write of the bytes
+// Serial printed before, and the RPM debounce reads clock->nowMs(). Call once, before begin(),
+// from the task that runs setup(). nullptr log: the text is dropped. nullptr clock: the debounced
+// RPM commits at the next tickRpmDebounce().
+void setPorts(ports::ILog* log, ports::IClock* clock);
 
 // Initialize nvs_flash (once globally) and open the `siggen` namespace.
 // Performs schema-version check + migration. Safe to call multiple times.
@@ -117,16 +126,10 @@ bool getSweep(uint16_t* low_rpm, uint16_t* high_rpm, uint8_t* mode,
 
 // The persisted configuration as one record (cycle 15, plan 15 D9). The
 // manager task owns the one live instance; other tasks read the values they
-// need from app::AppState.
-struct Settings {
-  char     pattern_key[PATTERN_KEY_BUFLEN];
-  uint32_t rpm;
-  uint8_t  invert_mask;
-  uint16_t sweep_low_rpm;
-  uint16_t sweep_high_rpm;
-  uint8_t  sweep_mode;
-  uint32_t sweep_interval_us;
-};
+// need from app::AppState. Since cycle 16 it is app::Settings (the executor's
+// record, the same seven fields in the same order).
+using Settings = app::Settings;
+static_assert(sizeof(Settings::pattern_key) == PATTERN_KEY_BUFLEN, "Settings key size");
 
 // Fills *out from NVS; a missing key takes its DEFAULT_*. Prints the "[NVS] loaded: …" line.
 void loadAll(Settings* out);

@@ -1,0 +1,10 @@
+# Cycle 16 plan refuter: ownership-races (saved by orchestrator)
+
+Holds: SAVED snapshot (manager writes, UI copies under state mutex, selection sends owned key re-checked by findByKey); engine copies table into its own buffer under lock (TableCkpGenerator.cpp:438) so D9 free-after-setActiveTable is safe; capture tables from heap_caps_malloc/malloc (CaptureRecorder.cpp:120-121); WiFi list / hostLegacyPattern never read user .table; clock call in apply() after gptimer_stop; G5a/b/c disjoint files, sequential.
+
+1. MAJOR (verified by reading) — D10 / §6.6 item 5: ring slot reused in place; SelectNamed carries a key pointer the sender does not own (hostResolveKey returns p->name_key, AppHost.cpp:57; key_equal matches pointer identity first, PatternLibrary.cpp:35). WiFi CaptureStop queued; serial SELECT captured_1000 resolves to slot pointer P and queues behind; manager CaptureStop overwrites P with captured_9000 and registers it; SelectNamed(P) plays the NEW capture, reply already OK. Before D10 the 5th registration was refused, so P still reached the old table. MW3 covers only replacing the active entry.
+2. MAJOR (plausible) — D11 / §6.5 readActiveTable: WAVE copy buffer allocated with the canvas, canvas freed on every WAVE close (ui_lvgl.cpp:2151); plan does not reset have_seq on reallocation → reopen with no pattern change draws lanes from uninitialised PSRAM. User gate P9 only checks after a pattern change.
+3. minor (plausible) — order of ui_update_saved vs publishActive/commitState not fixed; UI reads saved list and state under two locks → dropdown can stay on a stale row (LoadDsl path); events not re-sent (D2).
+4. minor (plausible) — §6.10 G8: call order / null policy for setClock and NvsStore::setPorts unspecified; boot applyChecked (main.cpp:1111) and NvsStore::begin/loadAll (1036-1039) run early → null deref or lost [NVS] boot lines (breaks S1/S3 byte compare).
+5. minor — §12: B3 called flashable while weak WAVE hook still reads gActivePattern->table without a lock (ui_lvgl.cpp:1929-1993) — pre-existing race; I8 cannot hold until G4.
+6. minor — I11 says G5 barrier for two agents; §5/§7 say three.

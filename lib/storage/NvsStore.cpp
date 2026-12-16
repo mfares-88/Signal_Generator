@@ -12,11 +12,39 @@
 #include <stdio.h>
 #include <string.h>
 
-#include <Arduino.h>            // Serial (logging only)
+#include <stdarg.h>
+
+#include "IClock.h"
+#include "ILog.h"
 #include "nvs.h"
 #include "nvs_flash.h"
 
 namespace {
+
+// Ports (cycle 16, plan 16 §6.10), set once by setPorts() before begin().
+ports::ILog*   s_log   = nullptr;
+ports::IClock* s_clock = nullptr;
+
+// One formatted write of the bytes the serial printf of cycle 15 wrote (Print::vprintf formats
+// the whole line, then makes one write). Every line of this file fits the buffer: the longest is
+// the "loaded" line with a 63-character key, under 160 bytes.
+void logf(const char* fmt, ...) {
+    if (s_log == nullptr) return;
+    char buf[256];
+    va_list ap;
+    va_start(ap, fmt);
+    const int n = vsnprintf(buf, sizeof buf, fmt, ap);
+    va_end(ap);
+    if (n <= 0) return;
+    s_log->write(buf, ((size_t)n < sizeof buf) ? (size_t)n : sizeof buf - 1);
+}
+
+// A fixed text, written as given (a former println text carries its CR LF).
+void logText(const char* text) {
+    if (s_log != nullptr) s_log->write(text, strlen(text));
+}
+
+uint32_t nowMs() { return (s_clock != nullptr) ? s_clock->nowMs() : 0u; }
 
 // ESP-IDF NVS namespace identifier (max 15 chars + NUL).
 constexpr const char* kNs = "siggen";
@@ -90,7 +118,7 @@ bool openRw(nvs_handle_t* h) {
     if (!s_ready) return false;
     esp_err_t e = nvs_open(kNs, NVS_READWRITE, h);
     if (e != ESP_OK) {
-        Serial.printf("[NVS] nvs_open(siggen, RW) failed: 0x%x\n", (unsigned)e);
+        logf("[NVS] nvs_open(siggen, RW) failed: 0x%x\n", (unsigned)e);
         return false;
     }
     return true;
@@ -102,7 +130,7 @@ bool openRo(nvs_handle_t* h) {
     if (e != ESP_OK) {
         // ESP_ERR_NVS_NOT_FOUND is normal on first boot — quietly bail.
         if (e != ESP_ERR_NVS_NOT_FOUND) {
-            Serial.printf("[NVS] nvs_open(siggen, RO) failed: 0x%x\n", (unsigned)e);
+            logf("[NVS] nvs_open(siggen, RO) failed: 0x%x\n", (unsigned)e);
         }
         return false;
     }
@@ -113,7 +141,7 @@ bool commitAndClose(nvs_handle_t h, const char* tag) {
     esp_err_t e = nvs_commit(h);
     nvs_close(h);
     if (e != ESP_OK) {
-        Serial.printf("[NVS] commit failed (%s): 0x%x\n", tag, (unsigned)e);
+        logf("[NVS] commit failed (%s): 0x%x\n", tag, (unsigned)e);
         return false;
     }
     return true;
@@ -126,7 +154,7 @@ bool nvsSetU8(const char* key, uint8_t v) {
     if (!openRw(&h)) return false;
     esp_err_t e = nvs_set_u8(h, key, v);
     if (e != ESP_OK) {
-        Serial.printf("[NVS] set_u8(%s) failed: 0x%x\n", key, (unsigned)e);
+        logf("[NVS] set_u8(%s) failed: 0x%x\n", key, (unsigned)e);
         nvs_close(h);
         return false;
     }
@@ -138,7 +166,7 @@ bool nvsSetU16(const char* key, uint16_t v) {
     if (!openRw(&h)) return false;
     esp_err_t e = nvs_set_u16(h, key, v);
     if (e != ESP_OK) {
-        Serial.printf("[NVS] set_u16(%s) failed: 0x%x\n", key, (unsigned)e);
+        logf("[NVS] set_u16(%s) failed: 0x%x\n", key, (unsigned)e);
         nvs_close(h);
         return false;
     }
@@ -150,7 +178,7 @@ bool nvsSetU32(const char* key, uint32_t v) {
     if (!openRw(&h)) return false;
     esp_err_t e = nvs_set_u32(h, key, v);
     if (e != ESP_OK) {
-        Serial.printf("[NVS] set_u32(%s) failed: 0x%x\n", key, (unsigned)e);
+        logf("[NVS] set_u32(%s) failed: 0x%x\n", key, (unsigned)e);
         nvs_close(h);
         return false;
     }
@@ -161,6 +189,11 @@ bool nvsSetU32(const char* key, uint32_t v) {
 
 namespace NvsStore {
 
+void setPorts(ports::ILog* log, ports::IClock* clock) {
+    s_log   = log;
+    s_clock = clock;
+}
+
 bool begin() {
     if (s_ready) return true;
 
@@ -170,12 +203,12 @@ bool begin() {
             // Partition is corrupt or was written by a newer IDF. Erase
             // and retry — this is the standard ESP-IDF recovery path and
             // matches our "never block boot" rule.
-            Serial.println("[NVS] flash needs erase; reformatting");
+            logText("[NVS] flash needs erase; reformatting\r\n");
             nvs_flash_erase();
             e = nvs_flash_init();
         }
         if (e != ESP_OK) {
-            Serial.printf("[NVS] nvs_flash_init failed: 0x%x\n", (unsigned)e);
+            logf("[NVS] nvs_flash_init failed: 0x%x\n", (unsigned)e);
             return false;
         }
         s_flash_inited = true;
@@ -184,7 +217,7 @@ bool begin() {
     nvs_handle_t h;
     esp_err_t e = nvs_open(kNs, NVS_READWRITE, &h);
     if (e != ESP_OK) {
-        Serial.printf("[NVS] open(siggen) failed: 0x%x\n", (unsigned)e);
+        logf("[NVS] open(siggen) failed: 0x%x\n", (unsigned)e);
         return false;
     }
 
@@ -201,36 +234,36 @@ bool begin() {
     const nvs_schema::SettleResult r = nvs_schema::settle(store, a, stored);
 
     if (!r.ok) {
-        Serial.printf("[NVS] schema step %d failed; will retry at next boot\n",
+        logf("[NVS] schema step %d failed; will retry at next boot\n",
                       (int)r.failed_step);
     } else {
         switch (a) {
             case nvs_schema::Action::Stamp:
-                Serial.printf("[NVS] no schema_ver: stamped v%u; erased %u retired keys; "
+                logf("[NVS] no schema_ver: stamped v%u; erased %u retired keys; "
                               "stored keys, if any, are read\n",
                               (unsigned)SCHEMA_VERSION, (unsigned)r.erased);
                 break;
             case nvs_schema::Action::Current:
                 if (r.erased != 0) {
-                    Serial.printf("[NVS] schema v%u: erased %u retired keys left by an "
+                    logf("[NVS] schema v%u: erased %u retired keys left by an "
                                   "older firmware\n",
                                   (unsigned)SCHEMA_VERSION, (unsigned)r.erased);
                 }
                 break;
             case nvs_schema::Action::Migrate:
-                Serial.printf("[NVS] schema v%u -> v%u: erased %u of %u retired keys; "
+                logf("[NVS] schema v%u -> v%u: erased %u of %u retired keys; "
                               "pattern, rpm, invert and sweep keys kept\n",
                               (unsigned)stored, (unsigned)SCHEMA_VERSION,
                               (unsigned)r.erased, (unsigned)nvs_schema::kRetiredKeyCount);
                 break;
             case nvs_schema::Action::Newer:
-                Serial.printf("[NVS] schema v%u is newer than this firmware (v%u): stored "
+                logf("[NVS] schema v%u is newer than this firmware (v%u): stored "
                               "version left unchanged; known keys are read, unknown keys "
                               "ignored\n",
                               (unsigned)stored, (unsigned)SCHEMA_VERSION);
                 break;
             case nvs_schema::Action::Untouched:
-                Serial.printf("[NVS] schema_ver read error 0x%x: nothing written; known "
+                logf("[NVS] schema_ver read error 0x%x: nothing written; known "
                               "keys are read\n",
                               (unsigned)ve);
                 break;
@@ -261,7 +294,7 @@ bool begin() {
     else { snprintf(m_txt, sizeof(m_txt), "%d", s_migrated_from); }
     if (retired_unknown) { strcpy(k_txt, "?"); }
     else { snprintf(k_txt, sizeof(k_txt), "%u", retired_present); }
-    Serial.printf("[NVS] schema v%s mig_from=%s retired_keys=%s\n",
+    logf("[NVS] schema v%s mig_from=%s retired_keys=%s\n",
                   v_txt, m_txt, k_txt);
 
     nvs_close(h);
@@ -282,7 +315,7 @@ bool setPatternKey(const char* key) {
     if (!openRw(&h)) return false;
     esp_err_t e = nvs_set_str(h, kKeyPatternKey, key);
     if (e != ESP_OK) {
-        Serial.printf("[NVS] set_str(pattern_key) failed: 0x%x\n", (unsigned)e);
+        logf("[NVS] set_str(pattern_key) failed: 0x%x\n", (unsigned)e);
         nvs_close(h);
         return false;
     }
@@ -330,13 +363,14 @@ bool getRpm(uint32_t* out) {
 void setRpmDebounced(uint32_t rpm) {
     s_pending_rpm       = rpm;
     s_rpm_pending       = true;
-    s_rpm_last_touch_ms = millis();
+    s_rpm_last_touch_ms = nowMs();
 }
 
 void tickRpmDebounce() {
     if (!s_rpm_pending) return;
-    const uint32_t now = millis();
-    if ((now - s_rpm_last_touch_ms) >= kRpmDebounceMs) {
+    const uint32_t now = nowMs();
+    // No clock: the debounce cannot measure the quiet time, so the value commits at once.
+    if (s_clock == nullptr || (now - s_rpm_last_touch_ms) >= kRpmDebounceMs) {
         const uint32_t v = s_pending_rpm;
         // Clear the flag first so a concurrent setRpmDebounced() during
         // the NVS commit re-arms cleanly instead of being lost.
@@ -372,7 +406,7 @@ bool setSweep(uint16_t low_rpm, uint16_t high_rpm, uint8_t mode,
     esp_err_t e3 = nvs_set_u8 (h, kKeySweepMode,     mode);
     esp_err_t e4 = nvs_set_u32(h, kKeySweepInterval, interval_us);
     if (e1 != ESP_OK || e2 != ESP_OK || e3 != ESP_OK || e4 != ESP_OK) {
-        Serial.printf("[NVS] setSweep partial fail: 0x%x 0x%x 0x%x 0x%x\n",
+        logf("[NVS] setSweep partial fail: 0x%x 0x%x 0x%x 0x%x\n",
                       (unsigned)e1, (unsigned)e2, (unsigned)e3, (unsigned)e4);
         nvs_close(h);
         return false;
@@ -428,7 +462,7 @@ void loadAll(Settings* out) {
         out->sweep_interval_us = DEFAULT_SWEEP_INTERVAL_US;
     }
 
-    Serial.printf("[NVS] loaded: key='%s' rpm=%u inv=0x%02x sweep=(%u,%u,m=%u,%u)\n",
+    logf("[NVS] loaded: key='%s' rpm=%u inv=0x%02x sweep=(%u,%u,m=%u,%u)\n",
                   out->pattern_key, (unsigned)out->rpm, (unsigned)out->invert_mask,
                   (unsigned)out->sweep_low_rpm, (unsigned)out->sweep_high_rpm,
                   (unsigned)out->sweep_mode, (unsigned)out->sweep_interval_us);

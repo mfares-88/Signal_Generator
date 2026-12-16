@@ -28,3 +28,11 @@ bool littleFsSmokeTest();
 #ifdef __cplusplus
 }
 #endif
+
+#ifdef __cplusplus
+namespace ports { struct ILog; }
+// Log port of this module (cycle 16, plan 16 §6.10): every text line is one log->write of the
+// bytes Serial printed before. Call once, before initLittleFS(), from the task that runs setup().
+// nullptr (the default) drops the text.
+void littleFsSetLog(ports::ILog* log);
+#endif

@@ -1,0 +1,39 @@
+
+[serd 19:39:59] > CAPTURE START
+OK
+
+[serd 19:40:00] > CAPTURE STOP
+OK
+
+[serd 19:40:02] > CAPTURE START
+OK
+
+[serd 19:40:03] > CAPTURE STOP
+OK
+
+[serd 19:40:05] > CAPTURE START
+OK
+
+[serd 19:40:06] > CAPTURE STOP
+OK
+
+[serd 19:40:08] > CAPTURE START
+OK
+
+[serd 19:40:09] > CAPTURE STOP
+OK
+
+[serd 19:40:11] > CAPTURE START
+OK
+
+[serd 19:40:12] > CAPTURE STOP
+OK
+
+[serd 19:40:14] > CAPTURE START
+OK
+
+[serd 19:40:15] > CAPTURE STOP
+OK
+
+[serd 19:40:17] > STAT
+STAT run=1 rpm=2100 base=2100 pat=scratch_dsl inv=0x00 sweep=0 per=285714 stall=0 stalled=0 rej=0 edge=3 nvs=3 from=2 stk=5780

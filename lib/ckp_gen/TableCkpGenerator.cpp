@@ -9,7 +9,7 @@
 #include "GenLog.h"   // genLog(): every [gen] line goes to the log port (cycle 15, D13)
 #include "board.h"    // board::outputPinRefusal(): the board file owns the pin rules (D12)
 
-#include <Arduino.h>   // micros() in apply()
+#include "IClock.h"    // nowUs() in apply() (cycle 16, plan 16 §6.10)
 #include <esp_attr.h>
 #include <esp_err.h>
 
@@ -40,6 +40,13 @@ static_assert(slot_period::planPeriod(slot_period::kPlaceholderTicks).valid, "pl
 static ports::ILog* s_log = nullptr;
 
 void TableCkpGenerator::setLog(ports::ILog* log) { s_log = log; }
+
+// Clock of apply() (cycle 16, plan 16 §6.10): a file-scope pointer like s_log, so the object
+// layout read by the ISR does not change (I1). Written once by setClock() before begin().
+// nullptr: apply() stores 0 as the cycle start.
+static ports::IClock* s_clock = nullptr;
+
+void TableCkpGenerator::setClock(ports::IClock* clock) { s_clock = clock; }
 
 // The board file decides which pins may be driven (ports/board.h). The line printed for a
 // refused pin is the one the rules printed when they lived in this file.
@@ -443,7 +450,7 @@ GenError TableCkpGenerator::applyR(const PatternRef &ref, uint32_t rpm) {
     // never sees a span that does not belong to the table.
     _table_degrees = degrees;
     _edge_counter = 0;
-    _cycle_start_us = (uint32_t)micros();
+    _cycle_start_us = (s_clock != nullptr) ? s_clock->nowUs() : 0u;
     _cycle_duration_us = 0;
     _last_rpm = rpm;
     _window_max_ticks = ticks;

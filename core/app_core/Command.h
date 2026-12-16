@@ -26,7 +26,8 @@ enum class CmdType : uint8_t {
   SaveSettings,   // no payload
   ReadUserDsl,    // u.read: name borrowed; dst/cap lent by the adapter (the core leaves them 0).
                   // On Ok, CallResult.text is owned by the caller
-  DeleteUser      // u.name borrowed
+  DeleteUser,     // u.name borrowed
+  SelectSaved     // u.text: owned pattern key (the executor frees it). Sent by the UI only
 };
 
 struct SweepArgs {

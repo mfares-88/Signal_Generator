@@ -1,0 +1,126 @@
+
+[serd 19:39:30] > COMPILE 1,C,S,1/2,2
+OK
+
+[serd 19:39:32] > SELECT sixty_minus_two
+OK
+
+[serd 19:39:32] > SELECT scratch_dsl
+OK
+
+[serd 19:39:33] > SELECT sixty_minus_two
+OK
+
+[serd 19:39:33] > SELECT scratch_dsl
+OK
+
+[serd 19:39:34] > SELECT sixty_minus_two
+OK
+
+[serd 19:39:34] > SELECT scratch_dsl
+OK
+
+[serd 19:39:35] > SELECT sixty_minus_two
+OK
+
+[serd 19:39:35] > SELECT scratch_dsl
+OK
+
+[serd 19:39:36] > SELECT sixty_minus_two
+OK
+
+[serd 19:39:36] > SELECT scratch_dsl
+OK
+
+[serd 19:39:37] > SELECT sixty_minus_two
+OK
+
+[serd 19:39:37] > SELECT scratch_dsl
+OK
+
+[serd 19:39:38] > SELECT sixty_minus_two
+OK
+
+[serd 19:39:38] > SELECT scratch_dsl
+OK
+
+[serd 19:39:39] > SELECT sixty_minus_two
+OK
+
+[serd 19:39:39] > SELECT scratch_dsl
+OK
+
+[serd 19:39:40] > SELECT sixty_minus_two
+OK
+
+[serd 19:39:40] > SELECT scratch_dsl
+OK
+
+[serd 19:39:41] > SELECT sixty_minus_two
+OK
+
+[serd 19:39:41] > SELECT scratch_dsl
+OK
+
+[serd 19:39:42] > SELECT sixty_minus_two
+OK
+
+[serd 19:39:42] > SELECT scratch_dsl
+OK
+
+[serd 19:39:43] > SELECT sixty_minus_two
+OK
+
+[serd 19:39:43] > SELECT scratch_dsl
+OK
+
+[serd 19:39:44] > SELECT sixty_minus_two
+OK
+
+[serd 19:39:44] > SELECT scratch_dsl
+OK
+
+[serd 19:39:45] > SELECT sixty_minus_two
+OK
+
+[serd 19:39:45] > SELECT scratch_dsl
+OK
+
+[serd 19:39:46] > SELECT sixty_minus_two
+OK
+
+[serd 19:39:46] > SELECT scratch_dsl
+OK
+
+[serd 19:39:47] > SELECT sixty_minus_two
+OK
+
+[serd 19:39:47] > SELECT scratch_dsl
+OK
+
+[serd 19:39:48] > SELECT sixty_minus_two
+OK
+
+[serd 19:39:48] > SELECT scratch_dsl
+OK
+
+[serd 19:39:49] > SELECT sixty_minus_two
+OK
+
+[serd 19:39:49] > SELECT scratch_dsl
+OK
+
+[serd 19:39:50] > SELECT sixty_minus_two
+OK
+
+[serd 19:39:50] > SELECT scratch_dsl
+OK
+
+[serd 19:39:51] > SELECT sixty_minus_two
+OK
+
+[serd 19:39:51] > SELECT scratch_dsl
+OK
+
+[serd 19:39:52] > STAT
+STAT run=1 rpm=2100 base=2100 pat=scratch_dsl inv=0x00 sweep=0 per=285714 stall=0 stalled=0 rej=0 edge=3 nvs=3 from=2 stk=6116

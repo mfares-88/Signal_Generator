@@ -37,7 +37,7 @@ inline std::string cmdText(const app::Command& c) {
     case CmdType::SetInvert:     snprintf(b, sizeof b, "invert %d", (int)c.u.val); return b;
     case CmdType::SelectBuiltin: snprintf(b, sizeof b, "selb %d", (int)c.u.val); return b;
     case CmdType::SelectNamed:   return std::string("seln ") + c.u.key;
-    case CmdType::LoadDsl:       return std::string("load ") + c.u.text;
+    case CmdType::LoadDsl:       return std::string("load ") + (c.u.text ? c.u.text : "<null>");   // a null text is a counted mismatch, not a crash
     case CmdType::SetSweep:
       snprintf(b, sizeof b, "sweep %u %u %u %u", (unsigned)c.u.sweep.low_rpm,
                (unsigned)c.u.sweep.high_rpm, (unsigned)c.u.sweep.mode,

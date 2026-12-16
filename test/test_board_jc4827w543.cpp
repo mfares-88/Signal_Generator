@@ -71,19 +71,31 @@ static void testPinRulesAgainstTheOldFunction() {
   CHECK(board::outputPinRefusal(3) == board::outputPinRefusal(3));
 }
 
+// FU-13: a refusal mismatch (nullptr) fails an assertion instead of crashing in strcmp.
+static void checkRefusal(int pin, const char* text) {
+  const char* why = board::outputPinRefusal(pin);
+  CHECK(why != nullptr);
+  if (why != nullptr) {
+    CHECK(strcmp(why, text) == 0);
+    if (strcmp(why, text) != 0) printf("  pin %d: got [%s] want [%s]\n", pin, why, text);
+  } else {
+    printf("  pin %d: accepted, want refusal [%s]\n", pin, text);
+  }
+}
+
 static void testSpotPins() {
   // M27: pin 3 is the strapping pin (the strapping test comes before the touch group) ...
-  CHECK(strcmp(board::outputPinRefusal(3), "is a strapping pin (reject)") == 0);
-  CHECK(strcmp(board::outputPinRefusal(46), "is a strapping pin (reject)") == 0);   // ... and 46 is refused
-  CHECK(strcmp(board::outputPinRefusal(48 + 1), "out of range (0..48)") == 0);      // pin > 48
-  CHECK(strcmp(board::outputPinRefusal(48), "reserved for LCD QSPI") == 0);         // 48 is NOT out of range
-  CHECK(strcmp(board::outputPinRefusal(38), "reserved for GT911 touch") == 0);      // 38 is touch, not SD
-  CHECK(strcmp(board::outputPinRefusal(10), "reserved for SD card") == 0);
-  CHECK(strcmp(board::outputPinRefusal(1), "reserved for LCD backlight") == 0);
-  CHECK(strcmp(board::outputPinRefusal(42), "reserved for I2S audio") == 0);
-  CHECK(strcmp(board::outputPinRefusal(-1), "out of range (0..48)") == 0);
-  CHECK(strcmp(board::outputPinRefusal(22), "not present on ESP32-S3") == 0);
-  CHECK(strcmp(board::outputPinRefusal(26), "reserved for flash/PSRAM on N4R8") == 0);
+  checkRefusal(3, "is a strapping pin (reject)");
+  checkRefusal(46, "is a strapping pin (reject)");   // ... and 46 is refused
+  checkRefusal(48 + 1, "out of range (0..48)");      // pin > 48
+  checkRefusal(48, "reserved for LCD QSPI");         // 48 is NOT out of range
+  checkRefusal(38, "reserved for GT911 touch");      // 38 is touch, not SD
+  checkRefusal(10, "reserved for SD card");
+  checkRefusal(1, "reserved for LCD backlight");
+  checkRefusal(42, "reserved for I2S audio");
+  checkRefusal(-1, "out of range (0..48)");
+  checkRefusal(22, "not present on ESP32-S3");
+  checkRefusal(26, "reserved for flash/PSRAM on N4R8");
 }
 
 static void testSignalPinsAndCaps() {
@@ -101,6 +113,7 @@ static void testSignalPinsAndCaps() {
   CHECK_EQ(c.capture_inputs, 1);
   CHECK_EQ(c.display_width, 480);
   CHECK_EQ(c.display_height, 272);
+  CHECK_EQ(c.display_diag_mm, 109);   // plan 16 A1: 4.3 inch panel
   CHECK(&board::caps() == &board::caps());
   CHECK(&board::signalPins() == &board::signalPins());
 }

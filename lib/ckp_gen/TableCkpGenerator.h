@@ -105,6 +105,7 @@
 #include "driver/dedic_gpio.h"
 
 namespace ports { struct ILog; }  // ports/ILog.h; only a pointer is passed here
+namespace ports { struct IClock; }  // ports/IClock.h; only a pointer is passed here
 
 class TableCkpGenerator : public IGenerator {
 public:
@@ -141,6 +142,9 @@ public:
   // a file-scope pointer in TableCkpGenerator.cpp, not a member (I1). Set it once, before
   // begin(), from the task that runs setup(). nullptr (the default) drops the text.
   static void setLog(ports::ILog* log);
+  // Clock of apply() (cycle 16): static, a file-scope pointer like the log sink; set it before
+  // begin(). nullptr (the default): apply() stores 0 as the cycle start.
+  static void setClock(ports::IClock* clock);
 
   // Bench fault injection (plan 14 D6, serial STALLTEST only). Stops the
   // hardware timer behind the engine and leaves _running true (the stated

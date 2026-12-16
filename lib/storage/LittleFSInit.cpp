@@ -10,13 +10,45 @@
 
 #include "LittleFSInit.h"
 
+#include <stddef.h>
+#include <string.h>
+
+#include "ILog.h"
+
+namespace {
+    // Set once by littleFsSetLog() before initLittleFS(); nullptr drops the text.
+    ports::ILog* s_log = nullptr;
+}
+
+void littleFsSetLog(ports::ILog* log) { s_log = log; }
+
 #if defined(SIGGEN_USE_LITTLEFS)
 
 #include <Arduino.h>
 #include <LittleFS.h>
+#include <stdarg.h>
+#include <stdio.h>
 
 namespace {
     bool s_mounted = false;
+
+    // One formatted write of the bytes the serial printf of cycle 15 wrote (one write per
+    // line). Both formatted lines of this file are far below the buffer size.
+    void logf(const char* fmt, ...) {
+        if (s_log == nullptr) return;
+        char buf[128];
+        va_list ap;
+        va_start(ap, fmt);
+        const int n = vsnprintf(buf, sizeof buf, fmt, ap);
+        va_end(ap);
+        if (n <= 0) return;
+        s_log->write(buf, ((size_t)n < sizeof buf) ? (size_t)n : sizeof buf - 1);
+    }
+
+    // A fixed text, written as given (a former println text carries its CR LF).
+    void logText(const char* text) {
+        if (s_log != nullptr) s_log->write(text, strlen(text));
+    }
 }
 
 bool initLittleFS() {
@@ -26,12 +58,12 @@ bool initLittleFS() {
     // First boot after the M0.3 partition swap will hit the format-on-fail
     // path and lay down a fresh filesystem.
     if (!LittleFS.begin(true, "/littlefs", 10, "spiffs")) {
-        Serial.println("[LittleFS] mount failed even with format-on-fail");
+        logText("[LittleFS] mount failed even with format-on-fail\r\n");
         return false;
     }
 
     s_mounted = true;
-    Serial.printf("[LittleFS] mounted: total=%u used=%u\n",
+    logf("[LittleFS] mounted: total=%u used=%u\n",
                   (unsigned)LittleFS.totalBytes(),
                   (unsigned)LittleFS.usedBytes());
     return true;
@@ -47,14 +79,14 @@ bool littleFsSmokeTest() {
     {
         File f = LittleFS.open(kPath, "w");
         if (!f) {
-            Serial.println("[LittleFS] smoke: open-for-write failed");
+            logText("[LittleFS] smoke: open-for-write failed\r\n");
             return false;
         }
         const size_t n = f.write(reinterpret_cast<const uint8_t*>(kPayload),
                                  strlen(kPayload));
         f.close();
         if (n != strlen(kPayload)) {
-            Serial.println("[LittleFS] smoke: short write");
+            logText("[LittleFS] smoke: short write\r\n");
             return false;
         }
     }
@@ -63,20 +95,20 @@ bool littleFsSmokeTest() {
     {
         File f = LittleFS.open(kPath, "r");
         if (!f) {
-            Serial.println("[LittleFS] smoke: open-for-read failed");
+            logText("[LittleFS] smoke: open-for-read failed\r\n");
             return false;
         }
         char buf[32] = {0};
         const size_t n = f.readBytes(buf, sizeof(buf) - 1);
         f.close();
         if (n != strlen(kPayload) || strcmp(buf, kPayload) != 0) {
-            Serial.printf("[LittleFS] smoke: mismatch n=%u buf='%s'\n",
+            logf("[LittleFS] smoke: mismatch n=%u buf='%s'\n",
                           (unsigned)n, buf);
             return false;
         }
     }
 
-    Serial.println("[LittleFS] smoke test passed");
+    logText("[LittleFS] smoke test passed\r\n");
     return true;
 }
 

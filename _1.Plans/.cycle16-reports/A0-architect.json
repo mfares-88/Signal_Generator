@@ -1,0 +1,46 @@
+{
+  "status": "ok",
+  "edits": [
+    "_1.Plans/16.Phase1b-UISplit-Executor_plan.md (new, plan rev 1, 865 lines)",
+    "_1.Plans/.cycle16-reports/acceptance.sh (new, 49 checks + selftest)",
+    "_1.Plans/.cycle16-reports/A0-architect.json (this file)"
+  ],
+  "interfaces_consumed": [
+    "ports/board.h, ports/AppBus.h, ports/ILog.h (cycle 15)",
+    "core/app_core/Command.h, AppState.h, Dispatch.h (cycle 15)",
+    "src/app_bus.cpp, src/app_bus_owner.h, src/main.cpp manager (010f615)",
+    "lib/ui_lvgl/ui_lvgl.cpp, ui_lvgl.h (010f615)",
+    "lib/ckp_gen/CkpGenerator.h (IGenerator, GenHealth), lib/patterns/PatternLibrary.h, lib/storage/NvsStore.h, lib/dsl/Dsl.h",
+    "vendored: Dev Device Pins PINS_JC4827W543.h, LVGL 9.2.2 lv_types.h / lv_obj.h / lv_obj_style.h, PlatformIO 6.2.0 piolib.py",
+    "_1.Plans/.cycle15-reports/onAlarm.base.src, onAlarm.base.dis, bench_s01.sh, bench_s3b.sh"
+  ],
+  "deviations": [
+    "IKeyValueStore is NOT landed in cycle 16 (plan D12): its only honest consumer is the settings logic moved into core (key names, one commit for four sweep keys, debounce, schema steps), which is a rewrite of NvsStore; it moves to the Phase 2 storage port. The executor uses a typed SettingsOps table bound to NvsStore. This moves one item of master section 8 FU-12; the orchestrator should record it or instruct otherwise.",
+    "Registry contract differs from the proposed text of plan 15.a section 3.5: ScreenDesc has kind (Tab/Page), open and apply(Updates) instead of refresh(AppState)/destroy (plan D6, D2).",
+    "Two existing memory defects are fixed because the SAVED category would expose them: scratch_dsl table freed while still registered (F7 -> D9), captured_* key ring and table leak (F8 -> D10). Serial and WiFi replies are unchanged; listed as B-3 and B-4 in plan section 15.1.",
+    "G5 is one barrier for three agents with no build in between: the vendor pin header defines the gfx and bus objects, so the display adapter and the UI split cannot be separate buildable commits (F3).",
+    "No platformio.ini change is needed (src/ and boards/jc4827w543/ are already compiled whole); SIGGEN_HAS_DISPLAY leaves the sources but its flag line stays in platformio.ini."
+  ],
+  "risks": [
+    "No loop A: every screen and touch statement is hardware-deferred; the UI split is verified by a move check (U5.8, U5.9), a 0-warning build, a serial boot check and the user gate only.",
+    "Cycle size: cut line after B5 (UI part complete, executor G6-G8 to cycle 17).",
+    "After R-1 nothing displays a DSL compile error (its only reader was the builder); serial COMPILE still answers OK when queued. Reported as E3 / U16.",
+    "A1: panel diagonal 109 mm is taken from the product name, no file in the repository states it; any value below 170 gives the same UiClass.",
+    "A2/A3: PlatformIO building a library subdirectory and resolving the GFX/GT911 includes from a board-directory source were read in piolib.py, not run; fallbacks are in the plan.",
+    "A6: the differential test needs the frozen manager text to compile on the host against shims; not attempted by the architect.",
+    "Flash and RAM figures of section 10 come from nm symbol sizes, not from a build."
+  ],
+  "verification": [
+    "bash -n _1.Plans/.cycle16-reports/acceptance.sh -> exit 0",
+    "acceptance.sh selftest -> selftest pass=23 fail=0",
+    "acceptance.sh ISR.1 -> count=0; ISR.2 -> count=0; ISR.3 -> 403754d0 0000007a T ...onAlarm...; ISR.4 -> .iram0.text 83071 (baseline ELF, image 1616784)",
+    "acceptance.sh K.1 -> count=0; K.2 -> count=0; K.3 -> count=0; K.4 -> empty; K.5 -> manifest_lines=39 (29 names)",
+    "acceptance.sh red counts on 010f615: C1.1=0 C1.2=7 C1.3=0 C1.4=0 C1.5=0 C1.6=0 R2.1=363 R2.2=3 R2.3=59 R2.5=3 R2.6=8 B3.1=7 B3.2=0 B3.3=0 U4.1=12 U4.2=0 U4.3=0 U4.4=3 U5.2=44 U5.3=0 U5.3b=6 U5.4=27 U5.5=7 U5.6=9 U5.7=0/0 U5.8=dropped 0 added 23 (control) U5.9=32 U5.10=35 U5.11=11 U5.12=0 U5.13=3 E6.1=12 E6.3=1 E8.1=75 (main_lines=1181) E8.2=0 (control) E8.3=3/26/29 E8.4=0",
+    "xtensa-esp-elf-nm -S --size-sort -C firmware.elf -> builder 47 functions 11275 B text; vbuf 4096, scratch 4096, s_cb 612, s_kp_fields 768; managerTask 1969 B",
+    "git show 010f615:src/main.cpp | sed range genErrorString..WiFi hooks -> 854 lines (frozen-manager range exists)",
+    "tools/run_pipeline.sh --logic / --firmware -> NOT-RUN by the architect (no source changed; baseline figures are the orchestrator's: loop C 29/29, image 1616784, RAM 142904, flash 1590197)",
+    "Loop A (LVGL simulator) -> NOT-RUN: not built (Phase 2)",
+    "Loop B (Studio) -> NOT-RUN: not built (Phases 5-6)",
+    "Display, touch, WAVE/SWEEP screens, SAVED category on the panel, signal timing, LittleFS backup, bench S0-S7 -> hardware-deferred"
+  ]
+}

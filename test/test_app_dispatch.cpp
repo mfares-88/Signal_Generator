@@ -60,6 +60,22 @@ static void testDispatchTextDirect() {
   CHECK(f.r.out.empty());
 }
 
+// M26b: LOAD must submit the text it read; a null text is a counted failure here, not a crash.
+static void testLoadSubmitsText() {
+  rt::Scenario sc;
+  sc.store["foo"] = "DSL TEXT";
+  fake::Fake f(sc);
+  app::SerialSession s;
+  app::serialBegin(&s);
+  app::dispatchText(&s, "LOAD foo", f.host);
+  CHECK(f.r.out == "OK\r\n");
+  CHECK_EQ((int)f.r.cmds.size(), 1);
+  if (f.r.cmds.size() == 1) {
+    CHECK(f.r.cmds[0].find("<null>") == std::string::npos);
+    CHECK(f.r.cmds[0] == "load DSL TEXT");
+  }
+}
+
 static void testSerialNotReady() {
   rt::Scenario sc = rt::bytes("START\n");
   fake::Fake f(sc);
@@ -208,6 +224,7 @@ static void testSerialJsonProperty() {
 int main() {
   testGolden();
   testDispatchTextDirect();
+  testLoadSubmitsText();
   testSerialNotReady();
   testHandledCount();
   testSerialJsonProperty();
