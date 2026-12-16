@@ -21,3 +21,8 @@ test_sig_compile          | -O2 -Icore | test/test_sig_compile.cpp core/sig_mode
 test_sig_vr               | -O2 -Icore | test/test_sig_vr.cpp core/sig_model/Profile.cpp core/sig_codec/Crc32.cpp core/sig_compile/Events.cpp core/sig_compile/Compile.cpp
 # G6
 test_dsl_profile_parity   | -O2 -DDSL_LEXER_TEST_HOST -DDSL_HOST_TEST -Icore -Ilib/dsl -Ilib/ckp_gen | test/test_dsl_profile_parity.cpp lib/dsl/Lexer.cpp lib/dsl/Parser.cpp lib/dsl/Validator.cpp lib/dsl/Compiler.cpp core/sig_model/Profile.cpp core/sig_compile/Events.cpp core/sig_compile/Compile.cpp
+# cycle 14
+test_stall_detect         | -O2 -Ilib/ckp_gen | test/test_stall_detect.cpp
+test_period_handoff       | -O2 -Ilib/ckp_gen | test/test_period_handoff.cpp
+test_nvs_schema           | -O2 -Ilib/sweep_compression | test/test_nvs_schema.cpp
+test_edge_checks          | python | tools/capture/test_edge_checks.py

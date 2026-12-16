@@ -51,18 +51,6 @@ static inline bool enqSweep(uint16_t lo, uint16_t hi, uint8_t mode, uint32_t iv)
   return xQueueSend(gCtrlQ, &m, 0) == pdTRUE;
 }
 
-static inline bool enqComp(bool on, uint8_t cyl, uint16_t thr, uint8_t peak, bool dyn) {
-  if (!gCtrlQ) return false;
-  CtrlMsg m{};
-  m.type = MSG_SET_COMPRESSION;
-  m.payload.comp.enabled    = on;
-  m.payload.comp.cyl        = cyl;
-  m.payload.comp.rpm_thresh = thr;
-  m.payload.comp.peak       = peak;
-  m.payload.comp.dynamic    = dyn;
-  return xQueueSend(gCtrlQ, &m, 0) == pdTRUE;
-}
-
 // --- Legacy state mirror -----------------------------------------------
 //
 // References/comms.cpp uses a global `config` blob; for ESP32 we track
@@ -224,16 +212,25 @@ static void dispatch_text(const char* line) {
     return;
   }
   if (strcmp(cmd, "COMP") == 0) {
-    char on_off[8] = {0};
-    unsigned cyl = 0, thr = 0, peak = 0, dyn = 0;
-    if (sscanf(args, "%7s %u %u %u %u", on_off, &cyl, &thr, &peak, &dyn) != 5) {
-      Serial.println("ERR usage: COMP <on|off> <cyl> <thresh> <peak> <dyn>");
+    Serial.println("ERR COMP removed");
+    return;
+  }
+  {
+    // Explicit per-command mapping; never infer the message from a character.
+    MsgType t = MSG_START;
+    bool known = true;
+    if (strcmp(cmd, "START") == 0)          t = MSG_START;
+    else if (strcmp(cmd, "STOP") == 0)      t = MSG_STOP;
+    else if (strcmp(cmd, "STALLTEST") == 0) t = MSG_DEBUG_STALL;
+    else if (strcmp(cmd, "STAT") == 0)      t = MSG_STATUS;
+    else if (strcmp(cmd, "ISRCOST") == 0)   t = MSG_DEBUG_ISRCOST;
+    else known = false;
+    if (known) {
+      // The manager prints status/ISR lines; the CLI never reads engine state.
+      if (!enq(t, 0)) Serial.println("ERR queue full");
+      else if (t == MSG_START || t == MSG_STOP || t == MSG_DEBUG_STALL) Serial.println("OK");
       return;
     }
-    const bool on = (strcasecmp(on_off, "on") == 0) || on_off[0] == '1';
-    enqComp(on, (uint8_t)cyl, (uint16_t)thr, (uint8_t)peak, dyn != 0);
-    Serial.println("OK");
-    return;
   }
   if (strcmp(cmd, "RPM") == 0) {
     unsigned r = 0;
@@ -451,6 +448,11 @@ int serialCliPoll() {
           strcmp(upper, "CAPTURE") == 0 ||
           strcmp(upper, "SWEEP") == 0 ||
           strcmp(upper, "COMP") == 0 ||
+          strcmp(upper, "START") == 0 ||
+          strcmp(upper, "STOP") == 0 ||
+          strcmp(upper, "STAT") == 0 ||
+          strcmp(upper, "STALLTEST") == 0 ||
+          strcmp(upper, "ISRCOST") == 0 ||
           strcmp(upper, "RPM") == 0;
         if (text_known) {
           (void)Serial.read();  // consume CR/LF

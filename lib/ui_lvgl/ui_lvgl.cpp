@@ -1,8 +1,8 @@
 // LVGL v9 UI + display/touch port for JC4827W543 (ESP32-S3)
 //
 // Phase 4..7 / 9 (Agent E): adds channel-state LEDs (M2.3), the full
-// 64-pattern scrollable dropdown with search (M3.4), Sweep / Compression
-// tabs (M4.5), DSL editor modal (M5.7), Capture page (M6), and the 3-lane
+// 64-pattern scrollable dropdown with search (M3.4), Sweep
+// tab (M4.5), DSL editor modal (M5.7), Capture page (M6), and the 3-lane
 // waveform canvas (M7). All cross-core updates continue to use the
 // existing pending-flag pattern (s_ui_mux) — no new sync mechanism.
 //
@@ -137,7 +137,7 @@ static char s_pattern_filter[32] = {0};
 // lv_layer_top() the first time a textarea is focused (see ui_get_keyboard).
 static lv_obj_t* kb_filter = nullptr;
 
-// M4.5: Sweep + compression pages (full-screen overlays).
+// M4.5: Sweep page (full-screen overlay).
 static lv_obj_t* overlay_sweep = nullptr;
 static lv_obj_t* spin_sweep_low = nullptr;
 static lv_obj_t* spin_sweep_high = nullptr;
@@ -146,15 +146,6 @@ static lv_obj_t* spin_sweep_iv  = nullptr;
 static lv_obj_t* lbl_sweep_live = nullptr;
 static lv_timer_t* tmr_sweep_live = nullptr;
 static lv_obj_t* arc_sweep_live = nullptr;   // page-local live RPM arc (Decision 14)
-
-static lv_obj_t* overlay_comp = nullptr;
-static lv_obj_t* sw_comp_en   = nullptr;
-static lv_obj_t* spin_comp_cyl = nullptr;
-static lv_obj_t* spin_comp_thr = nullptr;
-static lv_obj_t* spin_comp_peak = nullptr;
-static lv_obj_t* sw_comp_dyn   = nullptr;
-static lv_obj_t* arc_comp_live = nullptr;    // page-local live RPM arc
-static lv_timer_t* tmr_comp_live = nullptr;  // Comp page lazy 100ms arc timer
 
 // Page-local live RPM arc for WAVE (Decision 14). DSL arc/timer
 // removed (E2-6/D12): the DSL page now has no live arc; the editor textarea
@@ -165,21 +156,12 @@ static lv_timer_t* tmr_wave_live = nullptr;
 // ON/OFF status pills below each page arc (D7). Created in open_*_panel,
 // nulled in close_*_panel; driven from each 100ms tick + START/STOP handlers.
 static lv_obj_t* lbl_sweep_status  = nullptr;
-static lv_obj_t* lbl_comp_status   = nullptr;
 
 // Sweep arc center value + direction glyph (D17). Updated each tick from
 // sweepCurrentRpm(); the glyph compares against the previous tick's RPM.
 static lv_obj_t* lbl_sweep_arc_val = nullptr;
 static lv_obj_t* lbl_sweep_arc_dir = nullptr;
 static uint32_t  s_sweep_prev_rpm  = 0;
-// Comp arc center value (D17).
-static lv_obj_t* lbl_comp_arc_val  = nullptr;
-
-// Comp arc dual-mode edge guard (D5): comp_arc_set_interactive(bool) early-
-// returns when already in the requested state so repeated STOP taps never
-// stack event descriptors / grow the 64KB pool. Reset in close_comp_panel.
-static bool s_comp_arc_interactive = false;
-
 // Modal numeric keypad (D8) — replaces spinbox steppers. The map MUST be a
 // file-scope `static const char* const`: lv_buttonmatrix_set_map STORES the
 // pointer (does NOT copy), so a stack-local array would dangle -> crash.
@@ -204,7 +186,7 @@ static struct { lv_obj_t* target; int32_t min, max; char buf[16]; uint8_t len; i
 // keypad-commit path (close_numeric_keypad) writes the clamped value into
 // *out and calls the builder hook so the live ledger + Output-Waveform
 // refresh (lv_spinbox fires no VALUE_CHANGED event in 9.2.2). NULL for the
-// Sweep/Comp value boxes (those read their spinbox on START).
+// Sweep value boxes (that reads their spinbox on START).
 struct KpField { int32_t min, max; const char* name; int32_t* out; };
 // Capacity 48 (Cycle 6.a D5): step-3 worst case = 3 channels ×
 // (3 fixed boxes + CB_MAX_DYN_ROWS dynamic rows) = 3×(3+12) = 45.
@@ -315,14 +297,10 @@ static lv_obj_t* make_back_header(lv_obj_t* parent, const char* title, lv_event_
 static lv_obj_t* make_page_live_arc(lv_obj_t* parent);
 static void update_live_arc(lv_obj_t* arc);
 static void on_adv_row_sweep(lv_event_t* e);
-static void on_adv_row_comp(lv_event_t* e);
 static void on_adv_row_wave(lv_event_t* e);
 static void on_sweep_back(lv_event_t* e);
 static void on_sweep_stop(lv_event_t* e);
-static void on_comp_back(lv_event_t* e);
-static void on_comp_stop(lv_event_t* e);
 static void on_wave_back(lv_event_t* e);
-static void on_comp_live_tick(lv_timer_t* t);
 static void on_wave_live_tick(lv_timer_t* t);
 static void on_arc_changed(lv_event_t* e);
 static void on_pattern_changed(lv_event_t* e);
@@ -368,11 +346,6 @@ static void open_sweep_panel(lv_event_t* e);
 static void close_sweep_panel(lv_event_t* e);
 static void on_sweep_apply(lv_event_t* e);
 static void on_sweep_live_tick(lv_timer_t* t);
-
-static void open_comp_panel(lv_event_t* e);
-static void close_comp_panel(lv_event_t* e);
-static void on_comp_apply(lv_event_t* e);
-static void comp_arc_set_interactive(bool on);
 
 static void open_wave_panel(lv_event_t* e);
 static void close_wave_panel(lv_event_t* e);
@@ -511,7 +484,7 @@ static void init_styles() {
 }
 
 // Absolute-layout value box (D9/D18): a caption + a tap-to-keypad spinbox,
-// both DIRECT children of `parent` (no flex row). Used by Sweep/Comp.
+// both DIRECT children of `parent` (no flex row). Used by Sweep.
 static void make_value_box(lv_obj_t* parent, const char* caption, lv_obj_t** out_spin,
                            int32_t min, int32_t max, int32_t initial,
                            int cap_x, int cap_y, int box_x, int box_y, int box_w, int box_h,
@@ -780,7 +753,6 @@ static void build_advanced_tab(lv_obj_t* page) {
   // is on the parent content container, not this page.
 
   make_adv_row(page, LV_SYMBOL_REFRESH, "SWEEP",          "RPM ramp generator",        on_adv_row_sweep);
-  make_adv_row(page, LV_SYMBOL_DOWNLOAD, "COMPRESSION",   "Cylinder compression dips", on_adv_row_comp);
   make_adv_row(page, LV_SYMBOL_IMAGE,    "WAVEFORM",      "Live 3-lane scope",         on_adv_row_wave);
 }
 
@@ -837,7 +809,7 @@ static void create_main_screen() {
 // =====================================================
 
 // Idempotent: stops output without touching s_pending_*. Wired into every
-// page Back handler and the Sweep/Comp STOP buttons (Decision 3).
+// page Back handler and the Sweep STOP button (Decision 3).
 static void ui_force_output_off() {
   if (!s_running) return;
   s_running = false;
@@ -853,28 +825,6 @@ static void ui_force_output_on() {
   s_running = true;
   refresh_run_label();
   if (s_on_run) s_on_run(true);
-}
-
-// Comp arc dual-mode (D5) — EDGE-TRIGGERED. `on` (stopped) arms the arc for
-// user RPM drag; `off` (running) makes it a read-only output visual. The
-// s_comp_arc_interactive guard prevents stacking event descriptors / pool
-// growth on repeated STOP taps. Reuses on_arc_changed (50ms throttle ->
-// s_on_rpm). arc_comp_live is non-null only while the Comp page is open.
-static void comp_arc_set_interactive(bool on) {
-  if (s_comp_arc_interactive == on) return;
-  s_comp_arc_interactive = on;
-  if (!arc_comp_live) return;
-  if (on) {
-    lv_obj_add_flag(arc_comp_live, LV_OBJ_FLAG_CLICKABLE);
-    lv_obj_add_flag(arc_comp_live, LV_OBJ_FLAG_ADV_HITTEST);
-    lv_obj_add_event_cb(arc_comp_live, on_arc_changed, LV_EVENT_VALUE_CHANGED, NULL);
-    lv_obj_add_event_cb(arc_comp_live, on_arc_changed, LV_EVENT_RELEASED, NULL);
-    lv_obj_set_style_arc_opa(arc_comp_live, LV_OPA_COVER, LV_PART_INDICATOR);
-  } else {
-    lv_obj_remove_event_cb(arc_comp_live, on_arc_changed);
-    lv_obj_remove_flag(arc_comp_live, LV_OBJ_FLAG_CLICKABLE);
-    lv_obj_remove_flag(arc_comp_live, LV_OBJ_FLAG_ADV_HITTEST);
-  }
 }
 
 // ON/OFF status pill content (D7). Pill chrome (bg/border/font) is set once at
@@ -968,17 +918,12 @@ static lv_obj_t* make_page_live_arc(lv_obj_t* parent) {
 }
 
 // Gate-dim the indicator / show 0 when output is stopped (Decision 14) so a
-// stopped output never displays a misleading non-zero RPM. D6: the Comp arc is
-// dual-mode — when STOPPED it owns its (dragged) value, so we hold COVER opa
-// and do NOT set_value (would erase the drag); all other arcs floor to 100 @
-// OPA_30. RPM is constrained to the arc range [100,6000] before display.
+// stopped output never displays a misleading non-zero RPM. When stopped the
+// arc floors to 100 @ OPA_30. RPM is constrained to the arc range [100,6000] before display.
 static void update_live_arc(lv_obj_t* arc) {
   if (!arc) return;
   if (s_running) {
     lv_arc_set_value(arc, (int32_t)constrain(sweepCurrentRpm(), 100u, 6000u));
-    lv_obj_set_style_arc_opa(arc, LV_OPA_COVER, LV_PART_INDICATOR);
-  } else if (arc == arc_comp_live) {
-    // Stopped + draggable: preserve the user's dragged value, full opacity.
     lv_obj_set_style_arc_opa(arc, LV_OPA_COVER, LV_PART_INDICATOR);
   } else {
     lv_arc_set_value(arc, 100);  // floor of range == visually empty
@@ -988,7 +933,6 @@ static void update_live_arc(lv_obj_t* arc) {
 
 // ---- Advanced-row trampolines (route to the existing open_*_panel) ----
 static void on_adv_row_sweep(lv_event_t* e)  { open_sweep_panel(e); }
-static void on_adv_row_comp(lv_event_t* e)   { open_comp_panel(e); }
 static void on_adv_row_wave(lv_event_t* e)   { open_wave_panel(e); }
 
 
@@ -1756,7 +1700,7 @@ static void open_numeric_keypad(lv_obj_t* target_spin, const char* field_name, i
 }
 
 // =====================================================
-// M4.5 — Sweep + Compression modals
+// M4.5 — Sweep modal
 // =====================================================
 
 static void close_sweep_panel(lv_event_t* e) {
@@ -1903,147 +1847,6 @@ static void open_sweep_panel(lv_event_t* e) {
 
   // Reuse tmr_sweep_live for the arc / pill / glyph (Decision 7).
   tmr_sweep_live = lv_timer_create(on_sweep_live_tick, 100, NULL);
-}
-
-static void close_comp_panel(lv_event_t* e) {
-  LV_UNUSED(e);
-  if (tmr_comp_live) { lv_timer_del(tmr_comp_live); tmr_comp_live = nullptr; }
-  if (overlay_comp) { lv_obj_del(overlay_comp); overlay_comp = nullptr; }
-  sw_comp_en = sw_comp_dyn = nullptr;
-  spin_comp_cyl = spin_comp_thr = spin_comp_peak = nullptr;
-  arc_comp_live = nullptr;
-  lbl_comp_status = nullptr;          // E2-5: null the pill pointer
-  lbl_comp_arc_val = nullptr;
-  s_comp_arc_interactive = false;     // E2-5: re-arm on next open (D5)
-}
-
-// Back: stop output, tear down (Decisions 3/6b). E2-5: defensively del any
-// orphaned keypad first.
-static void on_comp_back(lv_event_t* e) {
-  LV_UNUSED(e);
-  if (overlay_keypad) { lv_obj_del(overlay_keypad); overlay_keypad = nullptr; }
-  ui_force_output_off();
-  close_comp_panel(nullptr);
-}
-
-// Comp STOP: kill output, re-arm the arc for user drag (D5), refresh the pill.
-static void on_comp_stop(lv_event_t* e) {
-  LV_UNUSED(e);
-  ui_force_output_off();
-  comp_arc_set_interactive(true);
-  update_status_pill(lbl_comp_status);
-}
-
-static void on_comp_live_tick(lv_timer_t* t) {
-  LV_UNUSED(t);
-  update_live_arc(arc_comp_live);
-  update_status_pill(lbl_comp_status);
-  if (lbl_comp_arc_val && arc_comp_live)
-    lv_label_set_text_fmt(lbl_comp_arc_val, "%ld", (long)lv_arc_get_value(arc_comp_live));
-}
-
-// START (renamed from APPLY): send compression config, start output, make the
-// arc read-only output visual (D5), refresh the pill; page stays open (D2).
-static void on_comp_apply(lv_event_t* e) {
-  LV_UNUSED(e);
-  if (!sw_comp_en || !sw_comp_dyn || !spin_comp_cyl || !spin_comp_thr || !spin_comp_peak) return;
-  CtrlMsg m{};
-  m.type = MSG_SET_COMPRESSION;
-  m.payload.comp.enabled    = lv_obj_has_state(sw_comp_en, LV_STATE_CHECKED);
-  m.payload.comp.cyl        = (uint8_t)lv_spinbox_get_value(spin_comp_cyl);
-  m.payload.comp.rpm_thresh = (uint16_t)lv_spinbox_get_value(spin_comp_thr);
-  m.payload.comp.peak       = (uint8_t)lv_spinbox_get_value(spin_comp_peak);
-  m.payload.comp.dynamic    = lv_obj_has_state(sw_comp_dyn, LV_STATE_CHECKED);
-  if (gCtrlQ) (void)xQueueSend(gCtrlQ, &m, 0);
-  ui_force_output_on();
-  comp_arc_set_interactive(false);
-  update_status_pill(lbl_comp_status);
-}
-
-static void open_comp_panel(lv_event_t* e) {
-  LV_UNUSED(e);
-  if (!screen_main || overlay_comp) return;
-  lv_obj_t* page = make_page_overlay(&overlay_comp, LV_OPA_COVER);
-  // D18 absolute model: pad_all(page,0); reset keypad-field cursor (D9).
-  lv_obj_set_style_pad_all(page, 0, 0);
-  s_kp_field_n = 0;
-  make_back_header(page, "COMPRESSION", on_comp_back);
-
-  // Enabled label (14,57) 74x22 / switch (116,57) 52x22.
-  lv_obj_t* lblEn = lv_label_create(page);
-  lv_label_set_text(lblEn, "Enabled");
-  lv_obj_add_style(lblEn, &style_caption, 0);
-  lv_obj_set_size(lblEn, 74, 22);
-  lv_obj_align(lblEn, LV_ALIGN_TOP_LEFT, 14, 57);
-  sw_comp_en = lv_switch_create(page);
-  lv_obj_set_size(sw_comp_en, 52, 22);
-  lv_obj_align(sw_comp_en, LV_ALIGN_TOP_LEFT, 116, 57);
-  if (g_comp_enabled) lv_obj_add_state(sw_comp_en, LV_STATE_CHECKED);
-
-  // Cylinders / RPM Thresh / Peak value boxes (label@14, value@116, 96x22).
-  make_value_box(page, "Cylinders",  &spin_comp_cyl, 1, 12, g_comp_cyl,
-                 14, 89, 116, 89, 96, 22);
-  make_value_box(page, "RPM Thresh", &spin_comp_thr, 100, 6000, g_comp_rpm_thresh,
-                 14, 121, 116, 121, 96, 22);
-  make_value_box(page, "Peak",       &spin_comp_peak, 0, 255, g_comp_peak,
-                 14, 153, 116, 153, 96, 22);
-
-  // Dynamic label (14,185) 74x22 / switch (116,185) 52x22.
-  lv_obj_t* lblDyn = lv_label_create(page);
-  lv_label_set_text(lblDyn, "Dynamic");
-  lv_obj_add_style(lblDyn, &style_caption, 0);
-  lv_obj_set_size(lblDyn, 74, 22);
-  lv_obj_align(lblDyn, LV_ALIGN_TOP_LEFT, 14, 185);
-  sw_comp_dyn = lv_switch_create(page);
-  lv_obj_set_size(sw_comp_dyn, 52, 22);
-  lv_obj_align(sw_comp_dyn, LV_ALIGN_TOP_LEFT, 116, 185);
-  if (g_comp_dynamic) lv_obj_add_state(sw_comp_dyn, LV_STATE_CHECKED);
-
-  // Live/draggable RPM arc @ TOP_LEFT(277,53) (literal brief coord) + center
-  // value (D17). Dual-mode is armed below by comp_arc_set_interactive.
-  arc_comp_live = make_page_live_arc(page);
-  lv_obj_align(arc_comp_live, LV_ALIGN_TOP_LEFT, 277, 53);
-
-  lbl_comp_arc_val = lv_label_create(page);
-  lv_obj_set_style_text_font(lbl_comp_arc_val, &lv_font_montserrat_20, 0);
-  lv_obj_set_style_text_color(lbl_comp_arc_val, lv_color_hex(COL_ACCENT), 0);
-  lv_label_set_text(lbl_comp_arc_val, "100");
-  lv_obj_align_to(lbl_comp_arc_val, arc_comp_live, LV_ALIGN_CENTER, 0, 0);
-
-  // ON/OFF status pill below the arc (D7).
-  lbl_comp_status = make_status_pill(page, 312, 188);
-
-  // Bottom row (D10): STOP 120x40 @(0,0), START 120x40 @(164,0) = 44px gap.
-  // Both primary actions -> inline cyan glow (D11). APPLY -> START.
-  lv_obj_t* btnStop = lv_btn_create(page);
-  lv_obj_set_size(btnStop, 120, 40);
-  lv_obj_align(btnStop, LV_ALIGN_BOTTOM_LEFT, 0, 0);
-  lv_obj_add_style(btnStop, &style_btn, 0);
-  lv_obj_set_style_shadow_width(btnStop, 8, 0);
-  lv_obj_set_style_shadow_color(btnStop, lv_color_hex(COL_ACCENT), 0);
-  lv_obj_set_style_shadow_opa(btnStop, LV_OPA_50, 0);
-  lv_obj_add_event_cb(btnStop, on_comp_stop, LV_EVENT_CLICKED, NULL);
-  lv_obj_t* l1 = lv_label_create(btnStop);
-  lv_obj_set_style_text_font(l1, &lv_font_montserrat_14, 0);
-  lv_label_set_text(l1, "STOP"); lv_obj_center(l1);
-
-  lv_obj_t* btnStart = lv_btn_create(page);
-  lv_obj_set_size(btnStart, 120, 40);
-  lv_obj_align(btnStart, LV_ALIGN_BOTTOM_LEFT, 164, 0);
-  lv_obj_add_style(btnStart, &style_btn, 0);
-  lv_obj_set_style_shadow_width(btnStart, 8, 0);
-  lv_obj_set_style_shadow_color(btnStart, lv_color_hex(COL_ACCENT), 0);
-  lv_obj_set_style_shadow_opa(btnStart, LV_OPA_50, 0);
-  lv_obj_add_event_cb(btnStart, on_comp_apply, LV_EVENT_CLICKED, NULL);
-  lv_obj_t* l2 = lv_label_create(btnStart);
-  lv_obj_set_style_text_font(l2, &lv_font_montserrat_14, 0);
-  lv_label_set_text(l2, "START"); lv_obj_center(l2);
-
-  // New lazy 100ms timer for the arc / pill (Comp has none today; mirror Sweep).
-  tmr_comp_live = lv_timer_create(on_comp_live_tick, 100, NULL);
-
-  // D5: arm the dual-mode arc to its initial state (draggable iff stopped).
-  comp_arc_set_interactive(!s_running);
 }
 
 // =====================================================

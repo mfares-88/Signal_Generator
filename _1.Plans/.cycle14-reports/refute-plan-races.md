@@ -1,0 +1,6 @@
+# Refuter (ownership-races) on plan 14 — no deadlock/lock-order/LVGL/ISR-commit race; §5 ownership clean
+1. MAJOR (plausible): §6.4 methods take _lock before the _initialized check; begin() early returns (TableCkpGenerator.cpp:150-284) happen before _lock is created -> setup start() (main.cpp:816), sweep setRpm, manager healthPoll take a null mutex -> crash loop. Today: graceful "Generator init failed". Fix: create _lock first in begin() / check _initialized (or null lock) before taking.
+2. minor: ui_show_error single slot (ui_lvgl.cpp:1192-1197); unrelated success paths call ui_show_error("") (main.cpp:298, :339, :493) and erase the stall text while stalled (I10).
+3. minor: STALLTEST leaves _running true, timer stopped (breaks I5 by design); after STALL-PERSIST, START returns OK without starting (F13 pattern). Only STOP+START recovers.
+4. minor: gRunning initialised true (main.cpp:131); boot apply failure at :773 makes applyChecked print "output stopped" wrongly; :836 posts running=true even if start() failed; setup and manager both write gRunning without ordering.
+5. minor (plausible): failStop ignores gptimer_stop result -> _running false with timer live -> next apply swaps table under the ISR.

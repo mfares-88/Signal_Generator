@@ -1,0 +1,27 @@
+file=/home/mfares/0.Projects/00.Signal_Generator/captures/cycle14/G9b/C14-T6_sixty_minus_two_with_cam_3000rpm.csv
+channel=Channel B
+time_unit=s
+samples=199999
+sample_interval_s=5e-07
+skipped_rows=0
+level_lo=-0.1602
+level_hi=3.2076
+edges=3
+edges_per_cycle=1
+cycles=2
+cycle_period_s_mean=0.0400022488221
+cycle_period_s_min=0.0400019967649
+cycle_period_s_max=0.0400025008793
+cycle_period_s_stdev=2.52057195595e-07
+edge_interval_s_min=0.0400019967649
+edge_interval_s_max=0.0400025008793
+edge_frequency_hz=24.9985945652
+slots_per_cycle=240
+tick_ns=25
+implied_ticks_per_slot=6667.041
+expected_ticks=6667
+tick_residual=0.041
+expected_cycle_s=0.040002
+error_pct=0.0006
+tolerance_pct=0.1
+VERDICT PASS

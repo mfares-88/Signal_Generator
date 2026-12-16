@@ -370,14 +370,19 @@ void buildAndSendTelemetry() {
   const uint16_t    edge   = s_hooks.edgeCounter      ? s_hooks.edgeCounter()      : 0;
   const uint32_t    cycUs  = s_hooks.cycleDurationUs  ? s_hooks.cycleDurationUs()  : 0;
   const uint32_t    drop   = s_hooks.dropCount        ? s_hooks.dropCount()        : 0;
+  const uint32_t    stall  = s_hooks.stallCount       ? s_hooks.stallCount()       : 0;
   if (!pat) pat = "";
 
+  // stall field (cycle 14, D13): a counter, so a stall between two frames is
+  // never missed. Buffer stays 256 B.
   snprintf(s_tel, sizeof(s_tel),
            "{\"t\":\"tel\",\"rpm\":%lu,\"baseRpm\":%lu,\"run\":%s,\"pat\":\"%s\","
-           "\"deg\":%u,\"mask\":%u,\"inv\":%s,\"edge\":%u,\"cycUs\":%lu,\"drop\":%lu}\n",
+           "\"deg\":%u,\"mask\":%u,\"inv\":%s,\"edge\":%u,\"cycUs\":%lu,\"drop\":%lu,"
+           "\"stall\":%lu}\n",
            (unsigned long)rpm, (unsigned long)base, run ? "true" : "false", pat,
            (unsigned)deg, (unsigned)mask, inv ? "true" : "false",
-           (unsigned)edge, (unsigned long)cycUs, (unsigned long)drop);
+           (unsigned)edge, (unsigned long)cycUs, (unsigned long)drop,
+           (unsigned long)stall);
   s_client.write((const uint8_t*)s_tel, strlen(s_tel));
 }
 

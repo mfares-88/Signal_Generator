@@ -1,0 +1,27 @@
+file=/home/mfares/0.Projects/00.Signal_Generator/captures/cycle14/G9b/C14-N2_audi_2345rpm.csv
+channel=Channel A
+time_unit=s
+samples=200000
+sample_interval_s=1e-07
+skipped_rows=0
+level_lo=-0.3966
+level_hi=3.7124
+edges=105
+edges_per_cycle=1
+cycles=104
+cycle_period_s_mean=0.000189495796022
+cycle_period_s_min=0.000186654910325
+cycle_period_s_max=0.000192343386954
+cycle_period_s_stdev=4.82799834759e-07
+edge_interval_s_min=0.000186654910325
+edge_interval_s_max=0.000192343386954
+edge_frequency_hz=5277.16192652
+slots_per_cycle=4
+tick_ns=25
+implied_ticks_per_slot=1894.958
+expected_ticks=1895
+tick_residual=-0.042
+expected_cycle_s=0.0001895
+error_pct=-0.0022
+tolerance_pct=0.1
+VERDICT PASS

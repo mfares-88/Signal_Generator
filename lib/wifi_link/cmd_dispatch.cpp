@@ -2,7 +2,9 @@
 //
 // Hand-rolled, zero-heap (except the malloc'd DSL/save strings the manager
 // frees) flat-frame NDJSON scanner + control-verb dispatcher. Mirrors
-// serial_cli.cpp dispatch_text() semantics 1:1 onto the SAME 14 MsgTypes.
+// serial_cli.cpp dispatch_text() semantics 1:1 onto the control MsgTypes it shares with the CLI. The serial-only debug
+// messages (MSG_STATUS, MSG_DEBUG_STALL, MSG_DEBUG_ISRCOST) and the removed
+// compression message are not mapped over WiFi.
 //
 // Includes ONLY the contract + pattern headers (plan §4.1) — never gGen/gCfg.
 
@@ -21,7 +23,7 @@
 
 // ---------------------------------------------------------------------------
 // Flat-frame JSON scanner (file-local). Frames are flat: top-level keys map to
-// a string or a number (the sweep/comp fields are flat too, e.g. "lo","hi").
+// a string or a number (the sweep fields are flat too, e.g. "lo","hi").
 // We never allocate; string values are copied into caller-supplied buffers.
 // ---------------------------------------------------------------------------
 
@@ -280,22 +282,9 @@ void cmd_dispatch(const char* jsonLine, void (*emit)(const char*)) {
     ack(emit, id, sendCtrlMsg(m), "queue full");
     return;
   }
-  // ---- comp ---- (flat: on, cyl, thr, peak, dyn)
+  // ---- comp ---- removed in cycle 14: answer an error, queue nothing
   if (typeIs(jsonLine, "comp")) {
-    long on = 0, cyl = 0, thr = 0, peak = 0, dyn = 0;
-    getLong(jsonLine, "on",   &on);
-    getLong(jsonLine, "cyl",  &cyl);
-    getLong(jsonLine, "thr",  &thr);
-    getLong(jsonLine, "peak", &peak);
-    getLong(jsonLine, "dyn",  &dyn);
-    CtrlMsg m{};
-    m.type = MSG_SET_COMPRESSION;
-    m.payload.comp.enabled    = on != 0;
-    m.payload.comp.cyl        = (uint8_t)cyl;
-    m.payload.comp.rpm_thresh = (uint16_t)thr;
-    m.payload.comp.peak       = (uint8_t)peak;
-    m.payload.comp.dynamic    = dyn != 0;
-    ack(emit, id, sendCtrlMsg(m), "queue full");
+    ack(emit, id, false, "unsupported");
     return;
   }
   // ---- capStart ---- (revs optional; absent/0 -> val=0 -> manager defaults 2)

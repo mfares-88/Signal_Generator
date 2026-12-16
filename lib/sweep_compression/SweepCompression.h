@@ -1,11 +1,12 @@
 // lib/sweep_compression/SweepCompression.h
 //
-// Sweep + compression simulation task.
+// Sweep task: steps the generator RPM between two limits (LINEAR, LOG,
+// WAYPOINT) or leaves it alone (OFF).
 //
-// Implements §3.6 of _Plans-and-Records/implementation_plan.md. Scaffolded at
-// M0.3 (interface freeze) — body lands at M4.1–M4.4. Compression behavior
-// targets bit-equivalence with References/ardustim.ino:302-389 including the
-// AVR `base_rpm < 655U` overflow-guard gate (preserved for parity, per §8 #5).
+// Implements §3.6 of _Plans-and-Records/implementation_plan.md. The LINEAR
+// step is a port of References/ardustim.ino:302-318.
+// Compression simulation was removed from this task in cycle 14; the
+// directory and file names are kept until Phase 1 splits them.
 //
 // Owner: Agent C (sweep-store).
 
@@ -37,36 +38,26 @@ struct SweepConfig {
     uint8_t         waypoint_count;    // number of (rpm, dwell_ms) pairs
 };
 
-struct CompressionConfig {
-    bool            enabled;
-    uint8_t         cyl;               // 1, 2, 3, 4 stroke profile selector
-    uint16_t        rpm_thresh;        // compression effect cuts out above this RPM
-    uint8_t         peak;              // peak modifier amplitude (Ardu-Stim default: 100)
-    bool            dynamic;           // dynamic compression mode (uses 655U guard)
-    uint16_t        offset_deg;        // phase offset in crank degrees
-    const uint8_t*  custom_curve_256;  // optional user-supplied 256-entry curve (replaces sin LUT)
-};
+// One-shot init: spins up the FreeRTOS task "sweepTask" at priority 2 on
+// Core 1 (per §6 Agent C hard rules) and stashes the generator pointer for
+// setRpm() calls. Safe to call before scheduler start; returns false on
+// alloc failure.
+bool      sweepInit(IGenerator* gen);
 
-// One-shot init: spins up the FreeRTOS task at priority 2 on Core 1 (per §6
-// Agent C hard rules) and stashes the generator pointer for setRpm() calls.
-// Safe to call before scheduler start; returns false on alloc failure.
-bool      sweepCompressionInit(IGenerator* gen);
-
-// Atomic update of the active sweep / compression configs. Both are
-// copy-by-value; pointer members (waypoints / custom_curve_256) must outlive
-// the next call to sweepSet/compressionSet that replaces them.
+// Atomic update of the active sweep config. Copy-by-value; the waypoints
+// pointer must outlive the next sweepSet() call that replaces it.
 void      sweepSet(const SweepConfig& cfg);
-void      compressionSet(const CompressionConfig& cfg);
 
-// Tell the sweep/compression task what "base RPM" to ride compression on
-// top of when SWEEP_OFF is selected. The manager task calls this from its
-// MSG_SET_RPM handler so the compression simulator can dip below the
-// user's chosen RPM even with no sweep active. No-op when sweep is in
-// LINEAR/LOG/WAYPOINT mode — those modes drive s_base_rpm themselves.
+// Tell the sweep task the operator's base RPM while SWEEP_OFF is selected.
+// The manager task calls this from its MSG_SET_RPM handler, so a sweep that
+// is switched on later starts from that RPM (clamped to its limits). No-op
+// when sweep is in LINEAR/LOG/WAYPOINT mode — those modes drive the base RPM
+// themselves.
 void      sweepSetBaseRpm(uint32_t rpm);
 
-// Current swept RPM — for UI display and the LVGL pending-flag sync. Cheap
-// 32-bit aligned read on Xtensa, no critical section.
+// RPM last accepted by the generator from the sweep task — for UI display
+// and the LVGL pending-flag sync. Cheap 32-bit aligned read on Xtensa, no
+// critical section.
 uint32_t  sweepCurrentRpm();
 
 #ifdef __cplusplus

@@ -1,17 +1,27 @@
 # ESP32 Signal Generator partition table (4 MiB flash, single-app, no OTA)
 # Layout chosen for §M0.3 of _Plans-and-Records/implementation_plan.md
 #
-#   nvs       24 KiB  config / pattern_key / sweep / comp           (versioned schema, M3.5)
+#   nvs       20 KiB  config / pattern_key / sweep / wifi           (versioned schema, M3.5)
+#   (gap)      8 KiB  0xE000-0xFFFF: written by the upload as boot_app0.bin
 #   app0   ~2.94 MiB  factory firmware                              (lvgl + arduino-esp32 fits)
 #   spiffs     1 MiB  /patterns/<key>.dsl + /patterns/<key>.bin     (M5.6)
 #                     Named 'spiffs' to match arduino-esp32 LittleFS subtype
 #                     convention (avoids gen_esp32part.py name/subtype warning).
 #
-# Math: 0x9000 + 0x6000 + 0x2F0000 + 0x100000 = 0x400000 = 4 MiB exact.
-# No otadata partition: project is not OTA-capable; this also avoids the
-# 0xF000+0x2000 vs 0x10000 overlap in the naive "standard" layout.
+# Math: 0x9000 + 0x5000 = 0xE000 (nvs end 0xDFFF)
+#       0xE000 + 0x2000 = 0x10000 (boot_app0 gap, no partition)
+#       0x10000 + 0x2F0000 + 0x100000 = 0x400000 = 4 MiB exact.
+# No otadata partition: project is not OTA-capable.
+#
+# 2026-12-16 (cycle 14 bench gate): nvs shrunk 0x6000 -> 0x5000, with the user's
+# explicit authorisation to change this locked table ("shrink the settings area so
+# flashing stops erasing it"). Defect: the PlatformIO Arduino upload always writes
+# boot_app0.bin (8 KiB) at upload.arduino.boot_app0 = 0xE000 (pioarduino-build.py),
+# and the old nvs (0x9000-0xEFFF) overlapped it, so every upload overwrote the last
+# NVS page; a readback showed boot_app0 content at 0xE000 and settings were lost.
+# app0 and spiffs offsets and sizes are unchanged.
 #
 # Name,     Type, SubType, Offset,    Size,       Flags
-nvs,        data, nvs,     0x9000,    0x6000,
+nvs,        data, nvs,     0x9000,    0x5000,
 app0,       app,  factory, 0x10000,   0x2F0000,
 spiffs,     data, spiffs,  0x300000,  0x100000,

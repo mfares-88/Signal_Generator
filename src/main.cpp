@@ -63,6 +63,7 @@
 
 #if defined(SIGGEN_BACKEND_TABLE)
   #include "TableCkpGenerator.h"
+  #include "SlotPeriod.h"   // minPeriodTicks / kAlarmTicks / kTimerHz for the stall and limit lines
 #endif
 
 // -------------------- Pins --------------------
@@ -81,6 +82,8 @@ static const char* genErrorString(GenError e) {
     case GenError::TIMER_FAIL:        return "Apply: timer alarm failed";
     case GenError::GPIO_FAIL:         return "Apply: GPIO invalid/reserved";
     case GenError::BUFFER_OVERFLOW:   return "Apply: pattern too large (>24KB)";
+    case GenError::PERIOD_TOO_SHORT:  return "RPM too high for this pattern";
+    case GenError::WRONG_CORE:        return "Generator called from the wrong core";
   }
   return "Apply: unknown error";
 }
@@ -128,7 +131,15 @@ static EdgePulseCapture  capRX;
 // (sweep task rides on top).
 static SignalConfig gCfg{1000, 60, 1, 2, GAP_AT_END, false};
 static uint8_t gPatternIdx = 0;
-static volatile bool gRunning = true;
+// Cycle 14 (rev 2): starts false and is set from gGen.isRunning() after the
+// boot start(). Two writers, not one: managerTask is created before the boot
+// apply() and start(), so it can write gRunning (MSG_START/MSG_STOP, a
+// failed apply, the stall poll) while setup() is still running. setup()
+// writes it in applyChecked() (only when its apply stops a running engine)
+// and last from gGen.isRunning(), the engine's own flag. Each write is a single
+// byte, so a reader never sees a torn value. After setup() returns only the
+// manager task writes it.
+static volatile bool gRunning = false;
 static volatile bool gInverted = false;
 static const PatternRef* gActivePattern = nullptr;
 
@@ -239,12 +250,108 @@ static void on_ui_invert(bool inverted) {
 
 // --- Backend application helpers -------------------------------------------
 
+// Error slot (cycle 14, rev 2, I10). The UI has one error text. A success
+// elsewhere must not erase the stall text while a stall is active, so the
+// success paths call this instead of ui_show_error("").
+// s_stall_active is set and cleared by the stall handling of the manager
+// task (cycle 14, G6). Manager task only.
+static bool s_stall_active = false;
+static const char* const kStallText = "Output stalled - see serial";
+static void uiClearError() {
+  ui_show_error(s_stall_active ? kStallText : "");
+}
+
+// Fault stop (cycle 14, G8 fix round). Set when the engine went from running
+// to stopped without an operator STOP: a failed re-arm, a failed START re-arm
+// or a failed apply restart, all of which end in the engine's fail-stop. The
+// stall that such a stop ends is then reported as "STALL-END cause=fault"
+// and its UI text is kept. A successful START or STOP (the operator acts)
+// clears it. Written by the manager task; setup()'s applyChecked() can set it
+// only if the engine already runs during boot (a START queued before the
+// boot apply). A single byte, read by the manager task only.
+static bool s_fault_stop = false;
+
+// Called on a successful MSG_START or MSG_STOP: the operator has acted on a
+// fault stop, so its kept stall text is released.
+static void clearFaultStop() {
+  if (s_fault_stop) {
+    s_fault_stop = false;
+    s_stall_active = false;
+  }
+}
+
+// Stalls since boot, mirrored by the manager task from GenHealth for the
+// WiFi tel frame (read on core 0; one aligned word, I10, D13).
+static volatile uint32_t s_stall_count = 0;
+
+// Index of a built-in pattern pointer, or -1 when it is not a built-in (a
+// user, DSL or loaded table has no dropdown row). Used by the boot restore
+// and MSG_SELECT_NAMED (cycle 14, G7).
+static int builtinIndexOf(const PatternRef* p) {
+  for (size_t i = 0; i < PatternLibrary::builtinCount(); ++i) {
+    if (PatternLibrary::builtinByIndex(i) == p) {
+      return (int)i;
+    }
+  }
+  return -1;
+}
+
+// A refusal that apply() makes before it touches the timer or the table
+// (plan 14 D3 step 2, enter()): the engine is left exactly as it was.
+static bool isPreCommitRefusal(GenError e) {
+  switch (e) {
+    case GenError::NOT_INITIALIZED:
+    case GenError::NO_TABLE:
+    case GenError::BAD_SLOT_COUNT:
+    case GenError::BAD_RPM:
+    case GenError::BUFFER_OVERFLOW:
+    case GenError::PERIOD_TOO_SHORT:
+    case GenError::WRONG_CORE:
+      return true;
+    default:
+      return false;
+  }
+}
+
+// The only caller of the generator apply (cycle 14, rev 2). A failed apply can
+// fail-stop the engine (plan 14 D3); only when this call turned a running
+// engine into a stopped one are gRunning and the UI brought in line.
+// `err` (optional) receives the refusal reason read right after the failed
+// apply, before anything else can overwrite the generator's last error.
+static bool applyChecked(const PatternRef& ref, uint32_t rpm, GenError* err = nullptr) {
+  const bool was = gGen.isRunning();
+  if (gGen.apply(ref, rpm)) {
+    return true;
+  }
+  const GenError e = gGen.lastError();
+  if (err) *err = e;
+  Serial.printf("[gen] apply failed: %s\n", genErrorString(e));
+  if (was && !gGen.isRunning()) {
+    gRunning = false;
+    s_fault_stop = true;
+    ui_update_running(false);
+    Serial.printf("[gen] output stopped\n");
+  }
+  return false;
+}
+
+// UI text for a refused pattern apply: the captured reason, or a fixed text
+// if the reason was lost (another task overwrote the shared error word).
+static const char* applyFailText(GenError e) {
+  const char* t = genErrorString(e);
+  return (t && t[0]) ? t : "Pattern apply failed";
+}
+
 // Try to apply a PatternRef on the TABLE backend; preserves lastGood on
 // failure. Returns the ref pointer that is actually active after the call
 // (nullptr if rollback occurred and no previous ref was active).
-static const PatternRef* applyPatternRef(const PatternRef* ref, uint32_t rpm) {
+// `err` receives the reason of the refused apply of `ref`, captured before
+// any rollback: a rollback that succeeds sets the generator's last error
+// back to OK, so callers must not read lastError() after this call.
+static const PatternRef* applyPatternRef(const PatternRef* ref, uint32_t rpm, GenError* err) {
+  *err = GenError::OK;
   if (!ref) return gActivePattern;
-  if (gGen.apply(*ref, rpm)) {
+  if (applyChecked(*ref, rpm, err)) {
     // Successfully switched away from whatever was active. If the prior
     // active table was the DSL scratch (owned by the manager), release
     // its PSRAM now to avoid leaking it.
@@ -255,9 +362,13 @@ static const PatternRef* applyPatternRef(const PatternRef* ref, uint32_t rpm) {
     ui_update_channels(ref->channel_mask, gGen.getInverted());
     return ref;
   }
-  // Rollback to last good if we have one.
-  if (gActivePattern) {
-    (void)gGen.apply(*gActivePattern, rpm);
+  // Rollback to last good if we have one. Skipped (cycle 14, B5 orchestrator
+  // decision) when the refused apply left the engine running the old
+  // pattern untouched: re-applying it would only restart it at edge 0. A
+  // rollback runs only when the engine actually stopped or changed.
+  if (gActivePattern &&
+      !(gGen.isRunning() && isPreCommitRefusal(*err))) {
+    (void)applyChecked(*gActivePattern, rpm);
   }
   return gActivePattern;
 }
@@ -270,6 +381,134 @@ static const PatternRef* applyPatternRef(const PatternRef* ref, uint32_t rpm) {
 // snprintf payload.
 volatile char g_loopback_error[96] = {0};
 
+// ---- Engine health reporting (cycle 14, plan 14 D4-D7, D13, D15, D16) ----
+// Manager task only. Every line is printed here, never under the generator
+// lock (I7). Formats are fixed by plan 14 section 6.10.
+
+// Reports one detector event: serial line, UI error slot, s_stall_active.
+static void reportHealthEvent(const GenHealth& h) {
+  const bool moving = (h.count1 != h.count0);
+  switch (h.event) {
+    case stall_detect::Event::Stalled: {
+      const char* action = !h.recover_tried ? "none"
+                         : (h.recover_ok ? "rearm:ok" : "rearm:failed");
+      Serial.printf("[gen] STALL n=%lu age_ms=%lu limit_ms=%lu bound_ticks=%llu rpm=%lu "
+                    "edge=%u count=0x%08lx%08lx alarm=0x%016llx moving=%d action=%s\n",
+                    (unsigned long)h.stall_count, (unsigned long)h.age_ms,
+                    (unsigned long)h.limit_ms, (unsigned long long)h.bound_ticks,
+                    (unsigned long)h.rpm, (unsigned)h.edge,
+                    (unsigned long)(h.count0 >> 32), (unsigned long)(h.count0 & 0xFFFFFFFFull),
+                    (unsigned long long)slot_period::kAlarmTicks, moving ? 1 : 0, action);
+      s_stall_active = true;
+      ui_show_error(kStallText);
+      break;
+    }
+    case stall_detect::Event::Persisting:
+      Serial.printf("[gen] STALL-PERSIST n=%lu age_ms=%lu count=0x%08lx%08lx moving=%d\n",
+                    (unsigned long)h.stall_count, (unsigned long)h.age_ms,
+                    (unsigned long)(h.count0 >> 32), (unsigned long)(h.count0 & 0xFFFFFFFFull),
+                    moving ? 1 : 0);
+      s_stall_active = true;
+      ui_show_error(kStallText);
+      break;
+    case stall_detect::Event::Resumed:
+    case stall_detect::Event::Cleared: {
+      // A stall ended by a fail-stop (failed re-arm, failed START re-arm or
+      // failed apply restart) is a fault, not an operator stop: cause=fault,
+      // and the stall text stays until the operator starts or stops
+      // (G8 fix round; plan 14 section 6.10 lists edges|rearm|stop only).
+      const bool fault = (h.event == stall_detect::Event::Cleared) && !h.running && s_fault_stop;
+      const char* cause = (h.event == stall_detect::Event::Resumed) ? "edges"
+                        : (h.running ? "rearm" : (fault ? "fault" : "stop"));
+      Serial.printf("[gen] STALL-END n=%lu cause=%s\n", (unsigned long)h.stall_count, cause);
+      if (!fault) {
+        s_stall_active = false;
+        ui_show_error("");
+      }
+      break;
+    }
+    default:
+      break;
+  }
+}
+
+// "<n>" or "-" for a value that is absent or unreadable (negative).
+static const char* intOrDash(char* buf, size_t len, int v) {
+  if (v < 0) return "-";
+  snprintf(buf, len, "%d", v);
+  return buf;
+}
+
+// The STAT line (D7). `h` is this pass's health poll.
+static void printStatLine(const GenHealth& h) {
+  char nvs[12];
+  char from[12];
+  const char* pat = (gActivePattern && gActivePattern->name_key && gActivePattern->name_key[0])
+                        ? gActivePattern->name_key : "-";
+  Serial.printf("STAT run=%d rpm=%lu base=%lu pat=%s inv=0x%02x sweep=%u per=%llu stall=%lu "
+                "stalled=%d rej=%lu edge=%u nvs=%s from=%s stk=%lu\n",
+                gGen.isRunning() ? 1 : 0, (unsigned long)h.rpm, (unsigned long)g_rpm, pat,
+                (unsigned)gGen.getInverted(), (unsigned)g_sweep_mode,
+                (unsigned long long)h.period_ticks, (unsigned long)h.stall_count,
+                h.stalled ? 1 : 0, (unsigned long)h.rpm_rejects, (unsigned)h.edge,
+                intOrDash(nvs, sizeof(nvs), NvsStore::storedSchema()),
+                intOrDash(from, sizeof(from), NvsStore::migratedFrom()),
+                (unsigned long)uxTaskGetStackHighWaterMark(nullptr));
+}
+
+// Busy-loop iterations counted for 200 ms (D16). n is volatile so the loop
+// is not folded.
+static uint32_t countBusy200ms() {
+  volatile uint32_t n = 0;
+  const uint32_t t0 = (uint32_t)micros();
+  while ((uint32_t)micros() - t0 < 200000u) n = n + 1u;
+  return n;
+}
+
+// Progress token as the stall detector forms it (D4): changes whenever at
+// least one alarm was served, also when the edge counter wraps to the same
+// value (the cycle start then differs).
+static uint64_t progressToken() {
+  return ((uint64_t)gGen.getCycleStartUs() << 16) | (uint64_t)gGen.getEdgeCounter();
+}
+
+// ISRCOST (D16): the share of busy-loop iterations lost while the output
+// runs, times the slot period, is the full cost of one alarm. Bench only:
+// the output is off for 200 ms and lower-priority core-1 tasks wait 400 ms.
+// `h` is the manager's latest health poll. A stalled output, or one that
+// served no alarm during the running window, has no alarm cost to measure:
+// the command refuses instead of printing cost 0 (G8 fix round).
+static void runIsrCost(const GenHealth& h) {
+  if (!gGen.isRunning() || g_sweep_mode != SWEEP_OFF) {
+    Serial.printf("ERR ISRCOST needs running output and sweep off\n");
+    return;
+  }
+  if (h.stalled) {
+    Serial.printf("ERR ISRCOST output stalled\n");
+    return;
+  }
+  const uint64_t period_ticks = h.period_ticks;
+  const uint64_t tok0 = progressToken();
+  const uint32_t n_run = countBusy200ms();
+  if (progressToken() == tok0) {
+    Serial.printf("ERR ISRCOST no alarm during the 200 ms window\n");
+    return;
+  }
+  (void)gGen.stop();
+  const uint32_t n_stop = countBusy200ms();
+  (void)gGen.start();
+  uint64_t cost_ns = 0;
+  uint32_t load_pct = 0;
+  if (n_stop > n_run) {
+    const uint64_t lost = (uint64_t)(n_stop - n_run);
+    cost_ns = lost * period_ticks * (1000000000ull / slot_period::kTimerHz) / n_stop;
+    load_pct = (uint32_t)(lost * 100u / n_stop);
+  }
+  Serial.printf("[gen] ISRCOST period_ticks=%llu n_run=%lu n_stop=%lu cost_ns=%llu load_pct=%lu\n",
+                (unsigned long long)period_ticks, (unsigned long)n_run,
+                (unsigned long)n_stop, (unsigned long long)cost_ns, (unsigned long)load_pct);
+}
+
 void managerTask(void*) {
   CtrlMsg m{};
   SignalConfig lastGood = gCfg;
@@ -277,6 +516,13 @@ void managerTask(void*) {
 
   // 100 ms tick cadence for the loopback comparison loop (TODO 3 / M6.2).
   const TickType_t tickInterval = pdMS_TO_TICKS(100);
+
+  // Engine health (cycle 14). On this task's stack, not static RAM.
+  GenHealth health{};
+  bool statPending = false;        // MSG_STATUS: print after this pass's poll
+  uint32_t rejReported = 0;        // rpm_rejects value last reported by RPM-LIMIT
+  uint32_t rejLastMs = 0;          // millis() of the last RPM-LIMIT line
+  bool rejEverReported = false;
 
   for (;;) {
     // Block up to one tickInterval; either dispatch a message or fall
@@ -295,11 +541,20 @@ void managerTask(void*) {
           sweepSetBaseRpm(clamped);
           NvsStore::setRpmDebounced(clamped);
           lastGood = gCfg;
-          ui_show_error("");
+          uiClearError();
           if (clamped != requested) ui_update_rpm(clamped);
         } else {
+          // Failure branch as before: nothing stored or saved, previous RPM
+          // shown. A period refusal (cycle 14, D15) names its reason.
+          const GenError err = gGen.lastError();
           ui_update_rpm(gCfg.rpm);
-          ui_show_error("Invalid RPM");
+          if (err == GenError::PERIOD_TOO_SHORT) {
+            ui_show_error(genErrorString(err));
+            Serial.printf("[main] MSG_SET_RPM %u rejected: %s\n",
+                          (unsigned)clamped, genErrorString(err));
+          } else {
+            ui_show_error("Invalid RPM");
+          }
         }
         break;
       }
@@ -312,7 +567,7 @@ void managerTask(void*) {
 
         // Treat as MSG_SELECT_BUILTIN on the TABLE backend.
         const PatternRef* p = PatternLibrary::builtinByIndex(idx);
-        if (p && gGen.apply(*p, gCfg.rpm)) {
+        if (p && applyChecked(*p, gCfg.rpm)) {
           gActivePattern = p;
           ui_update_channels(p->channel_mask, gGen.getInverted());
           gPatternIdx = idx;
@@ -323,7 +578,7 @@ void managerTask(void*) {
           }
           lastGood = gCfg;
           lastGoodPattern = gPatternIdx;
-          ui_show_error("");
+          uiClearError();
           if (idx != requested) ui_update_pattern(idx);
         } else {
           ui_update_pattern(gPatternIdx);
@@ -336,7 +591,8 @@ void managerTask(void*) {
         if (gGen.start()) {
           gRunning = true;
           ui_update_running(true);
-          ui_show_error("");
+          clearFaultStop();   // operator acted: release a kept fault-stop text
+          uiClearError();
         } else {
           ui_show_error(genErrorString(gGen.lastError()));
           Serial.printf("[main] MSG_START rejected: %s\n", genErrorString(gGen.lastError()));
@@ -347,6 +603,7 @@ void managerTask(void*) {
         if (gGen.stop()) {
           gRunning = false;
           ui_update_running(false);
+          clearFaultStop();   // operator acted: release a kept fault-stop text
           ui_show_error("");
         } else {
           ui_show_error(genErrorString(gGen.lastError()));
@@ -361,7 +618,7 @@ void managerTask(void*) {
         g_invert_mask = gGen.getInverted();
         (void)NvsStore::setInvertMask(g_invert_mask);
         ui_update_inverted(gInverted);
-        ui_show_error("");
+        uiClearError();
         break;
       }
 
@@ -375,7 +632,8 @@ void managerTask(void*) {
           ui_show_error("Bad builtin index");
           break;
         }
-        const PatternRef* applied = applyPatternRef(p, gCfg.rpm);
+        GenError err = GenError::OK;
+        const PatternRef* applied = applyPatternRef(p, gCfg.rpm, &err);
         if (applied == p) {
           gPatternIdx = (uint8_t)idx;
           if (p->name_key) {
@@ -384,12 +642,12 @@ void managerTask(void*) {
             (void)NvsStore::setPatternKey(p->name_key);
           }
           lastGoodPattern = gPatternIdx;
-          ui_show_error("");
+          uiClearError();
           ui_update_pattern(gPatternIdx);
         } else {
           ui_update_pattern(gPatternIdx);
-          ui_show_error(genErrorString(gGen.lastError()));
-          Serial.printf("[main] pattern apply failed: %s\n", genErrorString(gGen.lastError()));
+          ui_show_error(applyFailText(err));
+          Serial.printf("[main] pattern apply failed: %s\n", applyFailText(err));
         }
         break;
       }
@@ -402,17 +660,27 @@ void managerTask(void*) {
           ui_show_error("Unknown pattern key");
           break;
         }
-        const PatternRef* applied = applyPatternRef(p, gCfg.rpm);
+        GenError err = GenError::OK;
+        const PatternRef* applied = applyPatternRef(p, gCfg.rpm, &err);
         if (applied == p) {
           if (p->name_key) {
             strncpy(g_pattern_key, p->name_key, sizeof(g_pattern_key) - 1);
             g_pattern_key[sizeof(g_pattern_key) - 1] = '\0';
             (void)NvsStore::setPatternKey(p->name_key);
           }
-          ui_show_error("");
+          // Dropdown sync (cycle 14, G7). A user pattern has no dropdown
+          // row; the dropdown is then left as it is.
+          const int bidx = builtinIndexOf(p);
+          if (bidx >= 0) {
+            gPatternIdx = (uint8_t)bidx;
+            lastGoodPattern = gPatternIdx;
+            ui_update_pattern(gPatternIdx);
+          }
+          uiClearError();
         } else {
-          ui_show_error(genErrorString(gGen.lastError()));
-          Serial.printf("[main] named pattern apply failed: %s\n", genErrorString(gGen.lastError()));
+          ui_update_pattern(gPatternIdx);
+          ui_show_error(applyFailText(err));
+          Serial.printf("[main] named pattern apply failed: %s\n", applyFailText(err));
         }
         // name was heap-allocated by sender; manager frees here.
         // (Senders that pass a static .rodata literal should NOT use this
@@ -426,7 +694,7 @@ void managerTask(void*) {
         if (!src) { publish_dsl_error("Empty DSL source"); break; }
         DslResult r = dslCompile(src);
         if (r.ok) {
-          if (gGen.apply(r.pattern, gCfg.rpm)) {
+          if (applyChecked(r.pattern, gCfg.rpm)) {
             // Manager owns the PSRAM table now; track via PatternLibrary
             // under a transient key so it survives until next overwrite.
             (void)PatternLibrary::unregisterUser("scratch_dsl");
@@ -440,7 +708,7 @@ void managerTask(void*) {
             s_scratch_active = true;
             gActivePattern = PatternLibrary::findByKey("scratch_dsl");
             publish_dsl_error("");
-            ui_show_error("");
+            uiClearError();
           } else {
             dslFree(r.pattern);
             publish_dsl_error("DSL apply failed");
@@ -466,9 +734,9 @@ void managerTask(void*) {
         ref.rpm_scaler   = (float)ref.slot_count / 120.0f;
         ref.channel_mask = 0x01;  // capture is single-channel
         ref.name_key     = "loaded_table";
-        if (gGen.apply(ref, gCfg.rpm)) {
+        if (applyChecked(ref, gCfg.rpm)) {
           gActivePattern = nullptr;
-          ui_show_error("");
+          uiClearError();
         } else {
           ui_show_error("Table apply failed");
         }
@@ -490,28 +758,7 @@ void managerTask(void*) {
         g_sweep_interval_us = cfg.interval_us;
         (void)NvsStore::setSweep(cfg.low_rpm, cfg.high_rpm,
                                  (uint8_t)cfg.mode, cfg.interval_us);
-        ui_show_error("");
-        break;
-      }
-
-      case MSG_SET_COMPRESSION: {
-        CompressionConfig c{};
-        c.enabled    = m.payload.comp.enabled;
-        c.cyl        = m.payload.comp.cyl;
-        c.rpm_thresh = m.payload.comp.rpm_thresh;
-        c.peak       = m.payload.comp.peak;
-        c.dynamic    = m.payload.comp.dynamic;
-        c.offset_deg = 0;
-        c.custom_curve_256 = nullptr;
-        compressionSet(c);
-        g_comp_enabled    = c.enabled;
-        g_comp_cyl        = c.cyl;
-        g_comp_rpm_thresh = c.rpm_thresh;
-        g_comp_peak       = c.peak;
-        g_comp_dynamic    = c.dynamic;
-        (void)NvsStore::setCompression(c.enabled, c.cyl, c.rpm_thresh,
-                                        c.peak, c.dynamic);
-        ui_show_error("");
+        uiClearError();
         break;
       }
 
@@ -520,7 +767,7 @@ void managerTask(void*) {
         if (!captureStart(PIN_CAPTURE_IN, revs)) {
           ui_show_error("Capture start failed");
         } else {
-          ui_show_error("");
+          uiClearError();
         }
         break;
       }
@@ -539,7 +786,7 @@ void managerTask(void*) {
           s_cap_idx = (s_cap_idx + 1) % 4;
           captured.name_key = key;
           (void)PatternLibrary::registerUserPattern(key, captured);
-          ui_show_error("");
+          uiClearError();
         } else {
           ui_show_error("No capture data");
         }
@@ -561,7 +808,7 @@ void managerTask(void*) {
           if (!PatternStorage::saveDsl(name, dsl)) {
             ui_show_error("Save failed");
           } else {
-            ui_show_error("");
+            uiClearError();
           }
         } else if (gActivePattern) {
           // Fallback (serial CLI path with no source on hand): write a
@@ -578,10 +825,66 @@ void managerTask(void*) {
         if (dsl) free((void*)dsl);
         break;
       }
+
+      // ---- Cycle 14 diagnostics (serial only; plan 14 D6, D7, D16) ----
+      case MSG_STATUS:
+        // Printed after this pass's health poll below, so the line shows
+        // the engine after every earlier message.
+        statPending = true;
+        break;
+
+      case MSG_DEBUG_STALL:
+        if (gGenInstance.debugFreezeTimer()) {
+          Serial.printf("[gen] STALLTEST: timer stopped behind the engine\n");
+        } else {
+          Serial.printf("[gen] STALLTEST: not done (output not running or generator unavailable)\n");
+        }
+        break;
+
+      case MSG_DEBUG_ISRCOST:
+        runIsrCost(health);
+        break;
     }  // switch (m.type)
     }  // if (got == pdTRUE)
 
     // ---- Periodic maintenance (runs once per tickInterval) ----
+    //
+    // Stall detector (cycle 14, D4/D5): one poll every pass. The generator
+    // re-arms once per stall; this task reports.
+    if (gGen.healthPoll((uint32_t)micros(), &health)) {
+      s_stall_count = health.stall_count;
+      // A failed recovery (or a failed START re-arm) fail-stops the engine.
+      // gRunning still true here means no operator STOP did it (MSG_STOP
+      // clears gRunning first), so it is a fault stop. Latched before the
+      // event is reported, so a Cleared in this same poll already reads it.
+      const bool faultStopped = gRunning && !health.running;
+      if (faultStopped) s_fault_stop = true;
+      reportHealthEvent(health);
+      // Bring gRunning and the UI in line, as applyChecked does.
+      if (faultStopped) {
+        gRunning = false;
+        ui_update_running(false);
+        Serial.printf("[gen] output stopped\n");
+      }
+      // Period refusals (D15): at most one line per second.
+      if (health.rpm_rejects != rejReported) {
+        const uint32_t nowMs = (uint32_t)millis();
+        if (!rejEverReported || nowMs - rejLastMs >= 1000u) {
+          Serial.printf("[gen] RPM-LIMIT rejects=%lu rpm=%lu period_ticks=%llu min_ticks=%llu\n",
+                        (unsigned long)health.rpm_rejects, (unsigned long)health.rpm,
+                        (unsigned long long)health.period_ticks,
+                        (unsigned long long)slot_period::minPeriodTicks(slot_period::kTimerHz));
+          rejReported = health.rpm_rejects;
+          rejLastMs = nowMs;
+          rejEverReported = true;
+        }
+      }
+    }
+    if (statPending) {
+      printStatLine(health);
+      statPending = false;
+    }
+
     //
     // Debounced RPM commit (Agent C): commits the most recent setRpmDebounced()
     // value to NVS only after kRpmDebounceMs has elapsed since the last call.
@@ -650,6 +953,7 @@ static uint32_t    wlDropCount() {
   return n;
 }
 static const char* wlDslError()         { return (const char*)g_dsl_error; }
+static uint32_t    wlStallCount()       { return s_stall_count; }
 
 // onLink: wifi_link pushes IP/SSID/mode here on every interface IP change.
 // Forward to the additive LVGL link-status label (display builds only). The
@@ -676,6 +980,7 @@ static const WifiLinkTelemetry gWifiHooks = {
   wlDropCount,
   wlDslError,
   wlOnLink,
+  wlStallCount,
 };
 
 // =====================================================
@@ -734,9 +1039,9 @@ void setup() {
     ui_show_error("Generator init failed");
   }
 
-  // Sweep / compression task lives at priority 2 on Core 1.
-  if (!sweepCompressionInit(&gGen)) {
-    DBG_PRINTLN("[SWP] sweep/compression init failed");
+  // Sweep task lives at priority 2 on Core 1.
+  if (!sweepInit(&gGen)) {
+    DBG_PRINTLN("[SWP] sweep init failed");
   }
 
   const bool capOk = capRX.begin(PIN_CAPTURE_IN);
@@ -770,24 +1075,22 @@ void setup() {
   if (!p) {
     p = PatternLibrary::builtinByIndex(0);
   }
-  if (p && gGen.apply(*p, gCfg.rpm)) {
+  if (p && applyChecked(*p, gCfg.rpm)) {
     gActivePattern = p;
     if (p->name_key) {
       strncpy(g_pattern_key, p->name_key, sizeof(g_pattern_key) - 1);
       g_pattern_key[sizeof(g_pattern_key) - 1] = '\0';
     }
-    // Try to locate index for UI sync (linear search; 64 entries max).
-    for (size_t i = 0; i < PatternLibrary::builtinCount(); ++i) {
-      if (PatternLibrary::builtinByIndex(i) == p) {
-        gPatternIdx = (uint8_t)i;
-        break;
-      }
+    // Locate the index for UI sync (linear search; 64 entries max).
+    const int bidx = builtinIndexOf(p);
+    if (bidx >= 0) {
+      gPatternIdx = (uint8_t)bidx;
     }
   } else {
     ui_show_error("Restore pattern failed");
   }
 
-  // ---- Restore sweep + compression from NVS ----
+  // ---- Restore sweep from NVS ----
   {
     SweepConfig sc{};
     sc.low_rpm        = g_sweep_low_rpm;
@@ -797,16 +1100,6 @@ void setup() {
     sc.waypoints      = nullptr;
     sc.waypoint_count = 0;
     sweepSet(sc);
-
-    CompressionConfig cc{};
-    cc.enabled    = g_comp_enabled;
-    cc.cyl        = g_comp_cyl;
-    cc.rpm_thresh = g_comp_rpm_thresh;
-    cc.peak       = g_comp_peak;
-    cc.dynamic    = g_comp_dynamic;
-    cc.offset_deg = 0;
-    cc.custom_curve_256 = nullptr;
-    compressionSet(cc);
   }
 
   // ---- Restore invert mask + start ----
@@ -814,7 +1107,9 @@ void setup() {
   gInverted = ((g_invert_mask & 0x01u) != 0);
 
   const bool startOk = gGen.start();
-  gRunning = startOk;
+  // The engine's own flag, not the call result (cycle 14, rev 2). This is
+  // setup()'s one write of gRunning.
+  gRunning = gGen.isRunning();
   if (!startOk) {
     Serial.printf("[boot] start failed: %s\n", genErrorString(gGen.lastError()));
   }
@@ -833,7 +1128,7 @@ void setup() {
 
   ui_update_rpm(gCfg.rpm);
   ui_update_pattern(gPatternIdx);
-  ui_update_running(true);
+  ui_update_running(gRunning);
   ui_update_inverted(gInverted);
   ui_update_channels(gActivePattern ? gActivePattern->channel_mask : 0x01,
                      gGen.getInverted());

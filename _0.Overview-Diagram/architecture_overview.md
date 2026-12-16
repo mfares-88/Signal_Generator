@@ -1,5 +1,7 @@
 # 🏗️ ESP32-S3 Signal Generator — Architecture Overview
 
+> **Dated note (2026-12-16, cycle 14):** Engine compression simulation was removed from the firmware in cycle 14 (`MSG_SET_COMPRESSION`, `comp_*` NVS keys, `CompressionTables.h`, serial `COMP`, WiFi `comp`, the UI row and panel). Serial `COMP` now answers `ERR COMP removed`, and NVS schema v3 erases the retired keys at boot. Lines below that mention compression are marked "removed in cycle 14". The Android compression screen is deferred (plan 14, FU-3). The `lib/sweep_compression/` directory name is kept until Phase 1. See `_2.Outcomes/14.SweepHardening-RemoveCompression_outcome.md`.
+
 > **Audience:** Beginner programmer with basic C++ knowledge and no Android experience.
 > This document walks you through the *entire* system — what each piece does, how they talk to each other, and where every file lives.
 
@@ -36,7 +38,7 @@ graph TB
 
         subgraph CORE1["CPU Core 1"]
             MGR["Manager Task<br/>(command dispatcher)"]
-            SWEEP["Sweep & Compression<br/>(RPM ramp simulation)"]
+            SWEEP["Sweep<br/>(RPM ramp simulation; compression removed in cycle 14)"]
         end
 
         subgraph ISR["Hardware Timer ISR"]
@@ -120,7 +122,7 @@ Every message is a `CtrlMsg` struct (defined in [ctrl_msg.h](file:///home/mfares
 | `MSG_SELECT_NAMED` | Pick a pattern by name string | Find pattern by its key name |
 | `MSG_LOAD_DSL` | Compile and load a custom pattern | User writes DSL code |
 | `MSG_SET_SWEEP` | Configure RPM sweep (ramp up/down) | Sweep 500→5000 RPM linearly |
-| `MSG_SET_COMPRESSION` | Enable compression simulation | Simulate engine compression drag |
+| ~~`MSG_SET_COMPRESSION`~~ | ~~Enable compression simulation~~ | *Removed in cycle 14* |
 | `MSG_CAPTURE_START/STOP` | Record incoming signal from Pin 18 | Loopback self-test |
 | `MSG_SAVE_USER` | Save a custom pattern permanently | Save captured pattern to flash |
 
@@ -140,7 +142,7 @@ graph TB
         CAP["ckp_capture/<br/>📥 Signal Capture<br/>(record incoming edges)"]
         PAT["patterns/<br/>📚 Pattern Library<br/>(64+ built-in patterns)"]
         DSL2["dsl/<br/>✏️ Pattern DSL Compiler<br/>(custom pattern language)"]
-        SWP["sweep_compression/<br/>🔄 Sweep + Compression<br/>(RPM ramping + NVS storage)"]
+        SWP["sweep_compression/<br/>🔄 Sweep<br/>(RPM ramping + NVS storage; compression removed in cycle 14)"]
         UILV["ui_lvgl/<br/>🖥️ Touchscreen UI<br/>(LVGL graphics + serial CLI)"]
         WFL["wifi_link/<br/>📶 WiFi Transport<br/>(TCP server + NDJSON)"]
     end
@@ -255,17 +257,17 @@ graph LR
 
 ---
 
-### 4.4 `lib/sweep_compression/` — RPM Sweep & Engine Compression Simulation
+### 4.4 `lib/sweep_compression/` — RPM Sweep (engine compression simulation removed in cycle 14)
 
 > **What it does:** Two related features:
 > 1. **Sweep** — automatically ramps RPM up and down (e.g. 500→5000 RPM and back)
-> 2. **Compression** — simulates how a real engine's compression stroke slows the crank slightly
+> 2. ~~**Compression**~~ — simulated how a real engine's compression stroke slows the crank slightly. *Removed in cycle 14.*
 
 **Key files:**
 
 | File | What It Does |
 |------|-------------|
-| [SweepCompression.h](file:///home/mfares/0.Projects/0.Signal_Generator/lib/sweep_compression/SweepCompression.h) | Public API for sweep modes (Linear, Log, Waypoint) and compression config |
+| [SweepCompression.h](file:///home/mfares/0.Projects/0.Signal_Generator/lib/sweep_compression/SweepCompression.h) | Public API for sweep modes (Linear, Log, Waypoint); compression config removed in cycle 14 |
 | [SweepCompression.cpp](file:///home/mfares/0.Projects/0.Signal_Generator/lib/sweep_compression/SweepCompression.cpp) | FreeRTOS task that continuously adjusts RPM via `setRpm()` fast path |
 | [NvsStore.h](file:///home/mfares/0.Projects/0.Signal_Generator/lib/sweep_compression/NvsStore.h) | Persistent settings in NVS flash (survives power-off) |
 | [PatternStorage.cpp](file:///home/mfares/0.Projects/0.Signal_Generator/lib/sweep_compression/PatternStorage.cpp) | Save/load user patterns to LittleFS filesystem |
@@ -352,7 +354,7 @@ graph TB
     subgraph SCREENS["📱 UI Screens (what you see)"]
         HOME["HomeScreen<br/>Pattern picker + RPM slider"]
         CUSTOM["CustomBuilderScreen<br/>DSL code editor"]
-        ADV["AdvancedScreen<br/>Sweep + Compression controls"]
+        ADV["AdvancedScreen<br/>Sweep controls (compression removed on firmware in cycle 14; Android screen deferred)"]
         CONN["ConnectionScreen<br/>WiFi setup + provisioning"]
     end
 
@@ -397,7 +399,7 @@ graph TB
 | [AppNav.kt](file:///home/mfares/0.Projects/0.Signal_Generator/android/app/src/main/java/com/signalgen/companion/ui/nav/AppNav.kt) | Bottom navigation bar (Home / Custom / Advanced / Connection) |
 | [HomeScreen.kt](file:///home/mfares/0.Projects/0.Signal_Generator/android/app/src/main/java/com/signalgen/companion/ui/HomeScreen.kt) | Main screen: pattern picker + RPM control + waveform preview |
 | [CustomBuilderScreen.kt](file:///home/mfares/0.Projects/0.Signal_Generator/android/app/src/main/java/com/signalgen/companion/ui/CustomBuilderScreen.kt) | DSL code editor for writing custom patterns |
-| [AdvancedScreen.kt](file:///home/mfares/0.Projects/0.Signal_Generator/android/app/src/main/java/com/signalgen/companion/ui/AdvancedScreen.kt) | Sweep mode + compression settings |
+| [AdvancedScreen.kt](file:///home/mfares/0.Projects/0.Signal_Generator/android/app/src/main/java/com/signalgen/companion/ui/AdvancedScreen.kt) | Sweep mode; compression settings (removed on firmware in cycle 14; Android screen deferred) |
 | [ConnectionScreen.kt](file:///home/mfares/0.Projects/0.Signal_Generator/android/app/src/main/java/com/signalgen/companion/ui/ConnectionScreen.kt) | WiFi connection + provisioning UI |
 | [ConnectionViewModel.kt](file:///home/mfares/0.Projects/0.Signal_Generator/android/app/src/main/java/com/signalgen/companion/ui/ConnectionViewModel.kt) | State management for connection lifecycle |
 | [DeviceRepository.kt](file:///home/mfares/0.Projects/0.Signal_Generator/android/app/src/main/java/com/signalgen/companion/data/DeviceRepository.kt) | Translates UI actions into NDJSON commands |
@@ -421,7 +423,7 @@ graph TB
 
     subgraph C1["🟥 CPU Core 1"]
         MGRTASK["Manager Task<br/>(priority 3)<br/>Processes gCtrlQ messages"]
-        SWEEPTASK["Sweep/Compression Task<br/>(priority 2)<br/>Adjusts RPM continuously"]
+        SWEEPTASK["Sweep Task<br/>(priority 2)<br/>Adjusts RPM continuously"]
     end
 
     subgraph TIMER["⚡ Hardware Timer (ISR — interrupts any core)"]
@@ -487,7 +489,7 @@ The ESP32-S3 uses two separate flash storage systems:
 graph LR
     subgraph NVS_STORE["NVS (Non-Volatile Storage)"]
         direction TB
-        NS1["'siggen' namespace<br/>─────────────────<br/>pattern_key: string<br/>rpm: uint32<br/>invert_mask: uint8<br/>sweep_*: sweep config<br/>comp_*: compression config"]
+        NS1["'siggen' namespace<br/>─────────────────<br/>pattern_key: string<br/>rpm: uint32<br/>invert_mask: uint8<br/>sweep_*: sweep config<br/>~~comp_*: compression config~~ (retired in cycle 14; erased at boot)"]
         NS2["'wifi' namespace<br/>─────────────────<br/>ssid: string<br/>pass: string<br/>provisioned: bool"]
     end
 
@@ -538,12 +540,12 @@ Signal_Generator/
 │   │   ├── Compiler.h/.cpp            Byte-table code generator
 │   │   └── Validator.h/.cpp           12-rule safety checker
 │   │
-│   ├── sweep_compression/          ← 🔄 RPM sweep + compression + persistence
-│   │   ├── SweepCompression.h/.cpp    FreeRTOS task for sweep/compression
+│   ├── sweep_compression/          ← 🔄 RPM sweep + persistence (compression removed in cycle 14)
+│   │   ├── SweepCompression.h/.cpp    FreeRTOS task for sweep (compression removed in cycle 14)
 │   │   ├── NvsStore.h/.cpp            NVS flash persistent settings
 │   │   ├── PatternStorage.h/.cpp      LittleFS user pattern file I/O
 │   │   ├── LittleFSInit.h/.cpp        Filesystem initialization
-│   │   └── CompressionTables.h        Sine LUT for compression waveform
+│   │   └── CompressionTables.h        ~~Sine LUT for compression waveform~~ (deleted in cycle 14)
 │   │
 │   ├── ui_lvgl/                    ← 🖥️ On-board touchscreen UI
 │   │   ├── ui_lvgl.h/.cpp             Full LVGL UI (150KB!)
@@ -568,7 +570,7 @@ Signal_Generator/
 │       └── ui/                        UI layer
 │           ├── HomeScreen.kt             Pattern + RPM + waveform
 │           ├── CustomBuilderScreen.kt    DSL editor
-│           ├── AdvancedScreen.kt         Sweep + compression
+│           ├── AdvancedScreen.kt         Sweep (+ compression: Android screen deferred)
 │           ├── ConnectionScreen.kt       WiFi setup
 │           ├── ConnectionViewModel.kt    State management
 │           └── nav/AppNav.kt            Bottom navigation bar
@@ -602,4 +604,4 @@ Signal_Generator/
 | **DSL** | Domain-Specific Language — a small custom language for defining patterns |
 | **PSRAM** | Pseudo-Static RAM — 8MB of extra memory on the ESP32-S3 for large data |
 | **Sweep** | Automatically ramping RPM up and down between two values |
-| **Compression** | Simulating the RPM dip that happens in a real engine's compression stroke |
+| ~~**Compression**~~ | ~~Simulating the RPM dip that happens in a real engine's compression stroke~~ (removed in cycle 14) |

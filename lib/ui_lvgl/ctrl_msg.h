@@ -23,10 +23,12 @@ enum MsgType : uint8_t {
   MSG_LOAD_DSL,
   MSG_LOAD_TABLE,
   MSG_SET_SWEEP,
-  MSG_SET_COMPRESSION,
   MSG_CAPTURE_START,
   MSG_CAPTURE_STOP,
-  MSG_SAVE_USER
+  MSG_SAVE_USER,
+  MSG_STATUS,          // no payload; manager prints the status line
+  MSG_DEBUG_STALL,     // no payload; debug stall test
+  MSG_DEBUG_ISRCOST    // no payload; manager prints the ISR cost line
 };
 
 union MsgPayload {
@@ -43,14 +45,7 @@ union MsgPayload {
     uint8_t  mode;
     uint32_t interval_us;
   } sweep;
-  struct {
-    bool     enabled;
-    uint8_t  cyl;
-    uint16_t rpm_thresh;
-    uint8_t  peak;
-    bool     dynamic;
-  } comp;
-  
+
   // MSG_SAVE_USER: carries both the target user-pattern key AND the DSL
   // source string. Both pointers are heap-allocated by the sender and the
   // manager task is responsible for free()'ing them after consuming.

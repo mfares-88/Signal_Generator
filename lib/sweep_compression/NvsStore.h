@@ -1,14 +1,16 @@
 // lib/sweep_compression/NvsStore.h
 //
-// M3.5 (Agent C, sweep-store): NVS schema v1 — `siggen` namespace.
+// M3.5 (Agent C, sweep-store): NVS schema v3 — `siggen` namespace. Version,
+// key names and the migration steps live in NvsSchema.h (cycle 14).
 //
 // Persistent configuration for the signal generator. Loaded on boot,
 // rewritten on every "apply" event. Implements the persistence half of
 // §3.6 / §6 Agent C standing orders in
 // _Plans-and-Records/implementation_plan.md:
 //
-//   * Schema is versioned via `schema_version` (uint8). Mismatches default
-//     to factory settings and NEVER block boot.
+//   * Schema is versioned via `schema_ver` (u8). begin() settles it at every
+//     boot with nvs_schema::settle() (stamp, migrate, or leave a newer or
+//     unreadable version untouched) and NEVER blocks boot.
 //   * Setters commit immediately; getters return false when the key is
 //     missing so the caller can substitute a sane default.
 //   * Available on both `esp32-s3-n4r8` and `esp32-wroom32d` envs — NVS is
@@ -16,14 +18,9 @@
 //
 // Globals (declared `extern` here, defined in NvsStore.cpp): these are the
 // single canonical mirror of NVS state that the rest of the firmware
-// (main.cpp, managerTask, UI, sweep_compression task) reads. After
+// (main.cpp, managerTask, UI, sweep task) reads. After
 // `NvsStore::loadAllToGlobals()` they hold either the persisted values or
 // the factory defaults.
-//
-// Note (M4 forward-compat): the AVR `compressionDynamic < 655U` overflow
-// guard from References/ardustim.ino:372 is documented in compressionSet()
-// in SweepCompression.cpp — NvsStore just stores the `dynamic` bool, it
-// does not gate on it.
 //
 // Owner: Agent C (sweep-store). Consumed by Agent E in src/main.cpp.
 
@@ -32,11 +29,13 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "NvsSchema.h"
+
 namespace NvsStore {
 
-// Bump when keys are added/removed/retyped so older firmware on flash
-// migrates cleanly (or factory-resets, never blocks boot).
-static constexpr uint8_t SCHEMA_VERSION = 1;
+// Adding a key needs no version change; removing or retyping one does (and
+// a migration step in NvsSchema.h).
+static constexpr uint8_t SCHEMA_VERSION = nvs_schema::kVersion;
 
 // Factory defaults — used when NVS is empty / mismatched. Kept inline here
 // so the values are visible at the API surface (no hunting through .cpp).
@@ -48,12 +47,6 @@ static constexpr uint16_t DEFAULT_SWEEP_LOW_RPM     = 500;
 static constexpr uint16_t DEFAULT_SWEEP_HIGH_RPM    = 5000;
 static constexpr uint8_t  DEFAULT_SWEEP_MODE        = 0;       // SWEEP_OFF
 static constexpr uint32_t DEFAULT_SWEEP_INTERVAL_US = 1000;
-
-static constexpr bool     DEFAULT_COMP_ENABLED    = false;
-static constexpr uint8_t  DEFAULT_COMP_CYL        = 4;
-static constexpr uint16_t DEFAULT_COMP_RPM_THRESH = 655;       // matches AVR guard
-static constexpr uint8_t  DEFAULT_COMP_PEAK       = 100;       // Ardu-Stim default amplitude
-static constexpr bool     DEFAULT_COMP_DYNAMIC    = false;
 
 // Max pattern_key length (matches PatternRef.name_key budget — Agent B's
 // generator keeps keys well under 64 bytes).
@@ -68,6 +61,12 @@ bool begin();
 
 // True after a successful begin().
 bool isReady();
+
+// `schema_ver` and `mig_from` as read back from the store after begin()'s
+// migration step; -1 when the key is absent or could not be read (so 0 is a
+// stored 0, never "absent"). Valid after begin(); unchanged until next boot.
+int storedSchema();
+int migratedFrom();
 
 // ---- Pattern selection (string key) -------------------------------------
 
@@ -115,13 +114,6 @@ bool setSweep(uint16_t low_rpm, uint16_t high_rpm, uint8_t mode,
 bool getSweep(uint16_t* low_rpm, uint16_t* high_rpm, uint8_t* mode,
               uint32_t* interval_us);
 
-// ---- Compression config -------------------------------------------------
-
-bool setCompression(bool enabled, uint8_t cyl, uint16_t rpm_thresh,
-                    uint8_t peak, bool dynamic);
-bool getCompression(bool* enabled, uint8_t* cyl, uint16_t* rpm_thresh,
-                    uint8_t* peak, bool* dynamic);
-
 // ---- Bulk helpers -------------------------------------------------------
 
 // Populate the `g_*` globals below from NVS. Missing keys silently fall
@@ -145,7 +137,7 @@ void saveAllFromGlobals();
 //
 // Defined in NvsStore.cpp. After NvsStore::begin() + loadAllToGlobals(),
 // these hold the live configuration. main.cpp, managerTask and the
-// sweep/compression task all read from these.
+// sweep task all read from these.
 
 extern char     g_pattern_key[NvsStore::PATTERN_KEY_BUFLEN];
 extern uint32_t g_rpm;
@@ -155,9 +147,3 @@ extern uint16_t g_sweep_low_rpm;
 extern uint16_t g_sweep_high_rpm;
 extern uint8_t  g_sweep_mode;
 extern uint32_t g_sweep_interval_us;
-
-extern bool     g_comp_enabled;
-extern uint8_t  g_comp_cyl;
-extern uint16_t g_comp_rpm_thresh;
-extern uint8_t  g_comp_peak;
-extern bool     g_comp_dynamic;

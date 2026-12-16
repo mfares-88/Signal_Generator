@@ -1,0 +1,756 @@
+=== session bench 10:41:46 ===
+ESP-ROM:esp32s3-20210327
+Build:Mar 27 2021
+rst:0x15 (USB_UART_CHIP_RESET),boot:0x8 (SPI_FAST_FLASH_BOOT)
+Saved PC:0x4037b472
+SPIWP:0xee
+mode:DIO, clock div:1
+load:0x3fce2820,len:0x1004
+load:0x403c8700,len:0xac8
+load:0x403cb700,len:0x2e14
+entry 0x403c8884
+E (340) esp_core_dump_flash: No core dump partition found!
+E (340) esp_core_dump_flash: No core dump partition found!
+
+[boot] === ESP32-S3 Signal Generator ===
+[boot] flash:   4194304 bytes
+[boot] psram:   found=1 size=8388608 bytes
+[boot] heap:    free_internal=213228 free_psram=8386096
+[LittleFS] mounted: total=1048576 used=40960
+[LittleFS] smoke test passed
+[NVS] schema v3 mig_from=2 retired_keys=0
+[NVS] loaded: key='sixty_minus_two' rpm=1000 inv=0x00 sweep=(500,5000,m=0,1000)
+[gen] gptimer resolution: 40000000 Hz
+[gen] gptimer isr core: 1 home core: 1
+[gen] playback buffer: 24576 bytes at 0x3fcc30a4 (internal DRAM)
+[boot] generator init: OK (crank pin=17 cam1 pin=9 cam2 pin=14)
+[   780][E][Wire.cpp:512] requestFrom(): Requested 185 bytes but the buffer holds only 128
+[   789][E][Wire.cpp:513] requestFrom(): Set the buffer size with TwoWire::setBufferSize() before begin().
+[   798][E][Wire.cpp:514] requestFrom(): Set the buffer size with Wire.setBufferSize() before begin().
+[ui] display rotation=0 width=480 height=272 touch_rotation=1
+[  1073][E][Preferences.cpp:47] begin(): nvs_open failed: NOT_FOUND
+[wifi_link] SoftAP up : ssid="SignalGen-3EBC" pass="<redacted>" ip=192.168.4.1 tcp=3333
+
+[serd 10:41:56] > SWEEP 100 6000 0 1000
+OK
+
+[serd 10:41:57] > SELECT audi_135_with_cam
+OK
+
+[serd 10:41:58] > RPM 6000
+OK
+
+[serd 10:42:01] > ISRCOST
+[gen] ISRCOST period_ticks=741 n_run=148852 n_stop=196421 cost_ns=4486 load_pct=24
+
+[serd 10:42:03] > ISRCOST
+[gen] ISRCOST period_ticks=741 n_run=148871 n_stop=196629 cost_ns=4499 load_pct=24
+
+[serd 10:42:05] > ISRCOST
+[gen] ISRCOST period_ticks=741 n_run=148926 n_stop=196421 cost_ns=4479 load_pct=24
+
+[serd 10:42:07] > SELECT sixty_minus_two
+OK
+
+[serd 10:42:08] > RPM 3000
+OK
+
+[serd 10:42:10] > ISRCOST
+[gen] ISRCOST period_ticks=6667 n_run=188530 n_stop=196622 cost_ns=6859 load_pct=4
+
+[serd 10:42:12] > ISRCOST
+[gen] ISRCOST period_ticks=6667 n_run=188206 n_stop=196361 cost_ns=6922 load_pct=4
+
+[serd 10:42:14] > ISRCOST
+[gen] ISRCOST period_ticks=6667 n_run=188748 n_stop=196409 cost_ns=6501 load_pct=3
+
+[serd 10:42:16] > STAT
+STAT run=1 rpm=3000 base=3000 pat=sixty_minus_two inv=0x00 sweep=0 per=6667 stall=0 stalled=0 rej=0 edge=92 nvs=3 from=2 stk=5820
+
+[serd 10:42:35] > SELECT audi_135_with_cam
+OK
+
+[serd 10:42:36] > RPM 6000
+OK
+
+[serd 10:44:14] > SELECT sixty_minus_two_with_cam
+OK
+
+[serd 10:44:15] > RPM 3000
+OK
+
+[serd 10:44:17] > STOP
+OK
+
+[serd 10:44:24] > STAT
+STAT run=0 rpm=3000 base=3000 pat=sixty_minus_two_with_cam inv=0x00 sweep=0 per=6667 stall=0 stalled=0 rej=0 edge=185 nvs=3 from=2 stk=5740
+
+[serd 10:44:25] > START
+OK
+
+[serd 10:44:32] > STAT
+STAT run=1 rpm=3000 base=3000 pat=sixty_minus_two_with_cam inv=0x00 sweep=0 per=6667 stall=0 stalled=0 rej=0 edge=21 nvs=3 from=2 stk=5740
+
+[serd 10:44:43] > SELECT sixty_minus_two
+OK
+
+[serd 10:44:44] > RPM 3000
+OK
+
+[serd 10:44:50] > RPM 100
+OK
+
+[serd 10:44:52] > RPM 6000
+OK
+
+[serd 10:44:53] > RPM 100
+OK
+
+[serd 10:44:54] > RPM 6000
+OK
+
+[serd 10:44:55] > RPM 100
+OK
+
+[serd 10:44:57] > RPM 6000
+OK
+
+[serd 10:44:58] > RPM 100
+OK
+
+[serd 10:44:59] > RPM 6000
+OK
+
+[serd 10:45:00] > RPM 100
+OK
+
+[serd 10:45:01] > RPM 6000
+OK
+
+[serd 10:45:03] > RPM 100
+OK
+
+[serd 10:45:04] > RPM 6000
+OK
+
+[serd 10:45:05] > RPM 100
+OK
+
+[serd 10:45:06] > RPM 6000
+OK
+
+[serd 10:45:08] > RPM 100
+OK
+
+[serd 10:45:09] > RPM 6000
+OK
+
+[serd 10:45:10] > RPM 100
+OK
+
+[serd 10:45:11] > RPM 6000
+OK
+
+[serd 10:45:12] > RPM 100
+OK
+
+[serd 10:45:14] > RPM 6000
+OK
+
+[serd 10:45:15] > RPM 100
+OK
+
+[serd 10:45:16] > RPM 6000
+OK
+
+[serd 10:45:17] > RPM 100
+OK
+
+[serd 10:45:18] > RPM 6000
+OK
+
+[serd 10:45:20] > RPM 100
+OK
+
+[serd 10:45:21] > RPM 6000
+OK
+
+[serd 10:45:22] > RPM 100
+OK
+
+[serd 10:45:23] > RPM 6000
+OK
+
+[serd 10:45:25] > RPM 100
+OK
+
+[serd 10:45:26] > RPM 6000
+OK
+
+[serd 10:45:27] > RPM 100
+OK
+
+[serd 10:45:28] > RPM 6000
+OK
+
+[serd 10:45:29] > RPM 100
+OK
+
+[serd 10:45:31] > RPM 6000
+OK
+
+[serd 10:45:32] > RPM 100
+OK
+
+[serd 10:45:33] > RPM 6000
+OK
+
+[serd 10:45:34] > RPM 100
+OK
+
+[serd 10:45:35] > RPM 6000
+OK
+
+[serd 10:45:37] > RPM 100
+OK
+
+[serd 10:45:38] > RPM 6000
+OK
+
+[serd 10:45:50] > STAT
+STAT run=1 rpm=6000 base=6000 pat=sixty_minus_two inv=0x00 sweep=0 per=3333 stall=0 stalled=0 rej=0 edge=39 nvs=3 from=2 stk=5740
+
+[serd 10:46:38] > RPM 100
+OK
+
+[serd 10:46:45] > RPM 600
+OK
+
+[serd 10:46:53] > RPM 3000
+OK
+
+[serd 10:47:00] > RPM 6000
+OK
+
+[serd 10:47:23] > RPM 100
+OK
+
+[serd 10:47:31] > RPM 600
+OK
+
+[serd 10:47:39] > RPM 3000
+OK
+
+[serd 10:47:58] > SELECT sixty_minus_two
+OK
+
+[serd 10:47:59] > SWEEP 100 6000 1 1000
+OK
+
+[serd 10:52:20] > STAT
+STAT run=1 rpm=608 base=3000 pat=sixty_minus_two inv=0x00 sweep=1 per=32895 stall=0 stalled=0 rej=0 edge=70 nvs=3 from=2 stk=5740
+
+[serd 10:52:22] > SELECT audi_135_with_cam
+OK
+
+[serd 10:56:44] > STAT
+STAT run=1 rpm=1488 base=3000 pat=audi_135_with_cam inv=0x00 sweep=1 per=2987 stall=0 stalled=0 rej=0 edge=764 nvs=3 from=2 stk=5740
+
+[serd 10:56:56] > SWEEP 100 6000 0 1000
+OK
+
+[serd 10:56:57] > SELECT sixty_minus_two
+OK
+
+[serd 10:56:58] > RPM 3000
+OK
+
+[serd 10:57:03] > STALLTEST
+[gen] STALLTEST: timer stopped behind the engine
+OK
+[gen] STALL n=1 age_ms=600 limit_ms=500 bound_ticks=6667 rpm=3000 edge=101 count=0x000000007ffffd87 alarm=0x0000000080000000 moving=0 action=rearm:ok
+[gen] STALL-END n=1 cause=edges
+
+[serd 10:57:11] > STAT
+STAT run=1 rpm=3000 base=3000 pat=sixty_minus_two inv=0x00 sweep=0 per=6667 stall=1 stalled=0 rej=0 edge=9 nvs=3 from=2 stk=5740
+
+[serd 10:57:26] > STALLTEST
+[gen] STALLTEST: timer stopped behind the engine
+OK
+[gen] STALL n=2 age_ms=600 limit_ms=500 bound_ticks=6667 rpm=3000 edge=36 count=0x000000007ffff343 alarm=0x0000000080000000 moving=0 action=rearm:ok
+[gen] STALL-END n=2 cause=edges
+
+[serd 10:57:36] > STAT
+STAT run=1 rpm=3000 base=3000 pat=sixty_minus_two inv=0x00 sweep=0 per=6667 stall=2 stalled=0 rej=0 edge=47 nvs=3 from=2 stk=5740
+
+[serd 10:57:50] > SELECT sixty_minus_two_with_cam
+OK
+
+[serd 10:57:51] > SWEEP 100 6000 1 1000
+OK
+
+[serd 10:58:01] > SWEEP 500 5500 1 1000
+OK
+
+[serd 10:58:07] > SWEEP 100 6000 1 1000
+OK
+
+[serd 10:58:13] > SWEEP 1000 4000 1 1000
+OK
+
+[serd 10:58:19] > SWEEP 300 6000 1 1000
+OK
+
+[serd 10:58:25] > SWEEP 800 5000 1 1000
+OK
+
+[serd 10:58:31] > SWEEP 100 3000 1 1000
+OK
+
+[serd 10:58:37] > SWEEP 2000 6000 1 1000
+OK
+
+[serd 10:58:43] > SWEEP 100 6000 1 1000
+OK
+
+[serd 10:58:49] > SWEEP 600 4500 1 1000
+OK
+
+[serd 10:58:55] > SWEEP 100 6000 1 1000
+OK
+
+[serd 10:59:20] > SELECT sixty_minus_two_with_halfmoon_cam
+OK
+
+[serd 10:59:28] > SELECT audi_135_with_cam
+OK
+
+[serd 10:59:36] > SELECT sixty_minus_two_with_cam
+OK
+
+[serd 10:59:44] > SELECT six_minus_one_with_cam
+OK
+
+[serd 10:59:52] > SELECT sixty_minus_two_with_cam
+OK
+
+[serd 11:00:11] > SWEEP 100 6000 0 1000
+OK
+
+[serd 11:00:12] > STAT
+STAT run=1 rpm=2907 base=3000 pat=sixty_minus_two_with_cam inv=0x00 sweep=0 per=6880 stall=2 stalled=0 rej=0 edge=133 nvs=3 from=2 stk=5740
+
+[serd 11:00:20] > STAT
+STAT run=1 rpm=2907 base=3000 pat=sixty_minus_two_with_cam inv=0x00 sweep=0 per=6880 stall=2 stalled=0 rej=0 edge=219 nvs=3 from=2 stk=5740
+
+[serd 11:00:21] > COMP on 4 655 100 0
+ERR COMP removed
+
+[serd 11:00:23] > COMP
+ERR COMP removed
+
+[serd 11:00:24] > STAT
+STAT run=1 rpm=2907 base=3000 pat=sixty_minus_two_with_cam inv=0x00 sweep=0 per=6880 stall=2 stalled=0 rej=0 edge=115 nvs=3 from=2 stk=5740
+
+[serd 11:00:25] > SELECT six_minus_one_with_cam
+OK
+
+[serd 11:06:11] > SELECT sixty_minus_two
+OK
+
+[serd 11:06:28] > SELECT sixty_minus_two
+OK
+
+[serd 11:06:29] > RPM 800
+OK
+
+[serd 11:06:36] > SELECT sixty_minus_two
+OK
+
+[serd 11:06:37] > RPM 3000
+OK
+
+[serd 11:06:45] > SELECT sixty_minus_two
+OK
+
+[serd 11:06:46] > RPM 6000
+OK
+
+[serd 11:06:53] > SELECT optispark_lt1
+OK
+
+[serd 11:06:54] > RPM 6000
+OK
+
+[serd 11:07:03] > SELECT optispark_lt1
+OK
+
+[serd 11:07:04] > RPM 800
+OK
+
+[serd 11:07:14] > SELECT sixty_minus_two_with_cam
+OK
+
+[serd 11:07:15] > RPM 3000
+OK
+
+[serd 11:07:25] > SELECT audi_135_with_cam
+OK
+
+[serd 11:07:26] > RPM 6000
+OK
+
+[serd 11:07:46] > STAT
+STAT run=0 rpm=5342 base=6000 pat=audi_135_with_cam inv=0x00 sweep=1 per=832 stall=2 stalled=0 rej=0 edge=0 nvs=3 from=2 stk=5740
+
+[serd 11:07:59] > SWEEP 100 6000 0 1000
+OK
+
+[serd 11:08:00] > START
+OK
+
+[serd 11:08:02] > STAT
+STAT run=1 rpm=1772 base=6000 pat=audi_135_with_cam inv=0x00 sweep=0 per=2508 stall=2 stalled=0 rej=0 edge=77 nvs=3 from=2 stk=5740
+
+[serd 11:08:03] > SELECT sixty_minus_two
+OK
+
+[serd 11:08:04] > RPM 800
+OK
+
+[serd 11:08:14] > SELECT sixty_minus_two
+OK
+
+[serd 11:08:15] > RPM 3000
+OK
+
+[serd 11:08:24] > SELECT sixty_minus_two
+OK
+
+[serd 11:08:25] > RPM 6000
+OK
+
+[serd 11:08:34] > SELECT optispark_lt1
+OK
+
+[serd 11:08:35] > RPM 6000
+OK
+
+[serd 11:08:44] > SELECT optispark_lt1
+OK
+
+[serd 11:08:45] > RPM 800
+OK
+
+[serd 11:08:55] > SELECT sixty_minus_two_with_cam
+OK
+
+[serd 11:08:56] > RPM 3000
+OK
+
+[serd 11:09:07] > SELECT audi_135_with_cam
+OK
+
+[serd 11:09:08] > RPM 6000
+OK
+
+[serd 11:09:18] > STAT
+STAT run=1 rpm=6000 base=6000 pat=audi_135_with_cam inv=0x00 sweep=0 per=741 stall=2 stalled=0 rej=0 edge=325 nvs=3 from=2 stk=5740
+=== session B4 11:10:08 ===
+ESP-ROM:esp32s3-20210327
+Build:Mar 27 2021
+rst:0x15 (USB_UART_CHIP_RESET),boot:0x8 (SPI_FAST_FLASH_BOOT)
+Saved PC:0x4037b472
+SPIWP:0xee
+mode:DIO, clock div:1
+load:0x3fce2820,len:0x1004
+load:0x403c8700,len:0xac8
+load:0x403cb700,len:0x2e14
+entry 0x403c8884
+E (338) esp_core_dump_flash: No core dump partition found!
+E (338) esp_core_dump_flash: No core dump partition found!
+
+[boot] === ESP32-S3 Signal Generator ===
+[boot] flash:   4194304 bytes
+[boot] psram:   found=1 size=8388608 bytes
+[boot] heap:    free_internal=213248 free_psram=8386096
+[LittleFS] mounted: total=1048576 used=40960
+[LittleFS] smoke test passed
+[NVS] schema v3 mig_from=2 retired_keys=0
+[NVS] loaded: key='audi_135_with_cam' rpm=6000 inv=0x00 sweep=(100,6000,m=0,1000)
+[gen] gptimer resolution: 40000000 Hz
+[gen] playback buffer: 24576 bytes at 0x3fcc2ffc (internal DRAM)
+[boot] generator init: OK (crank pin=17 cam1 pin=9 cam2 pin=14)
+[   787][E][Wire.cpp:512] requestFrom(): Requested 185 bytes but the buffer holds only 128
+[   796][E][Wire.cpp:513] requestFrom(): Set the buffer size with TwoWire::setBufferSize() before begin().
+[   805][E][Wire.cpp:514] requestFrom(): Set the buffer size with Wire.setBufferSize() before begin().
+[ui] display rotation=0 width=480 height=272 touch_rotation=1
+[  1071][E][Preferences.cpp:47] begin(): nvs_open failed: NOT_FOUND
+[wifi_link] SoftAP up : ssid="SignalGen-3EBC" pass="<redacted>" ip=192.168.4.1 tcp=3333
+
+[serd 11:10:17] > SWEEP 100 6000 0 1000
+OK
+
+[serd 11:10:18] > SELECT sixty_minus_two
+OK
+
+[serd 11:10:19] > RPM 6000
+OK
+
+[serd 11:10:26] > SELECT audi_135_with_cam
+OK
+
+[serd 11:10:27] > RPM 6000
+OK
+
+[serd 11:10:55] > SELECT sixty_minus_two
+OK
+
+[serd 11:10:56] > RPM 6000
+OK
+
+[serd 11:11:05] > RPM 5990
+OK
+
+[serd 11:11:07] > RPM 6000
+OK
+
+[serd 11:11:08] > RPM 5990
+OK
+
+[serd 11:11:09] > RPM 6000
+OK
+
+[serd 11:11:10] > RPM 5990
+OK
+
+[serd 11:11:11] > RPM 6000
+OK
+
+[serd 11:11:13] > RPM 5990
+OK
+
+[serd 11:11:14] > RPM 6000
+OK
+
+[serd 11:11:15] > RPM 5990
+OK
+
+[serd 11:11:16] > RPM 6000
+OK
+
+[serd 11:11:18] > RPM 5990
+OK
+
+[serd 11:11:19] > RPM 6000
+OK
+
+[serd 11:11:20] > RPM 5990
+OK
+
+[serd 11:11:21] > RPM 6000
+OK
+
+[serd 11:11:22] > RPM 5990
+OK
+
+[serd 11:11:24] > RPM 6000
+OK
+=== session P1 11:12:08 ===
+ESP-ROM:esp32s3-20210327
+Build:Mar 27 2021
+rst:0x15 (USB_UART_CHIP_RESET),boot:0x8 (SPI_FAST_FLASH_BOOT)
+Saved PC:0x4037b472
+SPIWP:0xee
+mode:DIO, clock div:1
+load:0x3fce2820,len:0x1004
+load:0x403c8700,len:0xac8
+load:0x403cb700,len:0x2e14
+entry 0x403c8884
+E (340) esp_core_dump_flash: No core dump partition found!
+E (340) esp_core_dump_flash: No core dump partition found!
+
+[boot] === ESP32-S3 Signal Generator ===
+[boot] flash:   4194304 bytes
+[boot] psram:   found=1 size=8388608 bytes
+[boot] heap:    free_internal=213324 free_psram=8386096
+[LittleFS] mounted: total=1048576 used=40960
+[LittleFS] smoke test passed
+[NVS] schema v3 mig_from=2 retired_keys=0
+[NVS] loaded: key='sixty_minus_two' rpm=1000 inv=0x00 sweep=(500,5000,m=0,1000)
+[gen] gptimer resolution: 40000000 Hz
+[gen] gptimer isr core: 1 home core: 1
+[gen] playback buffer: 24576 bytes at 0x3fcc30a4 (internal DRAM)
+[boot] generator init: OK (crank pin=17 cam1 pin=9 cam2 pin=14)
+[   790][E][Wire.cpp:512] requestFrom(): Requested 185 bytes but the buffer holds only 128
+[   799][E][Wire.cpp:513] requestFrom(): Set the buffer size with TwoWire::setBufferSize() before begin().
+[   808][E][Wire.cpp:514] requestFrom(): Set the buffer size with Wire.setBufferSize() before begin().
+[ui] display rotation=0 width=480 height=272 touch_rotation=1
+[  1082][E][Preferences.cpp:47] begin(): nvs_open failed: NOT_FOUND
+[wifi_link] SoftAP up : ssid="SignalGen-3EBC" pass="<redacted>" ip=192.168.4.1 tcp=3333
+
+[serd 11:12:15] > SWEEP 300 5500 0 2000
+OK
+
+[serd 11:12:17] > SELECT audi_135_with_cam
+OK
+
+[serd 11:12:18] > RPM 2345
+OK
+
+[serd 11:13:41] > STAT
+STAT run=1 rpm=2345 base=2345 pat=audi_135_with_cam inv=0x01 sweep=0 per=1895 stall=0 stalled=0 rej=0 edge=428 nvs=3 from=2 stk=5980
+=== session N1b 11:14:22 ===
+ESP-ROM:esp32s3-20210327
+Build:Mar 27 2021
+rst:0x15 (USB_UART_CHIP_RESET),boot:0x8 (SPI_FAST_FLASH_BOOT)
+Saved PC:0x4037b472
+SPIWP:0xee
+mode:DIO, clock div:1
+load:0x3fce2820,len:0x1004
+load:0x403c8700,len:0xac8
+load:0x403cb700,len:0x2e14
+entry 0x403c8884
+E (340) esp_core_dump_flash: No core dump partition found!
+E (340) esp_core_dump_flash: No core dump partition found!
+
+[boot] === ESP32-S3 Signal Generator ===
+[boot] flash:   4194304 bytes
+[boot] psram:   found=1 size=8388608 bytes
+[boot] heap:    free_internal=213324 free_psram=8386096
+[LittleFS] mounted: total=1048576 used=40960
+[LittleFS] smoke test passed
+[NVS] schema v3 mig_from=2 retired_keys=0
+[NVS] loaded: key='audi_135_with_cam' rpm=2345 inv=0x01 sweep=(300,5500,m=0,2000)
+[gen] gptimer resolution: 40000000 Hz
+[gen] gptimer isr core: 1 home core: 1
+[gen] playback buffer: 24576 bytes at 0x3fcc30a4 (internal DRAM)
+[boot] generator init: OK (crank pin=17 cam1 pin=9 cam2 pin=14)
+[   798][E][Wire.cpp:512] requestFrom(): Requested 185 bytes but the buffer holds only 128
+[   807][E][Wire.cpp:513] requestFrom(): Set the buffer size with TwoWire::setBufferSize() before begin().
+[   816][E][Wire.cpp:514] requestFrom(): Set the buffer size with Wire.setBufferSize() before begin().
+[ui] display rotation=0 width=480 height=272 touch_rotation=1
+[  1090][E][Preferences.cpp:47] begin(): nvs_open failed: NOT_FOUND
+[wifi_link] SoftAP up : ssid="SignalGen-3EBC" pass="<redacted>" ip=192.168.4.1 tcp=3333
+
+[serd 11:14:29] > STAT
+STAT run=1 rpm=2345 base=2345 pat=audi_135_with_cam inv=0x01 sweep=0 per=1895 stall=0 stalled=0 rej=0 edge=481 nvs=3 from=2 stk=5980
+
+[serd 11:14:51] > SELECT optispark_lt1
+OK
+
+[serd 11:14:52] > RPM 1000
+OK
+
+[serd 11:14:59] > RPM 3000
+OK
+=== session G9b 11:32:49 ===
+ESP-ROM:esp32s3-20210327
+Build:Mar 27 2021
+rst:0x15 (USB_UART_CHIP_RESET),boot:0x8 (SPI_FAST_FLASH_BOOT)
+Saved PC:0x4037b472
+SPIWP:0xee
+mode:DIO, clock div:1
+load:0x3fce2820,len:0x1004
+load:0x403c8700,len:0xac8
+load:0x403cb700,len:0x2e14
+entry 0x403c8884
+E (340) esp_core_dump_flash: No core dump partition found!
+E (340) esp_core_dump_flash: No core dump partition found!
+
+[boot] === ESP32-S3 Signal Generator ===
+[boot] flash:   4194304 bytes
+[boot] psram:   found=1 size=8388608 bytes
+[boot] heap:    free_internal=213324 free_psram=8386096
+[LittleFS] mounted: total=1048576 used=40960
+[LittleFS] smoke test passed
+[NVS] schema v3 mig_from=2 retired_keys=0
+[NVS] loaded: key='optispark_lt1' rpm=3000 inv=0x01 sweep=(300,5500,m=0,2000)
+[gen] gptimer resolution: 40000000 Hz
+[gen] gptimer isr core: 1 home core: 1
+[gen] playback buffer: 24576 bytes at 0x3fcc30a4 (internal DRAM)
+[boot] generator init: OK (crank pin=17 cam1 pin=9 cam2 pin=14)
+[   801][E][Wire.cpp:512] requestFrom(): Requested 185 bytes but the buffer holds only 128
+[   810][E][Wire.cpp:513] requestFrom(): Set the buffer size with TwoWire::setBufferSize() before begin().
+[   819][E][Wire.cpp:514] requestFrom(): Set the buffer size with Wire.setBufferSize() before begin().
+[ui] display rotation=0 width=480 height=272 touch_rotation=1
+[  1094][E][Preferences.cpp:47] begin(): nvs_open failed: NOT_FOUND
+[wifi_link] SoftAP up : ssid="SignalGen-3EBC" pass="<redacted>" ip=192.168.4.1 tcp=3333
+
+[serd 11:33:07] > SWEEP 100 6000 0 1000
+OK
+
+[serd 11:33:08] > SELECT sixty_minus_two
+OK
+
+[serd 11:33:09] > RPM 800
+OK
+
+[serd 11:33:17] > SELECT sixty_minus_two
+OK
+
+[serd 11:33:18] > RPM 3000
+OK
+
+[serd 11:33:25] > SELECT sixty_minus_two
+OK
+
+[serd 11:33:26] > RPM 6000
+OK
+
+[serd 11:33:34] > SELECT optispark_lt1
+OK
+
+[serd 11:33:35] > RPM 6000
+OK
+
+[serd 11:33:43] > SELECT optispark_lt1
+OK
+
+[serd 11:33:44] > RPM 800
+OK
+
+[serd 11:33:52] > SELECT sixty_minus_two_with_cam
+OK
+
+[serd 11:33:53] > RPM 3000
+OK
+
+[serd 11:34:00] > SELECT audi_135_with_cam
+OK
+
+[serd 11:34:01] > RPM 6000
+OK
+
+[serd 11:34:09] > STAT
+STAT run=1 rpm=6000 base=6000 pat=audi_135_with_cam inv=0x01 sweep=0 per=741 stall=0 stalled=0 rej=0 edge=577 nvs=3 from=2 stk=5980
+
+[serd 11:34:30] > SELECT audi_135_with_cam
+OK
+
+[serd 11:34:31] > RPM 2345
+OK
+
+[serd 11:34:45] > RPM 6000
+OK
+
+[serd 11:35:06] > SWEEP 100 6000 1 1000
+OK
+
+[serd 11:39:29] > SWEEP 100 6000 0 1000
+OK
+
+[serd 11:39:30] > STAT
+STAT run=1 rpm=5140 base=6000 pat=audi_135_with_cam inv=0x01 sweep=0 per=865 stall=0 stalled=0 rej=0 edge=897 nvs=3 from=2 stk=5740
+
+[serd 11:39:44] > SWEEP 600 6000 0 2000000
+OK
+
+[serd 11:39:46] > SELECT four_minus_one_with_cam
+OK
+
+[serd 11:39:47] > RPM 1000
+OK
+
+[serd 11:39:49] > STAT
+STAT run=1 rpm=1000 base=1000 pat=four_minus_one_with_cam inv=0x01 sweep=0 per=300000 stall=0 stalled=0 rej=0 edge=9 nvs=3 from=2 stk=5740

@@ -45,6 +45,10 @@ struct WifiLinkTelemetry {
   //   ssid : home SSID (STA) or SoftAP SSID (AP)
   //   mode : "AP" | "STA" | "CONNECTING" | "DISCONNECTED"
   void        (*onLink)(const char* ip, const char* ssid, const char* mode);
+
+  // Cycle 14 (plan 14 D13): stalls since boot, never reset. Last member so
+  // existing initialisers keep their order. A null hook reports 0.
+  uint32_t    (*stallCount)();
 };
 
 // One-shot init. Copies the hook struct (the pointer need not outlive the

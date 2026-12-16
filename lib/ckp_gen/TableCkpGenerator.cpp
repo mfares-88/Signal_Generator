@@ -16,6 +16,8 @@
 #include "driver/gpio.h"
 #include "driver/gptimer.h"
 #include "esp_heap_caps.h"
+#include "esp_intr_alloc.h"
+#include "esp_private/gptimer.h"   // gptimer_get_intr_handle (ISR core check, D8)
 #include "esp_timer.h"
 
 #include <string.h>
@@ -24,6 +26,8 @@
 // (rpm, slot_count, table_degrees, timer_hz), are the ones this file was
 // written against. Zero run-time cost.
 static_assert(slot_period::ticksPerSlot(6000, 720, 720, slot_period::kTimerHz) == 1111, "slot period contract");
+// The reload-carried period (cycle 14) needs the placeholder to be a legal period.
+static_assert(slot_period::planPeriod(slot_period::kPlaceholderTicks).valid, "placeholder period");
 
 // ---------------------------------------------------------------------------
 // Pin validation — JC4827W543 board on ESP32-S3-WROOM-1 N4R8
@@ -123,6 +127,18 @@ TableCkpGenerator::~TableCkpGenerator() {
 // ---------------------------------------------------------------------------
 
 bool TableCkpGenerator::begin(int pin_crank, int pin_cam1, int pin_cam2) {
+  // Cycle 14 (I16): the mutex exists before any other statement can return,
+  // so no later call can take a lock that was never created. Created once:
+  // a repeated begin() must not re-create a mutex that may be held, nor
+  // move the home core of an engine whose ISR is already bound.
+  if (_lock == nullptr) {
+    _lock = xSemaphoreCreateMutexStatic(&_lock_buf);
+    _home_core = xPortGetCoreID();
+  }
+  if (_lock == nullptr) {
+    _last_error = GenError::NOT_INITIALIZED;
+    return false;
+  }
   if (_initialized) {
     return true;
   }
@@ -251,9 +267,13 @@ bool TableCkpGenerator::begin(int pin_crank, int pin_cam1, int pin_cam2) {
     return false;
   }
 
+  // Fixed alarm count K from here on; the 1 ms placeholder period is
+  // carried by the reload value (cycle 14, D1). _period_ticks stays 0, so
+  // nothing can start before a successful apply().
+  const slot_period::AlarmPlan placeholder = slot_period::planPeriod(slot_period::kPlaceholderTicks);
   gptimer_alarm_config_t alarm_cfg = {};
-  alarm_cfg.alarm_count = slot_period::kPlaceholderTicks; // 1 ms placeholder
-  alarm_cfg.reload_count = 0;
+  alarm_cfg.alarm_count = placeholder.alarm_count;
+  alarm_cfg.reload_count = placeholder.reload_count;
   alarm_cfg.flags.auto_reload_on_alarm = true;
   if (gptimer_set_alarm_action(_timer, &alarm_cfg) != ESP_OK) {
     _last_error = GenError::TIMER_FAIL;
@@ -261,6 +281,25 @@ bool TableCkpGenerator::begin(int pin_crank, int pin_cam1, int pin_cam2) {
   }
 
   if (gptimer_enable(_timer) != ESP_OK) {
+    _last_error = GenError::TIMER_FAIL;
+    return false;
+  }
+
+  // ISR core check (cycle 14, D8). "Stop, then swap the table" in apply()
+  // is safe only when the ISR and the caller share a core. Fail closed when
+  // the ISR core differs from the home core or cannot be read.
+  // gptimer_get_intr_handle returns ESP_OK with whatever handle the driver
+  // holds (it can be null), so the handle is checked before use.
+  intr_handle_t intr = nullptr;
+  int isr_core = -1;
+  if (gptimer_get_intr_handle(_timer, &intr) == ESP_OK && intr != nullptr) {
+    isr_core = esp_intr_get_cpu(intr);
+  }
+  Serial.printf("[gen] gptimer isr core: %d home core: %d\n", isr_core,
+                (int)_home_core);
+  if (isr_core < 0 || isr_core != (int)_home_core) {
+    Serial.printf("[gen] begin: ISR core %s home core; refusing to run\n",
+                  isr_core < 0 ? "unknown, not provably on the" : "differs from the");
     _last_error = GenError::TIMER_FAIL;
     return false;
   }
@@ -291,107 +330,206 @@ bool TableCkpGenerator::begin(int pin_crank, int pin_cam1, int pin_cam2) {
 }
 
 // ---------------------------------------------------------------------------
-// apply() — switch active pattern (manager-thread only; not ISR-safe)
+// Lock entry and locked helpers (cycle 14, plan 14 D2, D3, I5, I7, I15, I16)
 // ---------------------------------------------------------------------------
 
-bool TableCkpGenerator::apply(const PatternRef &ref, uint32_t rpm) {
-  if (!_initialized) {
-    _last_error = GenError::NOT_INITIALIZED;
-    return false;
-  }
-  if (ref.table == nullptr) {
-    _last_error = GenError::NO_TABLE;
-    return false;
-  }
-  if (ref.slot_count == 0) {
-    _last_error = GenError::BAD_SLOT_COUNT;
-    return false;
-  }
-  if (ref.slot_count > kPlaybackBufferBytes) {
-    Serial.printf("[gen] apply: pattern slot_count=%u exceeds 24KB buffer\n",
-                  (unsigned)ref.slot_count);
-    _last_error = GenError::BUFFER_OVERFLOW;
-    return false;
-  }
-  if (rpm < 10) {
-    _last_error = GenError::BAD_RPM;
-    return false;
-  }
-
-  // Pause the timer while we swap pointer/slot_count to keep the ISR's
-  // (_table, _slot_count) pair consistent.
-  const bool was_running = _running;
-  if (was_running) {
-    gptimer_stop(_timer);
-  }
-
-  // Copy pattern bytes from .rodata/PSRAM into our pre-allocated internal-
-  // DRAM buffer so the ISR is cache-safe during NVS/LittleFS writes.
-  memcpy(_playback_buffer, ref.table, ref.slot_count);
-
-  _table = _playback_buffer;
-  _slot_count = ref.slot_count;
-  // Persist the degree span BEFORE reprogramAlarm(rpm) below so the scaled
-  // period formula never sees an uninitialized span (ordering invariant:
-  // setRpm() is always preceded by an apply() that publishes _table +
-  // _table_degrees together). Only 360/720 are legal — clamp anything else
-  // to 360 (single-rev) per the crank-RPM scaling.
-  _table_degrees = (ref.degrees == 720) ? 720 : 360;
-  _edge_counter = 0;
-  _cycle_start_us = (uint32_t)micros();
-  _cycle_duration_us = 0;
-
-  if (!reprogramAlarm(rpm)) {
-    _last_error = GenError::TIMER_FAIL;
-    return false;
-  }
-
-  if (was_running) {
-    gptimer_set_raw_count(_timer, 0);
-    gptimer_start(_timer);
-  }
-  _last_error = GenError::OK;
+bool TableCkpGenerator::enter() {
+  if (_lock == nullptr || !_initialized) { _last_error = GenError::NOT_INITIALIZED; return false; }
+  if (xPortGetCoreID() != _home_core)    { _last_error = GenError::WRONG_CORE;      return false; }
+  xSemaphoreTake(_lock, portMAX_DELAY);
   return true;
 }
 
-// ---------------------------------------------------------------------------
-// setRpm() — fast path. Only the alarm period changes; no buffer rebuild.
-// ---------------------------------------------------------------------------
-
-bool TableCkpGenerator::setRpm(uint32_t rpm) {
-  if (!_initialized)
-    return false;
-  if (_table == nullptr)
-    return false;
-  if (_slot_count == 0)
-    return false;
-  if (rpm < 10)
-    return false;
-  return reprogramAlarm(rpm);
+void TableCkpGenerator::leave() {
+  xSemaphoreGive(_lock);
 }
 
-bool TableCkpGenerator::reprogramAlarm(uint32_t rpm) {
-  // Slot period in 40 MHz timer ticks (25 ns each). The formula is defined
-  // once, in SlotPeriod.h: round to nearest, floored at 1 us (40 ticks),
-  // 64-bit throughout. RPM is a UNIVERSAL CRANK RPM: a 720 span (2 crank
-  // revs) takes twice as long per table as a 360 span (cam = ½ crank).
-  // (See header comment for equivalence with Ardu-Stim's OCR1A formula.)
-  // Runs in task context only; the 64-bit divide is not in the ISR.
-  // A zero result means invalid input: the timer is not touched.
-  const uint64_t ticks = slot_period::ticksPerSlot(rpm, _slot_count, _table_degrees, slot_period::kTimerHz);
-  if (ticks == 0) {
+bool TableCkpGenerator::programPeriod(uint64_t ticks) {
+  // Requires _lock. The only path that writes a new period: the alarm count
+  // stays K, the reload value carries the period (D1). Task context only;
+  // the new period starts at the next reload.
+  if (!slot_period::periodAllowed(ticks, slot_period::kTimerHz)) {
     return false;
   }
-
+  const slot_period::AlarmPlan plan = slot_period::planPeriod(ticks);
+  if (!plan.valid) {
+    return false;
+  }
   gptimer_alarm_config_t alarm_cfg = {};
-  alarm_cfg.alarm_count = ticks;
-  alarm_cfg.reload_count = 0;
+  alarm_cfg.alarm_count = plan.alarm_count;
+  alarm_cfg.reload_count = plan.reload_count;
   alarm_cfg.flags.auto_reload_on_alarm = true;
   if (gptimer_set_alarm_action(_timer, &alarm_cfg) != ESP_OK) {
     return false;
   }
-  _last_rpm = rpm;
+  _period_ticks = ticks;
+  if (ticks > _window_max_ticks) {
+    _window_max_ticks = ticks;
+  }
   return true;
+}
+
+bool TableCkpGenerator::armTimer() {
+  // Requires _lock. Every start goes through here: the counter is set to R,
+  // never to 0, so the first slot after a start is one period long.
+  if (!slot_period::periodAllowed(_period_ticks, slot_period::kTimerHz)) {
+    return false;
+  }
+  const slot_period::AlarmPlan plan = slot_period::planPeriod(_period_ticks);
+  if (!plan.valid) {
+    return false;
+  }
+  if (gptimer_stop(_timer) != ESP_OK) {
+    return false;
+  }
+  gptimer_alarm_config_t alarm_cfg = {};
+  alarm_cfg.alarm_count = plan.alarm_count;
+  alarm_cfg.reload_count = plan.reload_count;
+  alarm_cfg.flags.auto_reload_on_alarm = true;
+  if (gptimer_set_alarm_action(_timer, &alarm_cfg) != ESP_OK) {
+    return false;
+  }
+  if (gptimer_set_raw_count(_timer, plan.reload_count) != ESP_OK) {
+    return false;
+  }
+  return gptimer_start(_timer) == ESP_OK;
+}
+
+void TableCkpGenerator::failStop() {
+  // Requires _lock. Defined end state after a failed restart: timer stopped,
+  // _running false, outputs low. A failed stop is recorded; apply() never
+  // copies a table without its own successful stop, so the table stays safe.
+  if (gptimer_stop(_timer) != ESP_OK) {
+    _last_error = GenError::TIMER_FAIL;
+  }
+  _running = false;
+  if (_bundle) {
+    dedic_gpio_bundle_write(_bundle, _bundle_mask, 0);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// apply() — switch active pattern (task context only; not ISR-safe).
+// Compute first, then commit (plan 14 D3):
+//   validate and compute ticks (nothing touched) -> stop (always) ->
+//   program the period (the only call that can fail before anything is
+//   destroyed) -> copy the table -> set the counter -> start.
+// ---------------------------------------------------------------------------
+
+bool TableCkpGenerator::apply(const PatternRef &ref, uint32_t rpm) {
+  if (!enter()) {
+    return false;
+  }
+  bool overflow = false;
+  bool ok = false;
+
+  // 2. Validate and compute. Nothing is touched on any of these returns.
+  const uint16_t degrees = (ref.degrees == 720) ? 720 : 360;
+  uint64_t ticks = 0;
+  if (ref.table == nullptr) {
+    _last_error = GenError::NO_TABLE;
+  } else if (ref.slot_count == 0) {
+    _last_error = GenError::BAD_SLOT_COUNT;
+  } else if (ref.slot_count > kPlaybackBufferBytes) {
+    overflow = true;
+    _last_error = GenError::BUFFER_OVERFLOW;
+  } else if (rpm < slot_period::kMinRpm) {
+    _last_error = GenError::BAD_RPM;
+  } else if ((ticks = slot_period::ticksPerSlot(rpm, ref.slot_count, degrees,
+                                                slot_period::kTimerHz)) <
+             slot_period::minPeriodTicks(slot_period::kTimerHz)) {
+    // I15: a period below the defended minimum is never programmed.
+    ++_reject_count;
+    _last_error = GenError::PERIOD_TOO_SHORT;
+  } else if (ticks >= slot_period::kAlarmTicks) {
+    _last_error = GenError::BAD_RPM;
+  } else if (gptimer_stop(_timer) != ESP_OK) {
+    // 3. Stop always, running or not (ESP_OK on a stopped timer). A failed
+    //    stop leaves everything as it was: the table is not copied.
+    _last_error = GenError::TIMER_FAIL;
+  } else if (!programPeriod(ticks)) {
+    // 4. Nothing destroyed yet. The old pattern keeps playing at its old
+    //    period; if it cannot be restarted, fail-stop.
+    if (_running && !armTimer()) {
+      failStop();
+    }
+    _last_error = GenError::TIMER_FAIL;
+  } else {
+    // 5. Commit. Copy pattern bytes from .rodata/PSRAM into the pre-
+    //    allocated internal-DRAM buffer so the ISR is cache-safe during
+    //    NVS/LittleFS writes. The timer is stopped, and the ISR runs on this
+    //    core (checked in begin() and enter()), so it cannot be mid-read.
+    memcpy(_playback_buffer, ref.table, ref.slot_count);
+    _table = _playback_buffer;
+    _slot_count = ref.slot_count;
+    // Only 360/720 are legal; anything else is clamped to 360 (single rev)
+    // per the crank-RPM scaling. Published together with _table so setRpm()
+    // never sees a span that does not belong to the table.
+    _table_degrees = degrees;
+    _edge_counter = 0;
+    _cycle_start_us = (uint32_t)micros();
+    _cycle_duration_us = 0;
+    _last_rpm = rpm;
+    _window_max_ticks = ticks;
+    _rearm_flag = true;
+
+    // 6. Restart only if the engine was running. The counter starts at R.
+    if (_running) {
+      const slot_period::AlarmPlan plan = slot_period::planPeriod(ticks);
+      if (gptimer_set_raw_count(_timer, plan.reload_count) != ESP_OK ||
+          gptimer_start(_timer) != ESP_OK) {
+        failStop();
+        _last_error = GenError::TIMER_FAIL;
+      } else {
+        ok = true;
+      }
+    } else {
+      ok = true;
+    }
+    if (ok) {
+      _last_error = GenError::OK;
+    }
+  }
+  leave();
+
+  if (overflow) {
+    Serial.printf("[gen] apply: pattern slot_count=%u exceeds 24KB buffer\n",
+                  (unsigned)ref.slot_count);
+  }
+  return ok;
+}
+
+// ---------------------------------------------------------------------------
+// setRpm() — fast path. Only the reload value changes: no stop, no counter
+// write, no buffer rebuild. Works while stopped (the next start() uses
+// _period_ticks).
+// ---------------------------------------------------------------------------
+
+bool TableCkpGenerator::setRpm(uint32_t rpm) {
+  if (!enter()) {
+    return false;
+  }
+  bool ok = false;
+  if (_table != nullptr && _slot_count != 0 && rpm >= slot_period::kMinRpm) {
+    // Slot period in 40 MHz timer ticks (25 ns each), defined once in
+    // SlotPeriod.h. RPM is a UNIVERSAL CRANK RPM: a 720 span (2 crank revs)
+    // takes twice as long per table as a 360 span. The 64-bit divide runs
+    // here, in task context, never in the ISR.
+    const uint64_t ticks = slot_period::ticksPerSlot(rpm, _slot_count, _table_degrees,
+                                                     slot_period::kTimerHz);
+    if (ticks < slot_period::minPeriodTicks(slot_period::kTimerHz)) {
+      // I15: refused; the timer is not touched.
+      ++_reject_count;
+      _last_error = GenError::PERIOD_TOO_SHORT;
+    } else if (programPeriod(ticks)) {
+      _last_rpm = rpm;
+      ok = true;
+    } else {
+      _last_error = GenError::TIMER_FAIL;
+    }
+  }
+  leave();
+  return ok;
 }
 
 // ---------------------------------------------------------------------------
@@ -414,57 +552,165 @@ void TableCkpGenerator::setReverse(bool reverse) {
 bool TableCkpGenerator::getReverse() const { return _reverse; }
 
 bool TableCkpGenerator::start() {
-  if (!_initialized) {
-    _last_error = GenError::NOT_INITIALIZED;
+  if (!enter()) {
     return false;
   }
-  if (_running) {
+  bool ok = false;
+  bool arm_failed = false;
+  if (_running && !_stall.stalled) {
+    // Already started by this class (I5).
     _last_error = GenError::OK;
-    return true;
-  }
-  if (_table == nullptr) {
+    ok = true;
+  } else if (_running) {
+    // A stall is active (cycle 14, plan 14 section 6.4): START always
+    // re-arms a stalled engine. _rearm_flag tells the detector.
+    if (!armTimer()) {
+      failStop();
+      _last_error = GenError::TIMER_FAIL;
+      arm_failed = true;
+    } else {
+      _rearm_flag = true;
+      _last_error = GenError::OK;
+      ok = true;
+    }
+  } else if (_table == nullptr) {
     _last_error = GenError::NO_TABLE;
-    return false;
-  }
-  if (_slot_count == 0) {
+  } else if (_slot_count == 0) {
     _last_error = GenError::BAD_SLOT_COUNT;
-    return false;
-  }
-  gptimer_set_raw_count(_timer, 0);
-  esp_err_t err = gptimer_start(_timer);
-  if (err != ESP_OK) {
-    Serial.printf("[gen] gptimer_start failed: %d\n", (int)err);
+  } else if (!armTimer()) {
+    failStop();
     _last_error = GenError::TIMER_FAIL;
-    return false;
+    arm_failed = true;
+  } else {
+    _running = true;
+    _rearm_flag = true;
+    _window_max_ticks = _period_ticks;
+    _last_error = GenError::OK;
+    ok = true;
   }
-  _running = true;
-  _last_error = GenError::OK;
-  return true;
+  leave();
+
+  if (arm_failed) {
+    Serial.printf("[gen] start: timer arm failed; output stopped\n");
+  }
+  return ok;
 }
 
 bool TableCkpGenerator::stop() {
-  if (!_initialized) {
-    _last_error = GenError::NOT_INITIALIZED;
+  if (!enter()) {
     return false;
   }
-  if (!_running) {
-    _last_error = GenError::OK;
-    return true;
-  }
-  esp_err_t err = gptimer_stop(_timer);
-  if (err != ESP_OK) {
-    Serial.printf("[gen] gptimer_stop failed: %d\n", (int)err);
-    _last_error = GenError::TIMER_FAIL;
-    return false;
-  }
+  // Unconditional (I6): stop the counter and drive every bundle pin low,
+  // whatever _running says.
+  const esp_err_t err = gptimer_stop(_timer);
   _running = false;
   // Drive every active bundle pin low so all outputs are in a known safe
   // state. _bundle_mask covers exactly the configured channels.
   if (_bundle) {
     dedic_gpio_bundle_write(_bundle, _bundle_mask, 0);
   }
-  _last_error = GenError::OK;
+  _last_error = (err == ESP_OK) ? GenError::OK : GenError::TIMER_FAIL;
+  leave();
+
+  if (err != ESP_OK) {
+    Serial.printf("[gen] gptimer_stop failed: %d\n", (int)err);
+  }
+  return err == ESP_OK;
+}
+
+// ---------------------------------------------------------------------------
+// Stall detector (cycle 14, plan 14 D4/D5) and fault injection (D6).
+// Task context only. Nothing prints here (I7): the caller reports.
+// ---------------------------------------------------------------------------
+
+bool TableCkpGenerator::healthPoll(uint32_t now_us, GenHealth *out) {
+  if (!enter()) {
+    return false;
+  }
+  // Progress token: both words are published by the ISR (D4). Two separate
+  // reads; a torn pair can only look like progress, never hide it.
+  const uint64_t token =
+      ((uint64_t)_cycle_start_us << 16) | (uint64_t)_edge_counter;
+  stall_detect::Sample in;
+  in.now_us = now_us;
+  in.token = token;
+  in.window_max_ticks = _window_max_ticks;
+  in.timer_hz = slot_period::kTimerHz;
+  in.supervised = _running && !_reverse;
+  in.rearmed = _rearm_flag;
+  _window_max_ticks = _period_ticks;
+  _rearm_flag = false;
+
+  const stall_detect::Event ev = stall_detect::step(_stall, in);
+
+  // Age and limit as seen by this poll, before any re-arm moves the window.
+  uint32_t age_ms = 0;
+  uint32_t limit_ms = 0;
+  if (_stall.primed) {
+    age_ms = (uint32_t)(now_us - _stall.since_us) / 1000u;
+    const uint64_t lim_us = stall_detect::limitUs(_stall.bound_ticks, slot_period::kTimerHz);
+    const uint64_t lim_ms = lim_us / 1000u;
+    limit_ms = (lim_ms > 0xFFFFFFFFull) ? 0xFFFFFFFFu : (uint32_t)lim_ms;
+  }
+  const uint64_t bound_ticks = _stall.bound_ticks;
+
+  uint64_t count0 = 0;
+  uint64_t count1 = 0;
+  bool recover_tried = false;
+  bool recover_ok = false;
+  if (ev == stall_detect::Event::Stalled || ev == stall_detect::Event::Persisting) {
+    (void)gptimer_get_raw_count(_timer, &count0);
+    (void)gptimer_get_raw_count(_timer, &count1);
+  }
+  if (ev == stall_detect::Event::Stalled) {
+    ++_stall_count;
+    if (stall_detect::kAutoRecover) {
+      // One re-arm per stall (D5). The edge counter is kept; _rearm_flag is
+      // not set, so the detector waits for real alarms (Resumed) or reports
+      // Persisting one limit later.
+      recover_tried = true;
+      if (armTimer()) {
+        recover_ok = true;
+        stall_detect::noteRecovery(_stall, now_us, _period_ticks);
+      } else {
+        failStop();
+      }
+    }
+  }
+
+  if (out != nullptr) {
+    out->event = ev;
+    out->running = _running;
+    out->stalled = _stall.stalled;
+    out->recover_tried = recover_tried;
+    out->recover_ok = recover_ok;
+    out->stall_count = _stall_count;
+    out->rpm_rejects = _reject_count;
+    out->rpm = _last_rpm;
+    out->age_ms = age_ms;
+    out->limit_ms = limit_ms;
+    out->period_ticks = _period_ticks;
+    out->bound_ticks = bound_ticks;
+    out->count0 = count0;
+    out->count1 = count1;
+    out->edge = _edge_counter;
+  }
+  leave();
   return true;
+}
+
+bool TableCkpGenerator::debugFreezeTimer() {
+  if (!enter()) {
+    return false;
+  }
+  bool ok = false;
+  if (_running) {
+    // _running stays true on purpose (I5 exception): the engine believes it
+    // runs while the counter is stopped, which is the fault to detect.
+    ok = (gptimer_stop(_timer) == ESP_OK);
+  }
+  leave();
+  return ok;
 }
 
 uint16_t TableCkpGenerator::getEdgeCounter() const {
@@ -511,7 +757,7 @@ bool IRAM_ATTR TableCkpGenerator::onAlarm(
   // the per-channel slot-alignment guarantee (zero inter-channel skew).
   dedic_gpio_bundle_write(self->_bundle, self->_bundle_mask, b);
   // Statement 3: advance + wrap (forward or reverse). On forward wrap we
-  // publish cycleDuration/cycleStart for Agent C's compression task.
+  // publish cycleDuration/cycleStart (stall detector, tel frame).
   if (self->_reverse) {
     e = (e == 0) ? (uint16_t)(self->_slot_count - 1) : (uint16_t)(e - 1);
   } else if (++e >= self->_slot_count) {

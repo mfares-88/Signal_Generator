@@ -9,7 +9,9 @@
 //       LIST, SELECT <key>, COMPILE <dsl...>, SAVE user/<name>,
 //       LOAD user/<name>, DELETE user/<name>, CAPTURE START|STOP,
 //       SWEEP <low> <high> <mode> <interval_us>,
-//       COMP <on|off> <cyl> <thresh> <peak> <dyn>.
+//       START, STOP, STALLTEST (reply OK), STAT, ISRCOST (the manager prints
+//       the line), RPM <value>,
+//       COMP — removed in cycle 14; answers an error.
 //
 // Both modes are non-blocking — serialCliPoll() consumes whatever bytes
 // are immediately available and processes complete commands when it has

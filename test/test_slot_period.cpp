@@ -143,12 +143,80 @@ static void testBuiltins() {
   }
 }
 
+// Cycle 14: reload-carried period and the defended minimum period (plan 6.1, 6.13).
+static void testCycle14() {
+  using namespace slot_period;
+  CHECK(kMinRpm == 10u, "kMinRpm");
+  CHECK(kReloadOverheadTicks == 2u, "kReloadOverheadTicks");
+  CHECK(kAlarmTicks == 0x80000000ULL, "kAlarmTicks");
+  CHECK(maxTicks(HZ) == 480000000ULL, "maxTicks");
+  struct PV { uint64_t ticks; uint64_t reload; bool valid; };
+  static const PV pv[] = {
+      {741, 2147482909ULL, true},         {1111, 2147482539ULL, true},
+      {40, 2147483610ULL, true},          {480000000ULL, 1667483650ULL, true},
+      {2147483647ULL, 3ULL, true},        {3, 2147483647ULL, true},
+      {2, 0, false},                      {1, 0, false},                      {0, 0, false},
+      {2147483648ULL, 0, false},          {4294967296ULL, 0, false},
+  };
+  for (const PV& v : pv) {
+    const AlarmPlan a = planPeriod(v.ticks);
+    CHECK(a.valid == v.valid, "planPeriod(%llu).valid", (unsigned long long)v.ticks);
+    CHECK(a.alarm_count == 2147483648ULL, "planPeriod(%llu).alarm", (unsigned long long)v.ticks);
+    CHECK(a.reload_count == v.reload, "planPeriod(%llu).reload got %llu",
+          (unsigned long long)v.ticks, (unsigned long long)a.reload_count);
+  }
+  CHECK(minPeriodTicks(40000000u) == 740, "minPeriodTicks 40MHz");
+  CHECK(minPeriodTicks(80000000u) == 1480, "minPeriodTicks 80MHz");
+  CHECK(minPeriodTicks(1000000u) == 19, "minPeriodTicks 1MHz");
+  CHECK(periodAllowed(740, HZ), "allowed 740");
+  CHECK(!periodAllowed(739, HZ), "rejected 739");
+  CHECK(!periodAllowed(40, HZ), "rejected 40");
+  CHECK(!periodAllowed(2147483648ULL, HZ), "rejected K");
+  CHECK(periodAllowed(2147483647ULL, HZ), "allowed K-1");
+  CHECK(!periodAllowed(741, 0), "rejected hz 0");
+  CHECK(periodAllowed(ticksPerSlot(6000, 1080, 720, HZ), HZ), "1080/720 at 6000");
+  CHECK(!periodAllowed(ticksPerSlot(6000, 4096, 360, HZ), HZ), "4096/360 at 6000 rejected");
+  CHECK(ticksPerSlot(792, 4096, 360, HZ) == 740 && periodAllowed(740, HZ), "792 allowed");
+  CHECK(ticksPerSlot(793, 4096, 360, HZ) == 739 && !periodAllowed(739, HZ), "793 rejected");
+  uint32_t best = 0;
+  for (uint32_t rpm = kMinRpm; rpm <= 20000; ++rpm)
+    if (periodAllowed(ticksPerSlot(rpm, 4096, 360, HZ), HZ)) best = rpm;
+  CHECK(best == 792, "largest allowed rpm for 4096/360 is %u", (unsigned)best);
+
+  // Every fixture table stays reachable at 6000 RPM.
+  for (size_t i = 0; i < builtin_pattern_count; ++i) {
+    const PatternRef& p = builtin_patterns[i];
+    const uint16_t deg = (p.degrees == 720) ? 720 : 360;
+    CHECK(periodAllowed(ticksPerSlot(6000, p.slot_count, deg, HZ), HZ),
+          "fixture %s allowed at 6000", p.name_key);
+  }
+
+  // planPeriod round trip over the vector and sweep loops: alarm - reload + overhead == ticks.
+  for (const Vec& v : kVectors) {
+    const uint64_t t = ticksPerSlot(v.rpm, v.slots, v.deg, HZ);
+    const AlarmPlan a = planPeriod(t);
+    if (a.valid) CHECK(a.alarm_count - a.reload_count + kReloadOverheadTicks == t, "roundtrip vec %llu", (unsigned long long)t);
+  }
+  static const uint16_t kDegs[2] = {360, 720};
+  for (uint16_t deg : kDegs)
+    for (uint32_t s = 1; s <= 24576; s += (s < 1100 ? 1 : 53))
+      for (uint32_t rpm = kMinRpm; rpm <= 7000; rpm += 7) {
+        const uint64_t t = ticksPerSlot(rpm, (uint16_t)s, deg, HZ);
+        const AlarmPlan a = planPeriod(t);
+        CHECK(a.valid, "sweep valid rpm=%u slots=%u", (unsigned)rpm, (unsigned)s);
+        if (a.valid)
+          CHECK(a.alarm_count - a.reload_count + kReloadOverheadTicks == t, "roundtrip sweep rpm=%u slots=%u",
+                (unsigned)rpm, (unsigned)s);
+      }
+}
+
 int main() {
   testVectors();
   testHeadline();
   testProperties(HZ);
   testProperties(80000000u);
   testBuiltins();
+  testCycle14();
   if (g_failures == 0) {
     printf("slot-period: %d checks, 0 failure(s)\n", g_checks);
     return 0;

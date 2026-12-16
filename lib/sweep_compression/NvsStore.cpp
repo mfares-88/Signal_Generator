@@ -9,6 +9,7 @@
 
 #include "NvsStore.h"
 
+#include <stdio.h>
 #include <string.h>
 
 #include <Arduino.h>            // Serial (logging only)
@@ -26,34 +27,61 @@ uint16_t g_sweep_high_rpm   = NvsStore::DEFAULT_SWEEP_HIGH_RPM;
 uint8_t  g_sweep_mode       = NvsStore::DEFAULT_SWEEP_MODE;
 uint32_t g_sweep_interval_us = NvsStore::DEFAULT_SWEEP_INTERVAL_US;
 
-bool     g_comp_enabled     = NvsStore::DEFAULT_COMP_ENABLED;
-uint8_t  g_comp_cyl         = NvsStore::DEFAULT_COMP_CYL;
-uint16_t g_comp_rpm_thresh  = NvsStore::DEFAULT_COMP_RPM_THRESH;
-uint8_t  g_comp_peak        = NvsStore::DEFAULT_COMP_PEAK;
-bool     g_comp_dynamic     = NvsStore::DEFAULT_COMP_DYNAMIC;
-
 namespace {
 
 // ESP-IDF NVS namespace identifier (max 15 chars + NUL).
 constexpr const char* kNs = "siggen";
 
-// Key names. Kept short and stable — they're the schema. Adding new keys
-// is OK without a SCHEMA_VERSION bump; removing or retyping is not.
-constexpr const char* kKeySchemaVersion = "schema_ver";
-constexpr const char* kKeyPatternKey    = "pattern_key";
-constexpr const char* kKeyRpm           = "rpm";
-constexpr const char* kKeyInvertMask    = "invert_mask";
+// Key names come from NvsSchema.h. Adding a key needs no version change;
+// removing or retyping one does. The static_asserts below pin each name to
+// its slot in nvs_schema::kLiveKeys, so a reordering there fails the build.
+constexpr bool keyIs(const char* a, const char* b) {
+    return (*a == *b) && (*a == '\0' || keyIs(a + 1, b + 1));
+}
 
-constexpr const char* kKeySweepLow      = "sweep_low";
-constexpr const char* kKeySweepHigh     = "sweep_high";
-constexpr const char* kKeySweepMode     = "sweep_mode";
-constexpr const char* kKeySweepInterval = "sweep_int_us";
+constexpr const char* kKeySchemaVersion = nvs_schema::kKeySchemaVersion;
+constexpr const char* kKeyMigFrom       = nvs_schema::kKeyMigFrom;
+constexpr const char* kKeyPatternKey    = nvs_schema::kLiveKeys[1];
+constexpr const char* kKeyRpm           = nvs_schema::kLiveKeys[2];
+constexpr const char* kKeyInvertMask    = nvs_schema::kLiveKeys[3];
 
-constexpr const char* kKeyCompEnabled   = "comp_en";
-constexpr const char* kKeyCompCyl       = "comp_cyl";
-constexpr const char* kKeyCompRpmThresh = "comp_thresh";
-constexpr const char* kKeyCompPeak      = "comp_peak";
-constexpr const char* kKeyCompDynamic   = "comp_dyn";
+constexpr const char* kKeySweepLow      = nvs_schema::kLiveKeys[4];
+constexpr const char* kKeySweepHigh     = nvs_schema::kLiveKeys[5];
+constexpr const char* kKeySweepMode     = nvs_schema::kLiveKeys[6];
+constexpr const char* kKeySweepInterval = nvs_schema::kLiveKeys[7];
+
+static_assert(nvs_schema::kLiveKeyCount == 9, "NvsSchema.h live key list changed");
+static_assert(keyIs(nvs_schema::kLiveKeys[0], "schema_ver"),   "kLiveKeys[0]");
+static_assert(keyIs(kKeyPatternKey,    "pattern_key"),         "kLiveKeys[1]");
+static_assert(keyIs(kKeyRpm,           "rpm"),                 "kLiveKeys[2]");
+static_assert(keyIs(kKeyInvertMask,    "invert_mask"),         "kLiveKeys[3]");
+static_assert(keyIs(kKeySweepLow,      "sweep_low"),           "kLiveKeys[4]");
+static_assert(keyIs(kKeySweepHigh,     "sweep_high"),          "kLiveKeys[5]");
+static_assert(keyIs(kKeySweepMode,     "sweep_mode"),          "kLiveKeys[6]");
+static_assert(keyIs(kKeySweepInterval, "sweep_int_us"),        "kLiveKeys[7]");
+static_assert(keyIs(nvs_schema::kLiveKeys[8], "mig_from"),     "kLiveKeys[8]");
+
+// nvs_schema::settle() store over an open read-write handle (nvs.h:233,
+// :542, :577). Maps nvs_erase_key: ESP_OK -> 0, ESP_ERR_NVS_NOT_FOUND -> 1,
+// anything else -> -1.
+struct HandleStore {
+    nvs_handle_t h;
+    int eraseKey(const char* key) {
+        const esp_err_t e = nvs_erase_key(h, key);
+        return e == ESP_OK ? 0 : (e == ESP_ERR_NVS_NOT_FOUND ? 1 : -1);
+    }
+    bool setU8(const char* key, uint8_t v) { return nvs_set_u8(h, key, v) == ESP_OK; }
+    bool commit() { return nvs_commit(h) == ESP_OK; }
+};
+
+// Read-back of schema_ver / mig_from after settle(); -1 = absent or unreadable.
+int s_stored_schema = -1;
+int s_migrated_from = -1;
+
+int readU8OrMinus1(nvs_handle_t h, const char* key) {
+    uint8_t v = 0;
+    return nvs_get_u8(h, key, &v) == ESP_OK ? (int)v : -1;
+}
 
 bool s_flash_inited = false;
 bool s_ready        = false;
@@ -140,15 +168,6 @@ bool nvsSetU32(const char* key, uint32_t v) {
     return commitAndClose(h, key);
 }
 
-// Migration entry-point. v1 is the floor — there's nothing to migrate
-// forward FROM yet. Future schemas should pivot here on `from_version`.
-void migrate(nvs_handle_t /*h*/, uint8_t from_version) {
-    Serial.printf("[NVS] migration stub: from v%u -> v%u (no-op)\n",
-                  (unsigned)from_version, (unsigned)NvsStore::SCHEMA_VERSION);
-    // Intentionally empty. For v1 -> v2, read v1 keys here and rewrite in
-    // the new shape before the caller bumps schema_version.
-}
-
 }  // namespace
 
 namespace NvsStore {
@@ -180,35 +199,81 @@ bool begin() {
         return false;
     }
 
-    // Schema-version check.
-    uint8_t found_version = 0;
-    e = nvs_get_u8(h, kKeySchemaVersion, &found_version);
-    if (e == ESP_ERR_NVS_NOT_FOUND) {
-        // First boot in this namespace — stamp the current version and
-        // treat as factory init. Defaults already populate globals.
-        Serial.printf("[NVS] no schema_version; initializing at v%u\n",
-                      (unsigned)SCHEMA_VERSION);
-        nvs_set_u8(h, kKeySchemaVersion, SCHEMA_VERSION);
-        nvs_commit(h);
-    } else if (e == ESP_OK) {
-        if (found_version == SCHEMA_VERSION) {
-            // happy path
-        } else if (found_version < SCHEMA_VERSION) {
-            Serial.printf("[NVS] schema v%u found, upgrading to v%u\n",
-                          (unsigned)found_version, (unsigned)SCHEMA_VERSION);
-            migrate(h, found_version);
-            nvs_set_u8(h, kKeySchemaVersion, SCHEMA_VERSION);
-            nvs_commit(h);
-        } else {
-            // Newer schema on flash than this firmware knows. Per §6
-            // Agent C hard rule: log + treat as factory; never block.
-            Serial.printf("[NVS] schema v%u newer than v%u — using defaults\n",
-                          (unsigned)found_version, (unsigned)SCHEMA_VERSION);
-        }
+    // Schema settle (NvsSchema.h, plan 14 §6.8). Runs at every boot; a
+    // failure is logged and never blocks boot.
+    uint8_t stored = 0;
+    const esp_err_t ve = nvs_get_u8(h, kKeySchemaVersion, &stored);
+    const nvs_schema::VersionRead vr =
+        ve == ESP_OK                ? nvs_schema::VersionRead::Ok
+        : ve == ESP_ERR_NVS_NOT_FOUND ? nvs_schema::VersionRead::Absent
+                                      : nvs_schema::VersionRead::Error;
+    const nvs_schema::Action a = nvs_schema::decide(vr, stored);
+    HandleStore store{h};
+    const nvs_schema::SettleResult r = nvs_schema::settle(store, a, stored);
+
+    if (!r.ok) {
+        Serial.printf("[NVS] schema step %d failed; will retry at next boot\n",
+                      (int)r.failed_step);
     } else {
-        Serial.printf("[NVS] get schema_version failed: 0x%x — using defaults\n",
-                      (unsigned)e);
+        switch (a) {
+            case nvs_schema::Action::Stamp:
+                Serial.printf("[NVS] no schema_ver: stamped v%u; erased %u retired keys; "
+                              "stored keys, if any, are read\n",
+                              (unsigned)SCHEMA_VERSION, (unsigned)r.erased);
+                break;
+            case nvs_schema::Action::Current:
+                if (r.erased != 0) {
+                    Serial.printf("[NVS] schema v%u: erased %u retired keys left by an "
+                                  "older firmware\n",
+                                  (unsigned)SCHEMA_VERSION, (unsigned)r.erased);
+                }
+                break;
+            case nvs_schema::Action::Migrate:
+                Serial.printf("[NVS] schema v%u -> v%u: erased %u of %u retired keys; "
+                              "pattern, rpm, invert and sweep keys kept\n",
+                              (unsigned)stored, (unsigned)SCHEMA_VERSION,
+                              (unsigned)r.erased, (unsigned)nvs_schema::kRetiredKeyCount);
+                break;
+            case nvs_schema::Action::Newer:
+                Serial.printf("[NVS] schema v%u is newer than this firmware (v%u): stored "
+                              "version left unchanged; known keys are read, unknown keys "
+                              "ignored\n",
+                              (unsigned)stored, (unsigned)SCHEMA_VERSION);
+                break;
+            case nvs_schema::Action::Untouched:
+                Serial.printf("[NVS] schema_ver read error 0x%x: nothing written; known "
+                              "keys are read\n",
+                              (unsigned)ve);
+                break;
+        }
     }
+
+    // Summary line at every boot, read back after settle().
+    s_stored_schema = readU8OrMinus1(h, kKeySchemaVersion);
+    s_migrated_from = readU8OrMinus1(h, kKeyMigFrom);
+    // A lookup error other than NOT_FOUND says nothing about the key, so the
+    // count is printed as "?" (unknown) instead of a number that may be low.
+    unsigned retired_present = 0;
+    bool retired_unknown = false;
+    for (unsigned i = 0; i < nvs_schema::kRetiredKeyCount; ++i) {
+        const esp_err_t fe = nvs_find_key(h, nvs_schema::kRetiredKeys[i], nullptr);
+        if (fe == ESP_OK) {
+            ++retired_present;
+        } else if (fe != ESP_ERR_NVS_NOT_FOUND) {
+            retired_unknown = true;
+        }
+    }
+    char v_txt[8];
+    char m_txt[8];
+    char k_txt[8];
+    if (s_stored_schema < 0) { strcpy(v_txt, "-"); }
+    else { snprintf(v_txt, sizeof(v_txt), "%d", s_stored_schema); }
+    if (s_migrated_from < 0) { strcpy(m_txt, "-"); }
+    else { snprintf(m_txt, sizeof(m_txt), "%d", s_migrated_from); }
+    if (retired_unknown) { strcpy(k_txt, "?"); }
+    else { snprintf(k_txt, sizeof(k_txt), "%u", retired_present); }
+    Serial.printf("[NVS] schema v%s mig_from=%s retired_keys=%s\n",
+                  v_txt, m_txt, k_txt);
 
     nvs_close(h);
     s_ready = true;
@@ -216,6 +281,9 @@ bool begin() {
 }
 
 bool isReady() { return s_ready; }
+
+int storedSchema() { return s_stored_schema; }
+int migratedFrom() { return s_migrated_from; }
 
 // ---- pattern_key (string) ----------------------------------------------
 
@@ -336,55 +404,6 @@ bool getSweep(uint16_t* low_rpm, uint16_t* high_rpm, uint8_t* mode,
     return e1 == ESP_OK && e2 == ESP_OK && e3 == ESP_OK && e4 == ESP_OK;
 }
 
-// ---- Compression --------------------------------------------------------
-//
-// Note (M4 forward-compat): the AVR `compressionDynamic < 655U` overflow
-// guard from References/ardustim.ino:372 is enforced at runtime by the
-// compression task in SweepCompression.cpp — NvsStore just stores the
-// `dynamic` bool here. Preserved for parity per implementation_plan.md §8
-// risk #5.
-
-bool setCompression(bool enabled, uint8_t cyl, uint16_t rpm_thresh,
-                    uint8_t peak, bool dynamic) {
-    nvs_handle_t h;
-    if (!openRw(&h)) return false;
-    esp_err_t e1 = nvs_set_u8 (h, kKeyCompEnabled,   enabled ? 1 : 0);
-    esp_err_t e2 = nvs_set_u8 (h, kKeyCompCyl,       cyl);
-    esp_err_t e3 = nvs_set_u16(h, kKeyCompRpmThresh, rpm_thresh);
-    esp_err_t e4 = nvs_set_u8 (h, kKeyCompPeak,      peak);
-    esp_err_t e5 = nvs_set_u8 (h, kKeyCompDynamic,   dynamic ? 1 : 0);
-    if (e1 != ESP_OK || e2 != ESP_OK || e3 != ESP_OK || e4 != ESP_OK || e5 != ESP_OK) {
-        Serial.printf("[NVS] setCompression partial fail: 0x%x 0x%x 0x%x 0x%x 0x%x\n",
-                      (unsigned)e1, (unsigned)e2, (unsigned)e3,
-                      (unsigned)e4, (unsigned)e5);
-        nvs_close(h);
-        return false;
-    }
-    return commitAndClose(h, "comp_*");
-}
-
-bool getCompression(bool* enabled, uint8_t* cyl, uint16_t* rpm_thresh,
-                    uint8_t* peak, bool* dynamic) {
-    if (!enabled || !cyl || !rpm_thresh || !peak || !dynamic) return false;
-    nvs_handle_t h;
-    if (!openRo(&h)) return false;
-    uint8_t en = 0;
-    uint8_t dy = 0;
-    esp_err_t e1 = nvs_get_u8 (h, kKeyCompEnabled,   &en);
-    esp_err_t e2 = nvs_get_u8 (h, kKeyCompCyl,       cyl);
-    esp_err_t e3 = nvs_get_u16(h, kKeyCompRpmThresh, rpm_thresh);
-    esp_err_t e4 = nvs_get_u8 (h, kKeyCompPeak,      peak);
-    esp_err_t e5 = nvs_get_u8 (h, kKeyCompDynamic,   &dy);
-    nvs_close(h);
-    if (e1 != ESP_OK || e2 != ESP_OK || e3 != ESP_OK ||
-        e4 != ESP_OK || e5 != ESP_OK) {
-        return false;
-    }
-    *enabled = (en != 0);
-    *dynamic = (dy != 0);
-    return true;
-}
-
 // ---- Bulk helpers -------------------------------------------------------
 
 void loadAllToGlobals() {
@@ -419,31 +438,10 @@ void loadAllToGlobals() {
         g_sweep_interval_us = DEFAULT_SWEEP_INTERVAL_US;
     }
 
-    bool     c_en = false, c_dyn = false;
-    uint8_t  c_cyl = 0, c_peak = 0;
-    uint16_t c_th = 0;
-    if (getCompression(&c_en, &c_cyl, &c_th, &c_peak, &c_dyn)) {
-        g_comp_enabled    = c_en;
-        g_comp_cyl        = c_cyl;
-        g_comp_rpm_thresh = c_th;
-        g_comp_peak       = c_peak;
-        g_comp_dynamic    = c_dyn;
-    } else {
-        g_comp_enabled    = DEFAULT_COMP_ENABLED;
-        g_comp_cyl        = DEFAULT_COMP_CYL;
-        g_comp_rpm_thresh = DEFAULT_COMP_RPM_THRESH;
-        g_comp_peak       = DEFAULT_COMP_PEAK;
-        g_comp_dynamic    = DEFAULT_COMP_DYNAMIC;
-    }
-
-    Serial.printf("[NVS] loaded: key='%s' rpm=%u inv=0x%02x sweep=(%u,%u,m=%u,%u) "
-                  "comp=(en=%d cyl=%u th=%u pk=%u dyn=%d)\n",
+    Serial.printf("[NVS] loaded: key='%s' rpm=%u inv=0x%02x sweep=(%u,%u,m=%u,%u)\n",
                   g_pattern_key, (unsigned)g_rpm, (unsigned)g_invert_mask,
                   (unsigned)g_sweep_low_rpm, (unsigned)g_sweep_high_rpm,
-                  (unsigned)g_sweep_mode, (unsigned)g_sweep_interval_us,
-                  (int)g_comp_enabled, (unsigned)g_comp_cyl,
-                  (unsigned)g_comp_rpm_thresh, (unsigned)g_comp_peak,
-                  (int)g_comp_dynamic);
+                  (unsigned)g_sweep_mode, (unsigned)g_sweep_interval_us);
 }
 
 void saveAllFromGlobals() {
@@ -452,8 +450,6 @@ void saveAllFromGlobals() {
     setInvertMask(g_invert_mask);
     setSweep(g_sweep_low_rpm, g_sweep_high_rpm, g_sweep_mode,
              g_sweep_interval_us);
-    setCompression(g_comp_enabled, g_comp_cyl, g_comp_rpm_thresh,
-                   g_comp_peak, g_comp_dynamic);
 }
 
 }  // namespace NvsStore

@@ -1,7 +1,7 @@
 // Minimal LVGL UI wrapper for ESP32-S3.
 //
 // M2.3+: extended with LED indicators per channel, M3.4 64-pattern
-// scrollable dropdown with search, M4.5 sweep+compression tabs, M5.7
+// scrollable dropdown with search, M4.5 sweep tab, M5.7
 // DSL editor modal, M7 waveform canvas. See implementation_plan.md §6
 // (Agent E).
 

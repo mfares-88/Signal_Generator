@@ -6,8 +6,9 @@
 // (the socket writer) instead of Serial.print. serial_cli.cpp is NOT touched.
 //
 // Handles ONLY the §4.0 CONTROL frames (those that become gCtrlQ messages):
-//   rpm start stop invert selBuiltin selNamed loadDsl sweep comp
+//   rpm start stop invert selBuiltin selNamed loadDsl sweep
 //   capStart capStop save
+//   comp — removed in cycle 14; answered with an error ack
 // LINK/QUERY frames (hello/list/provision/scan/forgetWifi) are handled by the
 // caller (wifi_link.cpp), NOT here — except `list`, whose catalog enumeration
 // lives here (cmd_emit_catalog) because it needs PatternLibrary ordering that

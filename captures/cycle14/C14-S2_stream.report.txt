@@ -1,0 +1,24 @@
+unit=4425A serial=12534/0694
+sample_interval_us=1 samples_per_channel=60044544 duration_s=60.045 wall_s=60.1
+threshold_v=1.65 hysteresis_v=0.33 (counts hi=11894 lo=9732) coupling=DC range=+/-5 V x1
+rising_edges A=207195 B=0
+raw samples are not stored; edge times are stamped with the sample that crossed the upper threshold
+channel=A rising_edges=207195
+lost_samples=0 overrange=0
+interval_min_us=85.000 interval_max_us=30002.000
+R1 max_gap_us=45000 violations=0
+R2 teeth=58 gap_ratio_min=2 gap_ratio_max=4 gaps_found=3574 revolutions_checked=3573 violations=16
+violations_total=16
+  violation t=14.891239 s: R2 17 intervals between gaps, expected 57
+  violation t=14.894331 s: R2 39 intervals between gaps, expected 57
+  violation t=22.192436 s: R2 28 intervals between gaps, expected 57
+  violation t=22.197348 s: R2 28 intervals between gaps, expected 57
+  violation t=27.058247 s: R2 37 intervals between gaps, expected 57
+  violation t=27.064685 s: R2 19 intervals between gaps, expected 57
+  violation t=29.488599 s: R2 29 intervals between gaps, expected 57
+  violation t=29.493670 s: R2 27 intervals between gaps, expected 57
+  violation t=31.924022 s: R2 18 intervals between gaps, expected 57
+  violation t=31.927280 s: R2 38 intervals between gaps, expected 57
+  ... 6 more not listed
+not_covered: falling edges, pulse width and levels (use `levels` and measure_period.py); edge time resolution is one sample interval plus rise time; the first and last partial revolution; crank edges per index edge (--index-channel not given)
+VERDICT FAIL

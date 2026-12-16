@@ -1,0 +1,5 @@
+# Refuter (isr-timing) on plan 14 — D1 core mechanism verified by disassembly, no defect
+Verified: gptimer_set_alarm_action writes load hi/lo, alarm hi/lo (=K), then RMW autoreload + alarm_en; counter untouched; new reload effective at next alarm; gptimer_stop on stopped timer returns ESP_OK; ISR path fully IRAM.
+1. MAJOR: densest reachable period is not 18.5 us: a 4096-slot DSL crank-only table at 360 deg at 6000 RPM gives 98 ticks (2.45 us); code floor 40 ticks (1 us). If ISR service time (+ new critical sections on core 1) exceeds the period, counter passes K -> output stops (or livelock); managerTask on core 1 starved -> stall detector and STOP silent. TWDT idle CPU1 check unset. Pre-existing hazard; plan's stated minimum wrong and untested.
+2. minor: every setRpm rewrites alarm hi/lo and sets alarm_en=1 from task context — test_period_handoff model only re-enables from ISR; model incomplete.
+3. minor: D8 fails open on "unknown", and checks begin()'s core rather than the cores of apply/stop/healthPoll callers (all core 1 today).
