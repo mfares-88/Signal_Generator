@@ -5,8 +5,14 @@
 // comes from Metrics, widths are fractions of the container.
 //
 // Views: Status; Confirm (new SoftAP password, forget); text entry (set SoftAP password, typed
-// network name, network password); Join (scan list). Typed passwords live in the text area only
-// and are overwritten with secureZero when the view closes or the command has been built.
+// network name, network password); Join (scan list).
+//
+// Typed text never lives in LVGL-owned heap. The keyboard is not bound to a text area: this page
+// listens to its key events and keeps the text in a fixed page buffer (s_text). The entry box
+// shows a label that points at a second fixed page buffer (s_disp: bullets, or the clear text
+// while SHOW is on) through lv_label_set_text_static, so LVGL never allocates or frees a copy.
+// Both buffers, the copy of the link state and the scan list are overwritten with secureZero
+// when a view changes or the page closes.
 #include <stdio.h>
 #include <string.h>
 
@@ -33,7 +39,8 @@ lv_obj_t* hdr_title = nullptr;
 lv_obj_t* hdr = nullptr;           // the header row: Back, title, then the controls of the view
 lv_obj_t* hdr_dyn[3] = {nullptr, nullptr, nullptr};   // those controls, deleted at every view change
 lv_obj_t* body = nullptr;
-lv_obj_t* ta_entry = nullptr;     // the text area of a text-entry view
+lv_obj_t* ta_entry = nullptr;     // the entry box of a text-entry view (a plain object with one label)
+lv_obj_t* lbl_entry = nullptr;    // its label
 lv_obj_t* btn_submit = nullptr;   // OK / NEXT / JOIN of a text-entry view
 lv_obj_t* btn_show = nullptr;
 lv_obj_t* lbl_hint = nullptr;
@@ -56,6 +63,15 @@ bool s_scan_asked = false;  // a scan was requested from the Join view
 // The network chosen for a join. A name is shown on the LCD only.
 char s_join_name[app::kSsidBufLen];
 bool s_join_secured = true;
+
+// The typed text, bytes of UTF-8, and what is drawn for it.
+constexpr size_t kTextCap = (app::kPassBufLen > app::kSsidBufLen ? app::kPassBufLen : app::kSsidBufLen);
+constexpr char kBullet[] = "\xE2\x80\xA2";   // U+2022, 3 bytes
+char s_text[kTextCap];
+size_t s_text_len = 0;
+char s_disp[3 * kTextCap + 1];
+bool s_show = false;            // the clear text is drawn (SHOW)
+const char* s_placeholder = "";
 
 const char* err_text(app::NetErr e) {
   switch (e) {
@@ -140,15 +156,74 @@ void enable(lv_obj_t* b, bool on) {
 
 // ---- wiping ----------------------------------------------------------------------------------
 
-// Overwrite every copy of the typed text that LVGL holds, then empty the area.
+// Overwrite the typed text and what is drawn for it. The label (if still alive) shows "" after.
 void wipe_entry() {
-  if (!ta_entry) return;
-  const char* t = lv_textarea_get_text(ta_entry);
-  if (t) app::secureZero((void*)t, strlen(t));
-  lv_obj_t* l = lv_textarea_get_label(ta_entry);
-  const char* d = l ? lv_label_get_text(l) : nullptr;
-  if (d) app::secureZero((void*)d, strlen(d));
-  lv_textarea_set_text(ta_entry, "");
+  app::secureZero(s_text, sizeof s_text);
+  app::secureZero(s_disp, sizeof s_disp);
+  s_text_len = 0;
+  s_show = false;
+  if (lbl_entry) lv_label_set_text_static(lbl_entry, s_disp);
+}
+
+void key_cb(lv_event_t* e);
+
+// The keyboard of an entry view is not bound to a text area. Its key events come here.
+void kb_detach() {
+  lv_obj_t* kb = ui_get_keyboard();
+  if (kb) lv_obj_remove_event_cb_with_user_data(kb, key_cb, nullptr);
+}
+
+void kb_attach() {
+  lv_obj_t* kb = ui_get_keyboard();
+  if (!kb) return;
+  kb_detach();
+  lv_keyboard_set_textarea(kb, nullptr);
+  lv_obj_add_event_cb(kb, key_cb, LV_EVENT_ALL, nullptr);
+  lv_obj_move_foreground(kb);
+  lv_obj_clear_flag(kb, LV_OBJ_FLAG_HIDDEN);
+}
+
+// Draw the typed text: the tail that fits, bullets or clear. Nothing is allocated.
+void render_entry() {
+  if (!lbl_entry || !ta_entry) return;
+  const bool pass_kind = s_view != View::JoinSsid;
+  if (s_text_len == 0) {
+    lv_obj_set_style_text_color(lbl_entry, lv_color_hex(COL_MUTED), 0);
+    lv_label_set_text_static(lbl_entry, s_placeholder);
+    return;
+  }
+  lv_obj_set_style_text_color(lbl_entry, lv_color_hex(COL_TEXT), 0);
+  size_t n = 0;
+  if (pass_kind && !s_show) {
+    for (size_t i = 0; i < s_text_len; ++i)
+      if (((uint8_t)s_text[i] & 0xC0) != 0x80) { memcpy(s_disp + n, kBullet, 3); n += 3; }
+  } else {
+    memcpy(s_disp, s_text, s_text_len);
+    n = s_text_len;
+  }
+  s_disp[n] = '\0';
+  const lv_font_t* f = font_px(ui_metrics().font_body);
+  const int32_t avail = lv_obj_get_content_width(ta_entry);
+  size_t off = 0;
+  while (off < n && lv_text_get_width(s_disp + off, (uint32_t)(n - off), f, 0) > avail) {
+    ++off;
+    while (off < n && ((uint8_t)s_disp[off] & 0xC0) == 0x80) ++off;   // whole characters
+  }
+  lv_label_set_text_static(lbl_entry, s_disp + off);
+}
+
+void entry_add(const char* t) {
+  const size_t cap = (s_view == View::JoinSsid ? app::kSsidBufLen : app::kPassBufLen) - 1;
+  const size_t n = strlen(t);
+  if (n == 0 || s_text_len + n > cap) return;
+  memcpy(s_text + s_text_len, t, n + 1);
+  s_text_len += n;
+}
+
+void entry_back() {
+  if (s_text_len == 0) return;
+  do { --s_text_len; } while (s_text_len > 0 && ((uint8_t)s_text[s_text_len] & 0xC0) == 0x80);
+  app::secureZero(s_text + s_text_len, sizeof s_text - s_text_len);
 }
 
 // ---- sending ---------------------------------------------------------------------------------
@@ -382,18 +457,21 @@ void build_confirm(bool forget) {
 }
 
 void show_kb_async(void* arg) {
-  // the view may have changed again before this runs: only the current text area gets the keyboard
-  if (arg && arg == (void*)ta_entry) kb_show_for((lv_obj_t*)arg);
+  // the view may have changed again before this runs: only the current entry box gets the keyboard
+  if (arg && arg == (void*)ta_entry) kb_attach();
 }
 
-void text_changed_cb(lv_event_t* e);
-void ta_hide_cb(lv_event_t* e);
+void entry_clicked_cb(lv_event_t* e) {
+  LV_UNUSED(e);
+  kb_attach();
+}
+
+void entry_clicked_cb(lv_event_t* e);
 
 // Validity of what is typed, by view.
 bool entry_valid() {
   if (!ta_entry) return false;
-  const char* t = lv_textarea_get_text(ta_entry);
-  if (!t) return false;
+  const char* t = s_text;
   switch (s_view) {
     case View::SetPass:  return app::apPassValid(t);
     case View::JoinSsid: return app::netSsidValid(t);
@@ -408,8 +486,7 @@ void refresh_entry() {
   // makes the keyboard type that key twice. A tap on a dimmed button does nothing (act_cb).
   if (btn_submit) lv_obj_set_style_opa(btn_submit, ok ? LV_OPA_COVER : LV_OPA_40, 0);
   if (!lbl_hint || !ta_entry) return;
-  const char* t = lv_textarea_get_text(ta_entry);
-  const bool typed = t && t[0];
+  const bool typed = s_text_len > 0;
   lv_obj_set_style_text_color(lbl_hint, lv_color_hex(typed && !entry_valid() ? COL_WARN : COL_MUTED), 0);
 }
 
@@ -435,23 +512,23 @@ void build_entry() {
   else snprintf(t, sizeof t, "New password for %s", s_link.r.ap_ssid);
   lv_label_set_text(line(body, m.font_label, COL_MUTED), t);
 
-  ta_entry = lv_textarea_create(body);
-  lv_textarea_set_one_line(ta_entry, true);
-  lv_textarea_set_password_mode(ta_entry, pass_kind);
-  lv_textarea_set_max_length(ta_entry, (pass_kind ? app::kPassBufLen : app::kSsidBufLen) - 1);
-  lv_textarea_set_placeholder_text(ta_entry, pass_kind ? "password" : "name");
+  wipe_entry();
+  s_placeholder = pass_kind ? "password" : "name";
+  ta_entry = lv_obj_create(body);
   lv_obj_set_size(ta_entry, lv_pct(100), m.min_target);
   lv_obj_add_style(ta_entry, &style_dropdown, 0);
-  lv_obj_set_style_text_font(ta_entry, font_px(m.font_body), 0);
-  lv_obj_set_style_pad_ver(ta_entry, (m.min_target - lv_font_get_line_height(font_px(m.font_body))) / 2, 0);
   lv_obj_set_style_radius(ta_entry, m.radius, 0);
-  lv_obj_set_scrollbar_mode(ta_entry, LV_SCROLLBAR_MODE_OFF);
-  lv_obj_add_event_cb(ta_entry, text_changed_cb, LV_EVENT_VALUE_CHANGED, nullptr);
-  lv_obj_add_event_cb(ta_entry, on_ta_focused, LV_EVENT_FOCUSED, nullptr);
-  lv_obj_add_event_cb(ta_entry, on_ta_focused, LV_EVENT_CLICKED, nullptr);
-  lv_obj_add_event_cb(ta_entry, ta_hide_cb, LV_EVENT_DEFOCUSED, nullptr);
-  lv_obj_add_event_cb(ta_entry, ta_hide_cb, LV_EVENT_READY, nullptr);
-  lv_obj_add_event_cb(ta_entry, ta_hide_cb, LV_EVENT_CANCEL, nullptr);
+  lv_obj_set_style_pad_hor(ta_entry, m.gap, 0);
+  lv_obj_set_style_pad_ver(ta_entry, 0, 0);
+  lv_obj_clear_flag(ta_entry, LV_OBJ_FLAG_SCROLLABLE);
+  lv_obj_add_event_cb(ta_entry, entry_clicked_cb, LV_EVENT_CLICKED, nullptr);
+  lbl_entry = lv_label_create(ta_entry);
+  lv_obj_set_width(lbl_entry, lv_pct(100));
+  lv_label_set_long_mode(lbl_entry, LV_LABEL_LONG_CLIP);
+  lv_obj_set_style_text_font(lbl_entry, font_px(m.font_body), 0);
+  lv_obj_align(lbl_entry, LV_ALIGN_LEFT_MID, 0, 0);
+  lv_obj_update_layout(ta_entry);
+  render_entry();
 
   lbl_hint = line(body, m.font_label, COL_MUTED);
   lv_label_set_text(lbl_hint, hint);
@@ -497,7 +574,7 @@ void build_join() {
 
 void build_view() {
   if (!overlay_wifi) return;
-  ta_entry = btn_submit = btn_show = lbl_hint = nullptr;
+  ta_entry = lbl_entry = btn_submit = btn_show = lbl_hint = nullptr;
   for (lv_obj_t*& d : hdr_dyn) { if (d) lv_obj_delete(d); d = nullptr; }
   lv_obj_clean(body);
   switch (s_view) {
@@ -514,6 +591,7 @@ void build_view() {
 void go_view(View v) {
   if (!overlay_wifi) return;
   wipe_entry();
+  kb_detach();
   kb_hide();
   s_view = v;
   build_view();
@@ -521,6 +599,7 @@ void go_view(View v) {
 
 void close_wifi() {
   wipe_entry();
+  kb_detach();
   kb_hide();
   lv_indev_t* in = lv_indev_active();
   if (in) lv_indev_wait_release(in);
@@ -528,7 +607,12 @@ void close_wifi() {
   if (overlay_wifi) { lv_obj_del(overlay_wifi); overlay_wifi = nullptr; }
   hdr_title = hdr = body = nullptr;
   for (lv_obj_t*& d : hdr_dyn) d = nullptr;   // deleted with the overlay
-  ta_entry = btn_submit = btn_show = lbl_hint = nullptr;
+  ta_entry = lbl_entry = btn_submit = btn_show = lbl_hint = nullptr;
+  wipe_entry();
+  // the copy of the link state holds the SoftAP password and the station name, the scan list names
+  app::secureZero(&s_link, sizeof s_link);
+  app::secureZero(&s_scan, sizeof s_scan);
+  s_seen_gen = s_seen_scan_gen = 0;
   s_wait = false;
   s_wait_kind = Wait::None;
   s_scan_asked = false;
@@ -548,25 +632,35 @@ void refresh_entry_async(void* arg) {
   if (arg && arg == (void*)ta_entry) refresh_entry();
 }
 
-// A key press raised this. Changing the state of another button inside the key's own event makes
-// the keyboard type the key twice (seen when JOIN goes from enabled to disabled), so the refresh
-// runs after the event.
-void text_changed_cb(lv_event_t* e) {
-  LV_UNUSED(e);
-  lv_async_call(refresh_entry_async, ta_entry);
-}
-
 void hide_kb_async(void* arg) {
   LV_UNUSED(arg);
+  kb_detach();
   kb_hide();
 }
 
-// The keyboard's own OK key raises READY while its button is still being released: hiding it
-// inside that event leaves the key marked as pressed and the next key is typed twice. Hide it
-// after the event has finished.
-void ta_hide_cb(lv_event_t* e) {
-  LV_UNUSED(e);
-  lv_async_call(hide_kb_async, nullptr);
+// Key events of the shared keyboard while an entry view is up. The page buffer takes the key; the
+// dimmed state of the submit button follows after the event (changing another button inside the
+// key's own event makes the keyboard type the key twice).
+void key_cb(lv_event_t* e) {
+  const lv_event_code_t code = lv_event_get_code(e);
+  lv_obj_t* kb = lv_event_get_current_target_obj(e);
+  if (!ta_entry) return;
+  // The keyboard's own OK key raises READY while its button is still being released: hiding it
+  // inside that event leaves the key marked as pressed and the next key is typed twice.
+  if (code == LV_EVENT_READY || code == LV_EVENT_CANCEL) { lv_async_call(hide_kb_async, nullptr); return; }
+  if (code != LV_EVENT_VALUE_CHANGED) return;
+  const uint32_t id = lv_keyboard_get_selected_button(kb);
+  if (id == LV_BUTTONMATRIX_BUTTON_NONE) return;
+  const char* txt = lv_buttonmatrix_get_button_text(kb, id);
+  if (!txt || !txt[0]) return;
+  if (!strcmp(txt, "abc") || !strcmp(txt, "ABC") || !strcmp(txt, "1#") || !strcmp(txt, LV_SYMBOL_OK) ||
+      !strcmp(txt, LV_SYMBOL_CLOSE) || !strcmp(txt, LV_SYMBOL_KEYBOARD) || !strcmp(txt, LV_SYMBOL_LEFT) ||
+      !strcmp(txt, LV_SYMBOL_RIGHT) || !strcmp(txt, "+/-")) return;   // mode and cursor keys: no text
+  if (!strcmp(txt, "Enter") || !strcmp(txt, LV_SYMBOL_NEW_LINE)) { lv_async_call(hide_kb_async, nullptr); return; }
+  if (!strcmp(txt, LV_SYMBOL_BACKSPACE)) entry_back();
+  else entry_add(txt);
+  render_entry();
+  lv_async_call(refresh_entry_async, ta_entry);
 }
 
 void act_cb(lv_event_t* e) {
@@ -613,21 +707,21 @@ void act_cb(lv_event_t* e) {
     }
     case Act::Show: {
       if (!ta_entry) break;
-      const bool hidden = lv_textarea_get_password_mode(ta_entry);
-      lv_textarea_set_password_mode(ta_entry, !hidden);
-      lv_label_set_text(lv_obj_get_child(btn_show, 0), hidden ? "HIDE" : "SHOW");
+      s_show = !s_show;   // the keyboard stays as it is
+      lv_label_set_text(lv_obj_get_child(btn_show, 0), s_show ? "HIDE" : "SHOW");
+      render_entry();
       break;
     }
     case Act::Submit: {
       if (!ta_entry || !entry_valid()) break;   // an invalid entry sends nothing
       if (s_view == View::JoinSsid) {
-        snprintf(s_join_name, sizeof s_join_name, "%s", lv_textarea_get_text(ta_entry));
+        snprintf(s_join_name, sizeof s_join_name, "%.*s", (int)(sizeof s_join_name - 1), s_text);
         s_join_secured = false;   // not known: an empty password is allowed
         go_view(View::JoinPass);
         break;
       }
       char pw[app::kPassBufLen];
-      snprintf(pw, sizeof pw, "%s", lv_textarea_get_text(ta_entry));
+      snprintf(pw, sizeof pw, "%s", s_text);
       if (s_view == View::JoinPass) (void)send_join(s_join_name, pw);
       else (void)send_ap_pass(pw);
       app::secureZero(pw, sizeof pw);
@@ -710,5 +804,13 @@ void open_wifi_panel() {
 }  // namespace
 
 void wifi_open() { open_wifi_panel(); }
+
+// Simulator hooks (no product caller): feed text through the same path as the keyboard, and expose
+// the page-owned buffers so a scenario can check they are wiped after the page closes.
+void wifi_test_type(const char* t) { entry_add(t); render_entry(); refresh_entry(); }
+lv_obj_t* wifi_test_entry() { return ta_entry; }
+void wifi_test_buffers(const char** text, const char** disp, size_t* cap) {
+  *text = s_text; *disp = s_disp; *cap = sizeof s_text;
+}
 
 }  // namespace uiint

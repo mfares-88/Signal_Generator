@@ -22,6 +22,12 @@
 #include "scenarios.h"
 #include "ui_lvgl.h"
 
+namespace uiint {   // simulator hooks of the WIFI page (screen_wifi.cpp)
+void wifi_test_type(const char* t);
+lv_obj_t* wifi_test_entry();
+void wifi_test_buffers(const char** text, const char** disp, size_t* cap);
+}
+
 namespace sim {
 namespace {
 
@@ -1189,6 +1195,31 @@ void typeLetters(const char* s) {
   for (const char* p = s; *p; ++p) { char k[2] = {*p, 0}; tapText(k); }
   wait(100);
 }
+// A tap on the middle of the entry box of a text-entry view: opens the keyboard.
+void tapEntry() {
+  lv_obj_t* e = ::uiint::wifi_test_entry();
+  if (!e) { expectTrue("entry_box", false, "no entry box"); return; }
+  const Rect r = rectOf(e);
+  tap((r.x1 + r.x2) / 2, (r.y1 + r.y2) / 2);
+}
+// Every label under the active screen. With the keyboard up the audit root is the keyboard alone,
+// so the page behind it is searched directly.
+void allLabels(lv_obj_t* o, std::vector<lv_obj_t*>& out) {
+  if (!strcmp(clsName(o), "label")) out.push_back(o);
+  for (uint32_t i = 0; i < lv_obj_get_child_count(o); ++i) allLabels(lv_obj_get_child(o, i), out);
+}
+// Tap the middle of the label whose text contains `sub`, keyboard up or not.
+void tapOnPage(const char* sub) {
+  std::vector<lv_obj_t*> ls;
+  allLabels(lv_screen_active(), ls);
+  for (lv_obj_t* l : ls) {
+    if (!strstr(lv_label_get_text(l), sub)) continue;
+    const Rect r = rectOf(l);
+    tap((r.x1 + r.x2) / 2, (r.y1 + r.y2) / 2);
+    return;
+  }
+  expectTrue((std::string("tap_") + sub).c_str(), false, "no such label on the page");
+}
 void closeKeyboard() { tapText(LV_SYMBOL_OK); wait(450); }   // long enough for the state transitions to end
 void setScan(int n, uint8_t seq) {
   static const char* const names[] = {"Workshop-5G", "HomeNet-2G", "Cafe Guest", "Neighbour_with_a_very_long_name_32c",
@@ -1364,30 +1395,41 @@ void wifi_ap_pass_set() {
   // The typed text is overwritten when the view closes (plan §6.10). 40 characters: the bytes past
   // the allocator's own header words of the freed buffers must be zero, not the typed text.
   tapText("SET PASSWORD");
-  wait(150);
-  closeKeyboard();
-  lv_obj_t* ta = findObj("textarea", 0);
+  wait(150);   // the keyboard stays up through SHOW and HIDE
   const char* typed = "abcdefghijklmnopqrstuvwxyzabcdefghijklmn";
-  expectTrue("typed_area", ta != nullptr, "no text area");
+  lv_obj_t* ta = ::uiint::wifi_test_entry();
+  expectTrue("typed_area", ta != nullptr && findObj("textarea", 0) == nullptr, "no entry box, or a text area is used");
   if (ta) {
-    lv_textarea_set_text(ta, typed);
-    tapText("SHOW");
+    ::uiint::wifi_test_type(typed);
+    tapOnPage("SHOW");
     wait(100);
     wait(400);
-  checkpoint("wifi_ap_pass_set_shown");
-    const char* pwd = lv_textarea_get_text(ta);
-    const char* shown = lv_label_get_text(lv_textarea_get_label(ta));
-    expectTrue("typed_in_area", pwd && !strcmp(pwd, typed) && shown && !strcmp(shown, typed),
-               (std::string("area holds '") + (pwd ? pwd : "null") + "' / '" + (shown ? shown : "null") + "'").c_str());
-    const size_t n = strlen(typed), from = 24;
-    tapText("Back");
+    checkpoint("wifi_ap_pass_set_shown");
+    expectTrue("show_keyboard_stays", !lv_obj_has_flag(keyboardObj(), LV_OBJ_FLAG_HIDDEN), "the keyboard closed after SHOW");
+    tapOnPage("HIDE");
+    wait(100);
+    expectTrue("hide_keyboard_stays", !lv_obj_has_flag(keyboardObj(), LV_OBJ_FLAG_HIDDEN), "the keyboard closed after HIDE");
+    tapOnPage("SHOW");
+    wait(100);
+    const char *txt = nullptr, *disp = nullptr; size_t cap = 0;
+    ::uiint::wifi_test_buffers(&txt, &disp, &cap);
+    expectTrue("typed_in_page_buffer", !strcmp(txt, typed), "the page buffer does not hold the typed text");
+    // The LVGL objects of the page hold no copy: every label's text is a pointer into the page
+    // buffer, none is a text area.
+    bool lvgl_copy = false;
+    std::vector<lv_obj_t*> labels;
+    allLabels(lv_screen_active(), labels);
+    for (lv_obj_t* o : labels)
+      if (strstr(lv_label_get_text(o), "abcdefghijklmnop") &&
+          (lv_label_get_text(o) < disp || lv_label_get_text(o) >= disp + 3 * cap + 1)) lvgl_copy = true;
+    expectTrue("wifi_pass_not_in_lvgl_heap", !lvgl_copy, "a label holds its own copy of the typed text");
+    tapOnPage("Back");
     wait(150);
     setPageName("wifi");
     bool clean = true;
-    for (size_t i = from; i < n; ++i) {
-      if (pwd[i] == typed[i] || shown[i] == typed[i]) clean = false;
-    }
-    expectTrue("wifi_pass_cleared_on_close", clean, "typed characters survive in the freed buffers");
+    for (size_t i = 0; i < cap; ++i) if (txt[i]) clean = false;
+    for (size_t i = 0; i < 3 * cap + 1; ++i) if (disp[i]) clean = false;
+    expectTrue("wifi_pass_cleared_on_close", clean, "typed characters survive in the page buffers");
   }
   closePage();
 }
@@ -1403,7 +1445,7 @@ void wifi_ap_pass_invalid() {
   tapText("OK");
   wait(100);
   expectNoCmd("wifi_invalid_pass_no_command");
-  tapObj("textarea", 0);
+  tapEntry();   // opens the keyboard again
   wait(100);
   typeLetters("defgh");
   closeKeyboard();
@@ -1467,9 +1509,9 @@ void wifi_join_typed() {
   tapText("OTHER...");
   wait(150);
   checkpoint("wifi_join_ssid_keyboard");
-  lv_obj_t* ta = lv_keyboard_get_textarea(keyboardObj());
-  expectTrue("ssid_area", ta != nullptr, "no text area");
-  if (ta) lv_textarea_set_text(ta, "Cafe WiFi");
+  lv_obj_t* ta = ::uiint::wifi_test_entry();
+  expectTrue("ssid_area", ta != nullptr && findObj("textarea", 0) == nullptr, "no entry box, or a text area is used");
+  if (ta) ::uiint::wifi_test_type("Cafe WiFi");
   closeKeyboard();
   checkpoint("wifi_join_ssid_typed");
   expectTrue("ssid_next_enabled", btnOn("NEXT"), "NEXT is disabled for a valid name");
@@ -1478,7 +1520,7 @@ void wifi_join_typed() {
   expectNoCmd("ssid_next_no_cmd");
   closeKeyboard();
   expectTrue("open_join_enabled", btnOn("JOIN"), "JOIN is disabled for an open network");
-  tapObj("textarea", 0);
+  tapEntry();
   wait(150);
   typeLetters("abcdefgh");
   closeKeyboard();
@@ -1505,8 +1547,8 @@ void wifi_join_typed() {
   wait(100);
   tapText("OTHER...");
   wait(150);
-  ta = lv_keyboard_get_textarea(keyboardObj());
-  if (ta) lv_textarea_set_text(ta, "Cafe WiFi");
+  ta = ::uiint::wifi_test_entry();
+  if (ta) ::uiint::wifi_test_type("Cafe WiFi");
   closeKeyboard();
   tapText("NEXT");
   wait(150);
@@ -1526,8 +1568,8 @@ void wifi_join_failed() {
   wait(100);
   tapText("OTHER...");
   wait(150);
-  lv_obj_t* ta = lv_keyboard_get_textarea(keyboardObj());   // the keyboard is up: its text area
-  if (ta) lv_textarea_set_text(ta, "Workshop-5G");
+  lv_obj_t* ta = ::uiint::wifi_test_entry();
+  if (ta) ::uiint::wifi_test_type("Workshop-5G");
   closeKeyboard();
   tapText("NEXT");
   wait(150);
@@ -1560,8 +1602,8 @@ void wifi_join_timeout() {
   wait(100);
   tapText("OTHER...");
   wait(150);
-  lv_obj_t* ta = lv_keyboard_get_textarea(keyboardObj());   // the keyboard is up: its text area
-  if (ta) lv_textarea_set_text(ta, "Workshop-5G");
+  lv_obj_t* ta = ::uiint::wifi_test_entry();
+  if (ta) ::uiint::wifi_test_type("Workshop-5G");
   closeKeyboard();
   tapText("NEXT");
   wait(150);
@@ -1665,8 +1707,8 @@ void wifi_closed_during_join_no_crash() {
   wait(100);
   tapText("OTHER...");
   wait(150);
-  lv_obj_t* ta = lv_keyboard_get_textarea(keyboardObj());   // the keyboard is up: its text area
-  if (ta) lv_textarea_set_text(ta, "Workshop-5G");
+  lv_obj_t* ta = ::uiint::wifi_test_entry();
+  if (ta) ::uiint::wifi_test_type("Workshop-5G");
   closeKeyboard();
   tapText("NEXT");
   wait(150);
