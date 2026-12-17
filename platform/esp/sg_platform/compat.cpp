@@ -11,6 +11,8 @@
 #include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
 
 #include "console_uart.h"
 #include "driver/gpio.h"
@@ -19,6 +21,7 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "fs_info.h"
+#include "platform.h"
 
 // ---- time --------------------------------------------------------------------------------------
 // micros: low 32 bits of esp_timer_get_time(); in IRAM because an ISR may call it (CaptureRecorder,
@@ -51,17 +54,40 @@ size_t SgCompatSerial::write(const uint8_t* bytes, size_t n) {
   return n;
 }
 
-// Formats into 128 bytes (a longer text is cut), then one consoleWrite.
+// Formats into 128 bytes on the stack; a longer text is formatted again into a heap block of its
+// exact size (as arduino-esp32's Print::printf does). Only when that block cannot be allocated is
+// the text cut, and then the cut is marked with " [cut]" at the end of the written bytes.
 size_t SgCompatSerial::printf(const char* fmt, ...) {
   char buf[128];
   va_list ap;
   va_start(ap, fmt);
+  va_list ap2;
+  va_copy(ap2, ap);
   const int n = vsnprintf(buf, sizeof buf, fmt, ap);
   va_end(ap);
-  if (n <= 0) return 0;
-  const size_t len = (static_cast<size_t>(n) < sizeof buf) ? static_cast<size_t>(n) : sizeof buf - 1;
-  consoleWrite(buf, len);
-  return len;
+  if (n <= 0) {
+    va_end(ap2);
+    return 0;
+  }
+  const size_t len = static_cast<size_t>(n);
+  if (len < sizeof buf) {
+    va_end(ap2);
+    consoleWrite(buf, len);
+    return len;
+  }
+  char* big = static_cast<char*>(malloc(len + 1));
+  if (big != nullptr) {
+    (void)vsnprintf(big, len + 1, fmt, ap2);
+    va_end(ap2);
+    consoleWrite(big, len);
+    free(big);
+    return len;
+  }
+  va_end(ap2);
+  static const char kCut[] = " [cut]\r\n";
+  consoleWrite(buf, sizeof buf - 1);
+  consoleWrite(kCut, sizeof kCut - 1);
+  return sizeof buf - 1;
 }
 
 void SgCompatSerial::flush() { consoleFlush(); }
@@ -100,6 +126,7 @@ IRAM_ATTR void sgGpioTrampoline(void* arg) { reinterpret_cast<void (*)(void)>(ar
 }  // namespace
 
 void pinMode(uint8_t pin, uint8_t mode) {
+  if (!GPIO_IS_VALID_GPIO(static_cast<int>(pin))) return;   // no shift past the chip's pins (1ULL << 64 is undefined)
   const uint64_t mask = 1ULL << pin;   // the pin argument as a gpio_config bit mask
   gpio_config_t c = {};
   c.pin_bit_mask = mask;
@@ -114,14 +141,30 @@ IRAM_ATTR int digitalRead(uint8_t pin) { return gpio_get_level(static_cast<gpio_
 
 int digitalPinToInterrupt(uint8_t pin) { return pin; }
 
+// The Arduino signature returns nothing, and CaptureRecorder.cpp:77-79 returns true from
+// captureStart() whatever happens here, so a failure cannot reach the caller within the compat
+// contract: it is printed, one line per failed attach, and the capture then records no edge.
 void attachInterrupt(uint8_t pin, void (*handler)(void), int mode) {
-  if (handler == nullptr || mode != CHANGE) return;
-  const gpio_num_t g = static_cast<gpio_num_t>(pin);
-  if (gpio_set_intr_type(g, GPIO_INTR_ANYEDGE) != ESP_OK) return;
-  (void)gpio_isr_handler_add(g, sgGpioTrampoline, reinterpret_cast<void*>(handler));
+  esp_err_t e = ESP_ERR_INVALID_ARG;
+  if (handler != nullptr && mode == CHANGE && GPIO_IS_VALID_GPIO(static_cast<int>(pin))) {
+    if (!platformGpioIsrReady()) {
+      e = ESP_ERR_INVALID_STATE;
+    } else {
+      const gpio_num_t g = static_cast<gpio_num_t>(pin);
+      e = gpio_set_intr_type(g, GPIO_INTR_ANYEDGE);
+      if (e == ESP_OK) e = gpio_isr_handler_add(g, sgGpioTrampoline, reinterpret_cast<void*>(handler));
+    }
+  }
+  if (e != ESP_OK) {
+    char line[96];
+    const int n = snprintf(line, sizeof line, "[CAP] attachInterrupt pin=%u failed: %s\r\n",
+                           static_cast<unsigned>(pin), esp_err_to_name(e));
+    if (n > 0) consoleWrite(line, strnlen(line, sizeof line));
+  }
 }
 
 void detachInterrupt(uint8_t pin) {
+  if (!GPIO_IS_VALID_GPIO(static_cast<int>(pin))) return;
   const gpio_num_t g = static_cast<gpio_num_t>(pin);
   (void)gpio_isr_handler_remove(g);
   (void)gpio_set_intr_type(g, GPIO_INTR_DISABLE);

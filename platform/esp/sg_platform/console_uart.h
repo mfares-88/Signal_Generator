@@ -2,7 +2,13 @@
 //
 // UART0 through the board's USB-UART bridge, at CONFIG_ESP_CONSOLE_UART_BAUDRATE (921,600). The
 // driver keeps 4,096 B RX and TX rings; with CONFIG_UART_ISR_IN_IRAM its interrupt runs during
-// flash writes. There is no flow control: the host must not send more than 2,048 bytes in 20 ms.
+// flash writes. There is no flow control (the CH343 link has none; the S3's USB CDC back-pressures
+// instead), so the receive bound is the RX ring: 4,096 B, which a host fills in about 44 ms at
+// 921,600 baud (92,160 B/s). The one reader is the main task (serial CLI); it does not read while it
+// waits in app_bus::call for the manager task, which can be busy with an NVS or LittleFS write
+// (a profile put, a settings commit) for longer than that, nor during ui_task_handler (up to 20 ms
+// for the port lock). Bytes beyond the ring are dropped. So a host must send one command (one
+// line, at most 256 B) and wait for its reply before the next; pipelining is not supported.
 // Every function is task context only.
 #pragma once
 

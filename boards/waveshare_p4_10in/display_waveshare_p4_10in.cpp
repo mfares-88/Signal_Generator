@@ -12,7 +12,12 @@
 //   step 4 (pre-flight) lock released, no display was added              -> false
 //   step 6 (port check) the port took its error path (F26) and returned a display whose context
 //                       it freed: the lock is KEPT FOR EVER (I18), so taskLVGL never flushes
-//                       through freed memory; the UI is off, everything else runs -> false
+//                       through freed memory; the UI is off, everything else runs -> false.
+//                       Accepted limit (gate V): on that path esp_lvgl_port 2.7.2 itself has
+//                       already written into the freed context before returning
+//                       (lvgl_port_add_disp_dsi after lvgl_port_add_disp_priv); this file cannot
+//                       undo that library write. The pre-flight of step 4 is the guard that makes
+//                       the path unreachable short of another task taking tens of KB at that moment.
 // Every driver interrupt of the display, DMA2D and touch is created on core 0 (step 1 runs in a
 // core-0 task through runOnCore, D8, I10).
 //
@@ -57,6 +62,7 @@ constexpr uint32_t kBufPixels = static_cast<uint32_t>(LCD_V_RES) * kDrawLines;  
 constexpr uint32_t kBufBytes = kBufPixels * kBytesPerPixel;                         // B
 constexpr uint32_t kPreflightMargin = 4096;
 constexpr uint32_t kDmaCaps = MALLOC_CAP_DMA;   // the port's buff_caps for flags.buff_dma
+constexpr size_t kPortCheckBytes = static_cast<size_t>(2) * kBufBytes;   // step 6 (see there)
 
 // ---- graphics task (D6) ----
 constexpr int kLvglCore = 0;
@@ -214,7 +220,14 @@ bool uiRuntimeStart() {
   const size_t f1 = heap_caps_get_free_size(kDmaCaps | MALLOC_CAP_INTERNAL);
 
   // Step 6: port check (F26). On failure the lock is never released (I18).
-  if (disp == nullptr || f0 < f1 || (f0 - f1) < static_cast<size_t>(3) * kBufBytes) {
+  // The port allocates 3 x B of internal DMA RAM on success (two draw buffers and the rotation
+  // buffer) and frees every block it took on each of its error paths (esp_lvgl_port_disp.c:448-470),
+  // so the drop is >= 3 x B on success and below B (its own small context) on failure. The check
+  // is placed at 2 x B, half-way, not at 3 x B: f0 and f1 are global free sizes, and another task
+  // freeing internal DMA RAM between the two reads (a reclaimed task stack, a driver buffer) must not
+  // turn a valid display into a false port_alloc failure; a concurrent free or allocation of a
+  // whole buffer B (81,920 B) in that window would be needed to move the result across.
+  if (disp == nullptr || f0 < f1 || (f0 - f1) < kPortCheckBytes) {
     printLine("fail", hw, lw, lh, rot, from_nvs, true, "port_alloc");
     return false;
   }
@@ -260,7 +273,13 @@ void uiRuntimePump() {
 
 bool uiRuntimeLock(uint32_t timeout_ms) {
   if (!s_started) return false;
-  return lvgl_port_lock(timeout_ms == 0 ? 1 : timeout_ms);   // the port's 0 waits for ever (F13)
+  // timeout_ms 0 (ports/board.h: "one attempt, no wait"): esp_lvgl_port 2.7.2 has no try-lock and
+  // does not expose its mutex (include/esp_lvgl_port.h:86-157); lvgl_port_lock(0) waits for ever
+  // and lvgl_port_lock(n > 0) waits pdMS_TO_TICKS(n), at least one tick at FREERTOS_HZ 1000
+  // (src/lvgl9/esp_lvgl_port.c:142-147). So 0 maps to 1: one attempt that may wait until the next
+  // tick, at most 1 ms. On this board the board.h text holds only to that bound (reported for a
+  // ruling); no caller passes 0 (lib/ui_lvgl/ui_shell.cpp:334 passes 20).
+  return lvgl_port_lock(timeout_ms == 0 ? 1 : timeout_ms);
 }
 
 void uiRuntimeUnlock() {

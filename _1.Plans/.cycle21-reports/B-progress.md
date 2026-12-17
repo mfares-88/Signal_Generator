@@ -170,6 +170,48 @@ Total 4 warnings, all in shared S3 files that may not be edited (I1). RULING NEE
 - Design note: compat getters LittleFS.* call fsMountpoint/fsTotalBytes/fsUsedBytes (sg_platform/fs_info.h),
   defined by fs_littlefs.cpp (fs_none.cpp under cut C-FS).
 
+## Gate V fixes (diff reviews V-isr, V-board, V-races: 0 critical, 0 major, 14 minor)
+1. build_board.sh writes build_board.images on PASS (line 1 = the IDFBUILD line, then `IMAGE <off> <sha256>
+   <file>` per flasher_args.json entry; write failure -> FAIL msg=image-record-failed). flash_board.sh requires
+   line 1 == last IDFBUILD line of build_board.log and re-hashes every image; mismatch -> exit 2.
+2. flash_board.sh derives the nvs + spiffs data partitions from the built partition-table.bin and refuses when
+   FIRST_ERASE differs (value, order or count).
+3. The backup .sha256 must name exactly BACKUP_FILE (a `*` binary marker accepted) before sha256sum -c.
+4. platformBegin keeps the gpio_install_isr_service esp_err_t, prints `[platform] gpio isr service failed: <err>`
+   once, exposes platformGpioIsrReady(). compat attachInterrupt checks pin/handler/mode, the service, and both
+   driver results; any error prints `[CAP] attachInterrupt pin=<n> failed: <err>` (per attempt). captureStart
+   cannot learn of it: Arduino signature is void and CaptureRecorder.cpp:77-79 returns true regardless.
+5. No genuine try-lock in esp_lvgl_port 2.7.2 (esp_lvgl_port.h:86-157 exposes lock/unlock only; the mutex is
+   static; esp_lvgl_port.c:142-147: 0 -> portMAX_DELAY, n -> pdMS_TO_TICKS(n)). uiRuntimeLock(0) maps to 1:
+   one attempt that may wait to the next tick (<= 1 ms at HZ 1000). Documented in the board file. board.h's
+   "one attempt, no wait" is true on the P4 only to that 1-tick bound: RULING NEEDED (firmware-core owns board.h).
+   No caller passes 0 (ui_shell.cpp:334 passes 20).
+6. Port check threshold 3B -> 2B (kPortCheckBytes = 163,840 B). Success drops >= 3B; every port error path frees
+   all its buffers (esp_lvgl_port_disp.c:448-470), so the error drop is < B. A concurrent free/alloc of a whole B
+   in the window is needed to flip it. Deviation from §6.3 step 6 wording (3B): needs architect acknowledgement.
+7. console_uart.h: receive bound stated (4,096 B ring ~ 44 ms at 921,600; no read while the main task waits in
+   app_bus::call for a manager NVS/LittleFS write or in ui_task_handler; overflow dropped; one command at a time).
+8. Serial.printf: >= 128 B is formatted again into an exact-size heap block (va_copy); only on malloc failure is
+   it cut, marked " [cut]". pinMode/detachInterrupt return on !GPIO_IS_VALID_GPIO (hal/gpio_types.h:21).
+9. lv_conf_parity.sh: the 5 ALLOWED names must have their expected P4 and SIM values (table in the script), else
+   they count in diff. Also: the build-dir argument is made absolute (a relative path made the P4 preprocess
+   empty -> diff=280, fail-safe but wrong) and an empty P4 macro set is a hard error.
+Accepted, not fixable here: F26 - on its error path esp_lvgl_port 2.7.2 writes into the freed display context
+before returning (lvgl_port_add_disp_dsi after lvgl_port_add_disp_priv); the pre-flight (step 4) is the guard.
+
+### Gate V figures (all bootloader 23,152, warnings=0, shared_warnings=4, idf=v6.0.2)
+normal app_bytes=984,320 diram_used=117,130 app sha256 77b52f75...2790; bench 989,120 / 117,332 (362c1b9f...706a);
+fault 989,120 / 117,332 (68674a3e...90df, CONFIG_SG_FAULT_DRAW_LINES 400).
+Checks: D.7 0, D.7b 0, compat names=16 (normal, bench, fault), srcset missing=9 unexpected=0, LVPARITY diff=0
+allowed=5 compared=284 (all three), flash_board --check-only --chip-id-file OK x3 (rev v1.3, 100..199).
+Mutations (scratch ~/.cache/sg-c21/mut-v, all exit 2 unless noted): M9, M13, M1a (header 300..399 unrecorded ->
+caught by hash), M1 (header 300..399 rehashed -> revision), M1c (chip v3.0), MV1 app changed, MV1b bootloader
+changed, MV1c no images record, MV1d record of an older build, MV1e last build FAIL, MV2 FIRST_ERASE size/order/
+missing, MV3 .sha256 names other / two files; MV3c `*name` form accepted (exit 0). lv_conf_parity mutations:
+sim assert handler, pool hook defined on sim, sim conf path -> diff=1 exit 1 each.
+
 ## Next step
-Orchestrator commits B4+B5; gate V (run_pipeline --all, S and D rows, mutations, refuters); gate F first flash:
+Orchestrator commits the gate V fixes; gate F first flash:
+`P4_BACKUP_DIR=<main tree>/captures/p4-backup bash idf/flash_board.sh waveshare_p4_10in bench --first`.
+Earlier: orchestrator commits B4+B5; gate V (run_pipeline --all, S and D rows, mutations, refuters); gate F first flash:
 `P4_BACKUP_DIR=<main tree>/captures/p4-backup bash idf/flash_board.sh waveshare_p4_10in bench --first`.

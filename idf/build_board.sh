@@ -64,9 +64,31 @@ LOG="$BD/build_board.log"
 app_bytes="-"; part_bytes="-"; boot_bytes="-"; diram_used="-"; diram_total="-"; warnings="-"; shared_warnings="-"; idf_desc="-"
 ALLOW="$HERE/shared_warnings.allow"
 
+IMAGES="$BD/build_board.images"
+rm -f "$IMAGES"
+
+# On PASS, build_board.images records the IDFBUILD line and the sha256 of every image of
+# flasher_args.json; idf/flash_board.sh re-hashes them and refuses an image that changed after the
+# gated build (gate V finding: the PASS line must be tied to the images it flashes).
+write_images() {   # write_images <IDFBUILD line>
+  python3 -I - "$BD" "$1" > "$IMAGES.tmp" <<'PY' && mv "$IMAGES.tmp" "$IMAGES"
+import hashlib, json, os, sys
+bd, line = sys.argv[1], sys.argv[2]
+fa = json.load(open(os.path.join(bd, "flasher_args.json")))
+print(line)
+for off, rel in sorted(fa["flash_files"].items(), key=lambda kv: int(kv[0], 16)):
+    h = hashlib.sha256(open(os.path.join(bd, rel), "rb").read()).hexdigest()
+    print("IMAGE 0x%x %s %s" % (int(off, 16), h, rel))
+PY
+}
+
 result() {   # result PASS|FAIL [msg]
   local line="IDFBUILD $board $1 app_bytes=$app_bytes app_partition_bytes=$part_bytes bootloader_bytes=$boot_bytes diram_used=$diram_used diram_total=$diram_total warnings=$warnings shared_warnings=$shared_warnings idf=$idf_desc"
   [[ -n "${2:-}" ]] && line="$line msg=$2"
+  if [[ "$1" == "PASS" ]] && ! write_images "$line"; then
+    line="${line/ PASS / FAIL } msg=image-record-failed"
+    set -- FAIL
+  fi
   echo "$line" | tee -a "$LOG"
   [[ "$1" == "PASS" ]] && exit 0
   exit 1

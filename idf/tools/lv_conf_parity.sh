@@ -12,8 +12,16 @@
 #
 # Prints: LVPARITY diff=<n> allowed=<n> [names=<the differing names>]
 #   allowed  differing names in ALLOWED (plan 21 D.10: the assert handler, the pool hook and the
-#            path of the configuration file)
-#   diff     every other differing name
+#            path of the configuration file) whose two values are still the expected ones below
+#   diff     every other differing name, plus every ALLOWED name whose P4 or SIM value is not its
+#            expected value (an allowed name may differ only in the known way; gate V)
+# Expected values of the ALLOWED names (P4 | SIM; "-" = not defined):
+#   LV_ASSERT_HANDLER          while(1);                           | abort();
+#   LV_ASSERT_HANDLER_INCLUDE  <stdint.h>                          | <stdlib.h>
+#   LV_MEM_POOL_INCLUDE        "lv_pool_alloc.h"                   | -
+#   LV_MEM_POOL_ALLOC          sg_lv_pool_alloc                    | -
+#   LV_CONF_PATH               <repo>/boards/<board>/lv_conf_board.h | <repo>/sim/lvgl/lv_conf_sim.h
+#   <board> is the build directory's name without its -bench / -fault suffix.
 # Values are compared after expansion: a device value that names a Kconfig symbol (CONFIG_*) is
 # replaced by that symbol's value from the same preprocessor run, and character constants are
 # compared as numbers ('\0' = 0), as the preprocessor and compiler see them.
@@ -27,10 +35,14 @@ set -u
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO="$(cd "$HERE/../.." && pwd)"
 BD="${1:-$REPO/idf/build/waveshare_p4_10in}"
+[[ -d "$BD" ]] && BD="$(cd "$BD" && pwd)"   # absolute: the P4 command runs in another directory
 LVGL="$REPO/idf/managed_components/lvgl__lvgl"
 CC="${HOST_CC:-gcc}"
 ALLOWED="LV_ASSERT_HANDLER LV_ASSERT_HANDLER_INCLUDE LV_MEM_POOL_INCLUDE LV_MEM_POOL_ALLOC LV_CONF_PATH"
 GUARDS="LV_CONF_BOARD_H LV_CONF_SIM_H LV_CONF_INCLUDE_SIMPLE LV_CONF_SKIP"
+BOARD="$(basename "$BD")"
+BOARD="${BOARD%-bench}"
+BOARD="${BOARD%-fault}"
 
 [[ -f "$BD/compile_commands.json" ]] || { echo "LVPARITY diff=? allowed=? msg=no-compile_commands"; exit 1; }
 [[ -f "$LVGL/src/lv_conf_internal.h" ]] || { echo "LVPARITY diff=? allowed=? msg=no-lvgl"; exit 1; }
@@ -60,12 +72,13 @@ open(sys.argv[3], "w").write(e["directory"] + "\n" + shlex.join(out) + "\n")
 PY
 ( cd "$(head -1 "$WORK/p4.cmd")" && eval "$(tail -1 "$WORK/p4.cmd")" ) > "$WORK/p4.macros" 2>"$WORK/p4.err" \
   || { echo "LVPARITY diff=? allowed=? msg=p4-preprocess-failed"; exit 1; }
+grep -q '^#define LV_' "$WORK/p4.macros" || { echo "LVPARITY diff=? allowed=? msg=p4-preprocess-empty"; exit 1; }
 
 "$CC" -dM -E -std=gnu11 -I"$LVGL" "-DLV_CONF_PATH=$REPO/sim/lvgl/lv_conf_sim.h" \
   "$WORK/probe.c" > "$WORK/sim.macros" 2>"$WORK/sim.err" \
   || { echo "LVPARITY diff=? allowed=? msg=sim-preprocess-failed"; exit 1; }
 
-python3 - "$WORK/p4.macros" "$WORK/sim.macros" "$ALLOWED" "$GUARDS" <<'PY'
+python3 - "$WORK/p4.macros" "$WORK/sim.macros" "$ALLOWED" "$GUARDS" "$REPO" "$BOARD" <<'PY'
 import re, sys
 def load(p):
     d = {}
@@ -103,14 +116,25 @@ def norm(v, table):
 p4 = {k: norm(v, p4all) for k, v in p4.items()}
 sim = {k: norm(v, {}) for k, v in sim.items()}
 allowed, guards = set(sys.argv[3].split()), set(sys.argv[4].split())
+repo, board = sys.argv[5], sys.argv[6]
+EXPECTED = {   # name: (P4 value, SIM value); None = not defined
+    "LV_ASSERT_HANDLER": ("while(1);", "abort();"),
+    "LV_ASSERT_HANDLER_INCLUDE": ("<stdint.h>", "<stdlib.h>"),
+    "LV_MEM_POOL_INCLUDE": ('"lv_pool_alloc.h"', None),
+    "LV_MEM_POOL_ALLOC": ("sg_lv_pool_alloc", None),
+    "LV_CONF_PATH": (repo + "/boards/" + board + "/lv_conf_board.h", repo + "/sim/lvgl/lv_conf_sim.h"),
+}
+assert set(EXPECTED) == allowed, "ALLOWED and EXPECTED name different macros"
 names = sorted(n for n in set(p4) | set(sim) if n not in guards and p4.get(n) != sim.get(n))
-bad = [n for n in names if n not in allowed]
-ok = [n for n in names if n in allowed]
+unexpected = sorted(n for n in allowed if (p4.get(n), sim.get(n)) != EXPECTED[n])
+bad = sorted(set(n for n in names if n not in allowed) | set(unexpected))
+ok = [n for n in names if n in allowed and n not in unexpected]
 line = "LVPARITY diff=%d allowed=%d compared=%d" % (len(bad), len(ok), len(set(p4) | set(sim)))
 if bad:
     line += " names=" + ",".join(bad)
 print(line)
 for n in bad:
-    print("  %s: p4=%r sim=%r" % (n, p4.get(n), sim.get(n)), file=sys.stderr)
+    exp = (" expected p4=%r sim=%r" % EXPECTED[n]) if n in EXPECTED else ""
+    print("  %s: p4=%r sim=%r%s" % (n, p4.get(n), sim.get(n), exp), file=sys.stderr)
 sys.exit(1 if bad else 0)
 PY
