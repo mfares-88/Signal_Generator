@@ -8,8 +8,11 @@ idf_component_register(
         "app_main.cpp"
     PRIV_REQUIRES
         sg_core
+        sg_app
         sg_platform
         ${SG_BOARD}
         esp_timer
         freertos
-        heap)
+        heap
+        spi_flash
+        esp_psram)

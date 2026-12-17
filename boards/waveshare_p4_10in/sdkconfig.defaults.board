@@ -16,10 +16,12 @@ CONFIG_SPIRAM_SPEED_200M=y
 
 # Console on UART0 = the board's USB-UART bridge (CH343). Plan 21 §6.2 names ESP_CONSOLE_UART_DEFAULT,
 # but under it esp_stdio/Kconfig:150-155 hides ESP_CONSOLE_UART_BAUDRATE (fixed 115200); the 921,600 of D13
-# needs the custom channel. UART0, and the TX/RX pins left at the Kconfig defaults of the ESP32-P4
-# (esp_stdio/Kconfig ESP_CONSOLE_UART_TX_GPIO / RX_GPIO, = UART0's IOMUX pins of F17). Recorded deviation.
+# needs the custom channel (ruled R21-3). UART0, and the TX/RX pins left at the Kconfig defaults of the ESP32-P4
+# (esp_stdio/Kconfig ESP_CONSOLE_UART_TX_GPIO / RX_GPIO, = UART0's IOMUX pins of F17).
 CONFIG_ESP_CONSOLE_UART_CUSTOM=y
 CONFIG_ESP_CONSOLE_UART_CUSTOM_NUM_0=y
+# Console UART at 921,600 baud (D13; ruling R21-3).
+CONFIG_ESP_CONSOLE_UART_BAUDRATE=921600
 
 # Partition table (D14), relative to the project directory idf/.
 CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="../boards/waveshare_p4_10in/partitions.csv"

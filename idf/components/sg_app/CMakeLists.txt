@@ -74,15 +74,15 @@ idf_component_register(
     REQUIRES
         sg_core
         lvgl__lvgl
+        esp_driver_gpio
+        esp_driver_gptimer
+        esp_timer
+        freertos
     PRIV_REQUIRES
         sg_platform
         ${SG_BOARD}
         nvs_flash
-        esp_timer
-        esp_driver_gpio
-        esp_driver_gptimer
-        esp_psram
-        freertos)
+        esp_psram)
 
 target_compile_definitions(${COMPONENT_LIB} PRIVATE SIGGEN_BACKEND_TABLE=1)
 # D20: the DSL file store stays on its no-file-system path; only the pack store sees LittleFS.

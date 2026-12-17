@@ -4,11 +4,13 @@
 # arduino_compat include directory (I7, row D.8).
 idf_component_register(
     SRCS
+        "capture_none.cpp"
         "compat.cpp"
         "console_uart.cpp"
         "core_run.cpp"
         "fs_littlefs.cpp"
         "platform.cpp"
+        "serial_cli_uart.cpp"
     INCLUDE_DIRS
         "."
     REQUIRES

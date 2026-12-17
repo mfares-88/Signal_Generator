@@ -22,9 +22,6 @@ CONFIG_LV_BUILD_EXAMPLES=n
 
 CONFIG_LOG_DEFAULT_LEVEL_WARN=y
 
-# Console UART at 921,600 baud (D13; esp_stdio/Kconfig).
-CONFIG_ESP_CONSOLE_UART_BAUDRATE=921600
-
 # The board's sdkconfig.defaults.board names the table file.
 CONFIG_PARTITION_TABLE_CUSTOM=y
 

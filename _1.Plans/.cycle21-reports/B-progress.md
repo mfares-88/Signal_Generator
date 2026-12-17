@@ -3,8 +3,40 @@
 Updated: 2026-12-17 (platform-esp).
 
 ## Gate reached
-**B2 at its boundary** (stopped per orchestrator). B1 accepted with rulings R21-2/3/4 (plan §21); R21-2 is
-implemented here. B3 not started.
+**B3 at its boundary** (stopped per orchestrator). B1+B2 committed (2d367de). B4/B5 not started.
+
+## B3 rows (2026-12-17)
+- D.1  `IDFBUILD waveshare_p4_10in PASS app_bytes=982432 app_partition_bytes=8388608 bootloader_bytes=23152 diram_used=111736 diram_total=572368 warnings=0 shared_warnings=4 idf=v6.0.2` -> PASS
+- D.2  every value of §8.2 present once in idf/build/waveshare_p4_10in/sdkconfig, with the R21-3 console lines
+  (CUSTOM=y, NUM=0, TX_GPIO=37, RX_GPIO=38, BAUDRATE=921600; no UART_DEFAULT=y) and the ten LITTLEFS values;
+  BSS/XIP grep = 0 -> PASS
+- D.4  partition 8,388,608; app 982,432 <= 2,097,152; bootloader 23,152 <= 24,576; DIRAM 111,736 <= 180,000 -> PASS
+  (report lines of §11: app 1,400,000, DIRAM 150,000 - both under)
+- D.5  `4ff02ab8 T _ZN17TableCkpGenerator7onAlarm...`, `4ff02d90 T dedic_gpio_bundle_write`,
+  `4ff01ff2 T esp_timer_impl_get_time`, `4ff02aaa T micros` -> four lines, all 4ff -> PASS
+- D.6  0 -> PASS
+- D.11 `SRCSET s3=73 missing=10 expected=10 unexpected=0 extra_missing=0 stubs=capture_none.cpp:awaiting B4` -> PASS
+  (the ten = the nine of §6.2 + CaptureRecorder.cpp until B4)
+- Still green: D.7 0, D.7b 0, D.8 names=9 ... direct=0, D.10 diff=0 allowed=5.
+- Mutation M6 (Sweep.cpp dropped from a copy of compile_commands.json) -> `missing=11 extra_missing=1`, rc=1.
+
+## B3 implementation notes
+- idf/main/app_main.cpp: the twin of src/main.cpp (setup/loop order kept): platformBegin; port setters; banner
+  `[boot] === Signal Generator (waveshare_p4_10in) ===`; flash/psram/heap lines (esp_flash_get_size,
+  esp_psram_*, heap_caps); initLittleFS + smoke test (fs_littlefs.cpp); NvsStore::begin (it calls
+  nvs_flash_init, NvsStore.cpp:197-211) and loadAll; generator begin from the main task (core 1); sweepInit;
+  live source; ui_init (board start hold) and the lvgl pool line; executor, bus, stored list, storeFwBegin with
+  player.running; manager task core 1 prio 3 12,288 B; execBoot; serialCliBegin; `[boot] wifi:    not in this
+  image` + LinkMode::Unavailable once; first UI values. Loop: ui_task_handler, serialCliPoll, 10 ms.
+  ExecPorts.net = app::NetOps{} (null). No EdgePulseCapture, no board-private or capture header, no pin number.
+- serial_cli_uart.cpp (sg_platform): app::SerialIo over console_uart (ready = driver installed; available = RX
+  ring + held byte; peek holds one byte). UART driver installed on core 0 with UART_ISR_IN_IRAM (driver adds the
+  IRAM flag itself).
+- capture_none.cpp: every CaptureRecorder.h function false / no-op / "" (until B4).
+- sg_app now REQUIRES (public) esp_driver_gpio, esp_driver_gptimer, esp_timer, freertos: TableCkpGenerator.h,
+  included by app_main, includes driver/gptimer.h (first B3 build failed on that).
+- R21-3: CONFIG_ESP_CONSOLE_UART_BAUDRATE=921600 moved from idf/sdkconfig.defaults to the board defaults.
+- boards/waveshare_p4_10in/README.md written (pins with header numbers, display/touch facts, what is verified).
 
 ## B1 rows (2026-12-17, accepted with rulings R21-2/3/4)
 D.1 PASS app_bytes=201488 diram_used=80634 (then warnings=4 -> R21-2 form warnings=0 shared_warnings=4);
@@ -56,18 +88,18 @@ M10, M10b, M13 caught; p4_port.sh -> /dev/ttyACM2.
 - idf/main/{CMakeLists.txt, idf_component.yml, Kconfig.projbuild, app_main.cpp (B1: banner only)}
 - idf/components/sg_core/CMakeLists.txt, idf/components/sg_app/CMakeLists.txt (no UI files yet)
 - platform/esp/sg_platform/{CMakeLists.txt, platform.*, core_run.*, console_uart.*, EspClock.h, ConsoleLog.h,
-  compat.cpp, fs_info.h, fs_littlefs.cpp}
+  compat.cpp, fs_info.h, fs_littlefs.cpp, serial_cli_uart.cpp, capture_none.cpp}
 - platform/esp/arduino_compat/{Arduino.h, LittleFS.h} (nine tagged names)
 - boards/waveshare_p4_10in/{CMakeLists.txt, idf_component.yml, Kconfig, sdkconfig.defaults.board, partitions.csv,
   board_waveshare_p4_10in.cpp, lv_conf_board.h, display_waveshare_p4_10in.cpp, p4_rotation.h, p4_hw.c, p4_hw.h,
-  p4_pins.h, jd9365_init.h}  (README.md still to write, B3/B5)
-- idf/shared_warnings.allow, idf/tools/{p4_port.sh, compat_check.sh, lv_conf_parity.sh}
+  p4_pins.h, jd9365_init.h, README.md}
+- idf/shared_warnings.allow, idf/tools/{p4_port.sh, compat_check.sh, lv_conf_parity.sh, srcset.sh}
 - .gitignore: idf/build/, idf/managed_components/, idf/sdkconfig, idf/sdkconfig.old appended
 
-## Last build (bash idf/build_board.sh waveshare_p4_10in), gate B2
-IDFBUILD waveshare_p4_10in PASS app_bytes=638656 app_partition_bytes=8388608 bootloader_bytes=23152
-diram_used=90282 diram_total=572368 warnings=0 shared_warnings=4 idf=v6.0.2
-Full build from clean 3 m 31 s; rebuild with regenerated sdkconfig about 1 m (A3 holds).
+## Last build (bash idf/build_board.sh waveshare_p4_10in), gate B3
+IDFBUILD waveshare_p4_10in PASS app_bytes=982432 app_partition_bytes=8388608 bootloader_bytes=23152
+diram_used=111736 diram_total=572368 warnings=0 shared_warnings=4 idf=v6.0.2
+(B2: app 638,656 / DIRAM 90,282; B1: 201,488 / 80,634.)
 
 ## Deviations (plan 21 §12a item 1, recorded)
 GCC 15.2 at -O2 flags three shared files the S3 compiler does not; -Werror (IDF default) made them errors.
@@ -88,5 +120,7 @@ Total 4 warnings, all in shared S3 files that may not be edited (I1). RULING NEE
   defined by fs_littlefs.cpp (fs_none.cpp under cut C-FS).
 
 ## Next step
-Orchestrator commits B2. Then B3: app_main twin of src/main.cpp (NVS, generator, sweep, bus, manager, UI via
-ui_init, serial_cli_uart.cpp, LittleFS + pack store, capture_none.cpp), srcset.sh (D.11), D.2/D.4/D.5/D.6.
+Orchestrator commits B3. Then B4 (capture through the 7 compat GPIO names; gpio_install_isr_service on core 0 in
+platformBegin; D.8 names=16; D.11 without capture_none) and B5 (bench image: bench.cpp, bench_board.cpp with
+sgbench + `[bench] reset reason=` (R21-3), flash_board.sh, bench_cycle.py with --selftest M14).
+Note: ports/board.h shows an uncommitted comment-only diff in this worktree (firmware-core K1), not mine.
