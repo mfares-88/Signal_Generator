@@ -1,11 +1,14 @@
 #!/usr/bin/env bash
-# Cycle 20 acceptance checks (plan 20 rev 2, section 8). The commands live here so that nothing is
+# Cycle 20 acceptance checks (plan 20 rev 3, sections 8 and 20). The commands live here so that nothing is
 # copied out of a markdown table.
 #
 #   acceptance.sh <ID> [REF]             run one check; prints its output lines, then "count=<n>" or key=value lines
 #   acceptance.sh O.1 <from> <to> <gate> files a gate's commits touch outside its own list
 #   acceptance.sh B.W <capture>          figures of one S3 boot capture (bench rows B-W.1, B-W.2)
-#   acceptance.sh SEC.1 <nvs.bin> <out>  writes the SoftAP password found in an NVS image to a file OUTSIDE the repository
+#   acceptance.sh SEC.1 <nvs.bin> <out>  writes the WiFi secrets found in an NVS image (SoftAP password, station name and
+#                                        password) to a file OUTSIDE the repository; prints counts and key names only
+#   acceptance.sh NET.1 <ip>             protocol-1 greeting and hello of a board on the LAN (rows use the address from serial)
+#   acceptance.sh FW.2 <ip>              the fixture rows marked "board" against a real board, both transports
 #   C20_SECRETS=<file> acceptance.sh RED.1   also searches for the real values (one per line) in everything committed
 #   acceptance.sh selftest               positive and negative controls for the patterns defined in this file
 #   acceptance.sh list                   print the IDs
@@ -52,18 +55,25 @@ LEGACY_C2D="hello list scan provision forgetWifi rpm start stop invert selBuilti
 LEGACY_D2C="ack tel link catBegin pat catEnd scanRes"
 V2_FRAMES="caps prof profile.put profile.get profile.list profile.delete profile.apply profile.status profile.compile phase.set"
 FIX_SECTIONS="greeting legacy_hello legacy_control legacy_unsupported hello_caps hello_version unknown_verb frame_errors put_get put_replace list_paging list_escape delete apply_scratch apply_stored status compile_paging compile_builtin_parity phase too_many_events errors limits base64"
-NEW_TESTS="test_cmd_contract test_app_net test_app_net_exec test_app_net_secrets test_rec_store test_rec_store_io test_rec_store_powercut test_rec_store_fill test_link_base64 test_link_ws test_link_session test_app_profile test_protocol_reference"
-WIFI_SCEN="wifi_page_ap wifi_page_sta wifi_unavailable wifi_starting wifi_ap_pass_new wifi_ap_pass_set wifi_ap_pass_invalid wifi_join_scan wifi_join_typed wifi_join_failed wifi_join_timeout wifi_forget wifi_busy"
-WIFI_IDS="wifi_one_command_per_tap wifi_qr_only_in_ap wifi_busy_disables wifi_pass_cleared_on_close wifi_invalid_pass_no_command wifi_stale_scan_ignored wifi_unavailable_no_buttons wifi_closed_during_join_no_crash"
+NEW_TESTS="test_cmd_contract test_app_net test_app_net_exec test_app_net_fsm test_app_net_secrets test_rec_store test_rec_store_io test_rec_store_powercut test_rec_store_fill test_link_base64 test_link_ws test_link_session test_app_profile test_protocol_reference"
+WIFI_SCEN="wifi_page_ap wifi_page_sta wifi_unavailable wifi_starting wifi_ap_pass_new wifi_ap_pass_set wifi_ap_pass_invalid wifi_join_scan wifi_join_typed wifi_join_failed wifi_join_timeout wifi_forget wifi_busy wifi_page_fallback wifi_retry_now wifi_forget_while_busy"
+WIFI_IDS="wifi_one_command_per_tap wifi_qr_only_in_ap wifi_busy_disables wifi_pass_cleared_on_close wifi_invalid_pass_no_command wifi_stale_scan_ignored wifi_unavailable_no_buttons wifi_closed_during_join_no_crash wifi_fallback_reason_text wifi_scan_seq_match wifi_lan_open_notice"
 NEW_CORE="core/rec_store core/link_proto core/link_ws core/app_profile"
+XCORE="$NEW_CORE core/sig_model core/sig_codec core/sig_compile"     # everything the S3 image gains at gate FW1
 # Every file a password passes through or that could log one (refuter M-4).
 PW_FILES="$WLINK $WCREDS src/main.cpp $BUS_CPP src/exec_ports_esp.cpp core/app_core/Executor.cpp $NETEXEC $NET_CPP $WIFI_CPP"
+# Scanned when present (they arrive at G1 rev 3 and at the FW gates).
+PW_FILES_LATER="core/app_core/NetFsm.cpp $WL/link_sessions.cpp lib/link_fw/pack_file_lfs.cpp lib/link_fw/store_fw.cpp lib/link_fw/player_table.cpp"
+MIN_STORE_FREE=589824     # 2 x 262,144 + 65,536 (plan 20.1 D-L23)
 PROFILE_CALLS="ProfilePut ProfileGet ProfileDelete ProfileApply PhaseSet"
 
 # ---- patterns ---------------------------------------------------------------------------------
 # A log or on-screen-error statement (after string literals are removed) that names a secret.
 RE_LOGCALL='(Serial\.(printf|print|println|write)|log_[eiwdv]|genLog|ESP_LOG[EWIDV]|ESP_EARLY_LOG[EWIDV]|LV_LOG(_TRACE|_INFO|_WARN|_ERROR|_USER)?|\blv_log[a-z_]*|\bprintf|\bputs|\bfprintf|\blog|\blogText|\buiError|\bui_show_error|\.error|\.line)[[:space:]]*\('
-RE_PWIDENT='[a-z0-9_]*(pass|appw|psk|secret|entropy)[a-z0-9_]*|\b(pw|rnd)\b|\bu\.net\b|net(join|appass)[a-z]*'   # used with grep -i
+RE_PWIDENT='[a-z0-9_]*(pass|appw|psk|secret|entropy|sta_?ssid)[a-z0-9_]*|\b(pw|rnd)\b|\bu\.net\b|net(join|appass)[a-z]*'   # used with grep -i
+RE_PRIVATE_IP='^(10\.[0-9]+\.[0-9]+\.[0-9]+|172\.(1[6-9]|2[0-9]|3[01])\.[0-9]+\.[0-9]+|192\.168\.[0-9]+\.[0-9]+)$'
+RE_BUSY_XCHG='\.exchange[[:space:]]*\([[:space:]]*true|test_and_set[[:space:]]*\(|__atomic_test_and_set[[:space:]]*\('
+RE_OWN_TIMING='\bk(StaJoin|StaRetry|StaRetryAuth|StaLostGrace|ApLinger|ScanSaved|ScanAll)Ms[[:space:]]*='  
 # Values that must never be in a log, a capture or a report.
 RE_OLDPW='siggen-[0-9A-Fa-f]{8}\b'
 RE_NEWPW_RAW='[0-9a-hjkmnp-tv-z]{4}-[0-9a-hjkmnp-tv-z]{4}-[0-9a-hjkmnp-tv-z]{4}'
@@ -85,11 +95,15 @@ RE_LOOPBACK='INADDR_LOOPBACK|"127\.0\.0\.1"'
 # A link spec acts through the page only: no socket, no server, no second WebSocket (refuter P7).
 RE_RAWSOCK='new[[:space:]]+WebSocket[[:space:]]*\(|(from|import)[[:space:]]*\(?[[:space:]]*["'"'"'](node:)?(net|http|https|http2|dgram|tls|ws)["'"'"']|require\([[:space:]]*["'"'"'](node:)?(net|http|https|http2|dgram|tls|ws)["'"'"']|\b(createConnection|createServer)[[:space:]]*\('
 # Gate file lists (plan 5), for row O.1.
-OK_G1='^(contracts/protocol\.json|contracts/protocol/.+|contracts/fixtures/protocol/.+|contracts/profile_store/README\.md|contracts/fixtures/profile_store/.+|core/app_core/(Command\.h|Net\.(h|cpp)|NetExec\.(h|cpp)|ProfileCmd\.h|Executor\.(h|cpp))|ports/(AppBus|INetControl|IRecordStore|IPackFile)\.h|test/(test_app_net|test_app_net_exec|test_app_net_secrets|test_cmd_contract|test_app_executor)\.cpp|test/(app_fake_host|exec16_ports)\.h|test/native_tests\.manifest)$'
+OK_G1='^(contracts/protocol\.json|contracts/protocol/.+|contracts/fixtures/protocol/.+|contracts/profile_store/README\.md|contracts/fixtures/profile_store/.+|core/app_core/(Command\.h|Net\.(h|cpp)|NetExec\.(h|cpp)|NetFsm\.(h|cpp)|ProfileCmd\.h|Executor\.(h|cpp))|ports/(AppBus|INetControl|IRecordStore|IPackFile)\.h|test/(test_app_net|test_app_net_exec|test_app_net_fsm|test_app_net_secrets|test_cmd_contract|test_app_executor)\.cpp|test/(app_fake_host|exec16_ports)\.h|test/native_tests\.manifest)$'
 OK_L2='^(core/rec_store/.+|test/test_rec_store[a-z_]*\.cpp|test/rec_ram_file\.h|test/native_tests\.manifest)$'
 OK_L3='^(core/(link_proto|link_ws|app_profile)/.+|test/test_link_[a-z0-9_]+\.cpp|test/test_app_profile\.cpp|test/native_tests\.manifest)$'
 OK_L4='^sim/device/.+$'
-OK_L5='^studio/(src/(link|device|main|view)\.js|src/style\.css|index\.html|tests/link_[a-z0-9_]+\.spec\.mjs|tests/(sim_device|helpers)\.mjs|playwright\.config\.mjs|package\.json|tools/(min_link_tests|link_shots)\.txt)$'
+OK_L5='^studio/(src/(link|device|main|view)\.js|src/style\.css|index\.html|tests/(link|board)_[a-z0-9_]+\.spec\.mjs|tests/(sim_device|helpers)\.mjs|playwright\.config\.mjs|package\.json|tools/(min_link_tests|min_board_tests|link_shots)\.txt)$'
+OK_G1B='^(core/app_core/Executor\.(h|cpp)|core/app_profile/.+|test/(test_app_executor|test_app_profile)\.cpp|test/native_tests\.manifest)$'
+OK_FW1='^(platformio\.ini|lib/link_fw/(pack_file_lfs|store_fw)\.(h|cpp)|src/main\.cpp|src/exec_ports_esp\.(h|cpp))$'
+OK_FW2='^(lib/wifi_link/(wifi_link|link_sessions)\.(h|cpp)|src/app_bus\.cpp|src/app_bus_owner\.h)$'
+OK_FW3='^(lib/link_fw/player_table\.(h|cpp)|src/main\.cpp|src/exec_ports_esp\.(h|cpp))$'
 OK_L6='^(studio/tools/loop_b\.sh|tools/run_pipeline\.sh|\.claude/skills/(studio-verify|run-pipeline)/SKILL\.md)$'
 OK_W1='^(lib/wifi_link/wifi_(link|creds)\.(h|cpp)|src/(main|app_bus|exec_ports_esp)\.cpp|src/(app_bus_owner|exec_ports_esp)\.h|include/lv_conf\.h)$'
 OK_W2='^(lib/ui_lvgl/screens_base/(screen_wifi\.cpp|screens_base\.(h|cpp))|lib/ui_lvgl/(ui_internal\.h|ui_widgets\.cpp)|sim/lvgl/(fake_bus\.(h|cpp)|lv_conf_sim\.h|CMakeLists\.txt|scenarios/[^/]+|scenarios\.h|audit_baseline\.txt)|boards/host_sim/[^/]+)$'
@@ -103,10 +117,13 @@ key_of() { printf '%s\n' "$1" | tr ' ' '\n' | awk -F= -v k="$2" '$1==k{print $2;
 nocomment() { sed -E 's@//.*$@@; s@/\*.*\*/@@g' "$@"; }            # C/C++ line comments and one-line blocks
 nostr() { sed -E 's/"([^"\\]|\\.)*"/""/g'; }                        # string literals emptied
 stmts() { tr '\n' ' ' | sed -E 's/;/;\n/g'; }                       # one statement per line
+# A member function that happens to be called puts (a local text sink) is not the C library's. printf is left alone:
+# Serial.printf is a member call and must count.
+nomember() { sed -E 's/(\.|->)puts[[:space:]]*\(/\1sink_write(/g; s/\b(void|bool|int|size_t)[[:space:]]+puts[[:space:]]*\(/\1 sink_write(/g'; }
 # Log statements of a file that name a secret outside a string literal.
-pw_logs() { nocomment "$1" 2>/dev/null | stmts | grep -E "$RE_LOGCALL" | nostr | grep -iE "$RE_PWIDENT"; }
+pw_logs() { nocomment "$1" 2>/dev/null | stmts | nomember | grep -E "$RE_LOGCALL" | nostr | grep -iE "$RE_PWIDENT"; }
 # Any log statement at all (for the files that may have none).
-any_logs() { nocomment "$1" 2>/dev/null | stmts | grep -cE "$RE_LOGCALL"; }
+any_logs() { nocomment "$1" 2>/dev/null | stmts | nomember | grep -cE "$RE_LOGCALL"; }
 # memset over a secret: the compiler may drop it (refuter m-4).
 pw_memsets() { nocomment "$1" 2>/dev/null | stmts | grep -E '\bmemset[[:space:]]*\(' | nostr | grep -iE "$RE_PWIDENT"; }
 hits() { nocomment "$1" 2>/dev/null | grep -cE "$2"; }             # <file> <regex>: matching code lines (0 when absent)
@@ -129,29 +146,69 @@ redact_scan() { # <regex> <files...>: matching lines, minus the simulator's fixe
   local re=$1; shift
   [ $# -gt 0 ] || { echo 0; return; }
   grep -hE "$re" "$@" 2>/dev/null | grep -vE "$RE_SIMPW" | wc -l; }
-secret_scan() { # <secrets file> <files...>: prints "<n values> <n files with a hit>" and the names of those files; never a value
-  local sf=$1 v n=0 h=0 f; shift
+secret_scan() { # <secrets file> <files...>: prints "<values searched> <files with a hit> <values too short to search>"; names of
+  # the files with a hit go to stderr; never a value. A value of 4 to 7 characters (a short network name) is searched as a whole
+  # word; shorter ones are not searched and are counted.
+  local sf=$1 v n=0 h=0 k=0 f w; shift
   while IFS= read -r v || [ -n "$v" ]; do
-    [ "${#v}" -ge 6 ] || continue
-    n=$((n+1))
-    for f in "$@"; do if grep -qF -- "$v" "$f" 2>/dev/null; then h=$((h+1)); echo "SECRET-IN $f" >&2; fi; done
+    [ -n "$v" ] || continue
+    if [ "${#v}" -lt 4 ]; then k=$((k+1)); continue; fi
+    n=$((n+1)); w=""; [ "${#v}" -lt 8 ] && w=w
+    for f in "$@"; do if grep -q${w}F -- "$v" "$f" 2>/dev/null; then h=$((h+1)); echo "SECRET-IN $f" >&2; fi; done
   done < "$sf"
-  echo "$n $h"; }
+  echo "$n $h $k"; }
+ini_diff() { # stdin: a diff of platformio.ini; only the build_src_filter line may change (plan 20.3.5)
+  awk '/^(\+\+\+|---)/ { next }
+       /^\+/ { a++; if ($0 ~ /^\+[[:space:]]*build_src_filter[[:space:]]*=/) f++; else o++ }
+       /^-/  { d++; if ($0 ~ /^-[[:space:]]*build_src_filter[[:space:]]*=/) f++; else o++ }
+       END { print "ini_added=" a + 0; print "ini_removed=" d + 0; print "ini_filter_lines=" f + 0; print "ini_other_lines=" o + 0 }'; }
+bench_n() { # <capture>: the WiFi mode history and the memory figures of the [wifi_link] lines (plan 20.3.5); numbers and mode names only
+  awk '
+    function val(k,   i, kv) { for (i = 1; i <= NF; i++) { split($i, kv, "="); if (kv[1] == k) return kv[2] } return "" }
+    function low(cur, v) { return (cur == "" || v + 0 < cur + 0) ? v : cur }
+    /\[wifi_link\] link:/ { m = val("mode"); if (m != last) { modes = modes (modes == "" ? "" : ",") m; last = m }
+                            reason = val("reason"); ap = val("ap"); if (m == "Sta" && first == "") first = val("t") }
+    /\[wifi_link\] mem:/  { m = val("mode"); v = val("min_int"); s = val("stack_free")
+                            if (m == "Sta") ms = low(ms, v); else if (m == "Fallback") mf = low(mf, v); else if (m == "Ap") ma = low(ma, v)
+                            st = low(st, s) }
+    /\[wifi_link\] retry:/ { r++; if (val("found") == "1") rf++ }
+    /\[wifi_link\] join:/  { j++ }
+    /SoftAP up/ { sa++ }
+    /\[wifi_link\]/ && /ssid=/ && !/SoftAP/ { names++ }
+    END { print "modes=" (modes == "" ? "NONE" : modes); print "reason_last=" (reason == "" ? "NONE" : reason); print "ap_last=" (ap == "" ? "NONE" : ap)
+          print "first_sta_ms=" (first == "" ? "NONE" : first); print "retry_lines=" r + 0; print "retry_found=" rf + 0; print "join_starts=" j + 0
+          print "min_int_sta=" (ms == "" ? "NONE" : ms); print "min_int_fallback=" (mf == "" ? "NONE" : mf); print "min_int_ap=" (ma == "" ? "NONE" : ma)
+          print "stack_free_min=" (st == "" ? "NONE" : st); print "softap_lines=" sa + 0; print "sta_name_prints=" names + 0 }' "$1"; }
+net1() { # <ip> [port]: protocol-1 greeting and hello over raw TCP; prints flags and the mode text only (the frame holds the network name)
+  node -e '
+    const net = require("net"); const [host, port] = process.argv.slice(1); let buf = "", frames = [], sent = false, done = false;
+    const fin = (ok) => { if (done) return; done = true; s.destroy();
+      const t = (n) => frames.some((f) => f.t === n) ? 1 : 0; const g = frames[0] || {};
+      console.log("tcp=" + (ok ? "ok" : "FAIL")); console.log("greeting_link=" + (g.t === "link" ? 1 : 0));
+      console.log("hello_tel=" + t("tel")); console.log("cat_begin=" + t("catBegin"));
+      console.log("link_mode=" + (typeof g.mode === "string" && /^[A-Z]+$/.test(g.mode) ? g.mode : "NONE")); };
+    const s = net.connect(+port, host);
+    s.on("data", (d) => { buf += d; let i;
+      while ((i = buf.indexOf("\n")) >= 0) { const l = buf.slice(0, i).trim(); buf = buf.slice(i + 1); if (!l) continue;
+        try { frames.push(JSON.parse(l)); } catch (e) { frames.push({ t: "BAD" }); }
+        if (!sent) { sent = true; s.write("{\"t\":\"hello\"}\n"); }
+        if (frames.some((f) => f.t === "catBegin") && frames.some((f) => f.t === "tel")) fin(true); } });
+    s.on("error", () => fin(false)); setTimeout(() => fin(frames.length > 0), 4000);' "$1" "${2:-3333}" 2>/dev/null || echo "NO-TOOL"; }
 committed_text() { # everything that is or will be committed and can hold text from the bench
   ls captures/cycle20/*.log captures/cycle20/*.txt 2>/dev/null
   find _1.Plans/.cycle20-reports -type f \( -name '*.json' -o -name '*.md' -o -name '*.txt' -o -name '*.log' \) 2>/dev/null
   ls _2.Outcomes/20.* _3.User-Verification-Instructions/20.* 2>/dev/null; }
-ws_probe() { # <port> <origin or -> <path>: the HTTP status of one WebSocket upgrade request
+ws_probe() { # <port> <origin or -> <path> [host]: the HTTP status of one WebSocket upgrade request
   node -e '
-    const net = require("net"); const [port, origin, path] = process.argv.slice(1);
-    const s = net.connect(+port, "127.0.0.1", () => s.write("GET " + path + " HTTP/1.1\r\nHost: 127.0.0.1:" + port +
+    const net = require("net"); const [port, origin, path, host] = process.argv.slice(1);
+    const s = net.connect(+port, host, () => s.write("GET " + path + " HTTP/1.1\r\nHost: " + host + ":" + port +
       "\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n" +
       (origin === "-" ? "" : "Origin: " + origin + "\r\n") + "\r\n"));
     let b = "", done = false;
     const out = (t) => { if (!done) { done = true; console.log(t); s.destroy(); } };
     s.on("data", (d) => { b += d; const m = b.match(/^HTTP\/1\.[01] (\d{3})/); if (m) out(m[1]); });
     s.on("error", () => out("ERR")); s.on("close", () => out("CLOSED"));
-    setTimeout(() => out("TIMEOUT"), 2000);' "$1" "$2" "$3" 2>/dev/null || echo "NO-TOOL"; }
+    setTimeout(() => out("TIMEOUT"), 2000);' "$1" "$2" "$3" "${4:-127.0.0.1}" 2>/dev/null || echo "NO-TOOL"; }
 PY_PROTO='
 import json, sys
 try: d = json.load(open(sys.argv[1]))
@@ -165,7 +222,7 @@ print("v2_missing=" + (" ".join(miss(sys.argv[4], None, 2)) or "-"))
 print("errors=%d" % len(d.get("errors", [])))'
 PY_ROWS='
 import glob, json, os, sys
-rows = ws = tcp = bad = 0
+rows = ws = tcp = bad = bws = btcp = 0
 for f in sorted(glob.glob(os.path.join(sys.argv[1], "*.ndjson"))):
     for line in open(f, encoding="utf-8"):
         if not line.strip(): continue
@@ -173,7 +230,38 @@ for f in sorted(glob.glob(os.path.join(sys.argv[1], "*.ndjson"))):
         except Exception: bad += 1; continue
         if not isinstance(r, dict) or "section" not in r: bad += 1; continue
         t = r.get("transports", ["tcp", "ws"]); rows += 1; ws += "ws" in t; tcp += "tcp" in t
-print("rows=%d" % rows); print("rows_ws=%d" % ws); print("rows_tcp=%d" % tcp); print("bad_lines=%d" % bad)'
+        if r.get("board") is True: bws += "ws" in t; btcp += "tcp" in t
+print("rows=%d" % rows); print("rows_ws=%d" % ws); print("rows_tcp=%d" % tcp); print("bad_lines=%d" % bad)
+print("rows_board_ws=%d" % bws); print("rows_board_tcp=%d" % btcp)'
+# The WiFi secrets of an NVS image, by key: namespace "wifi", string keys appw, ssid, pass. Written entries only (an erased
+# entry is an old value). Appends the values to the output file (mode 600); prints counts and key names, never a value.
+PY_NVS='
+import os, re, struct, sys
+d = open(sys.argv[1], "rb").read(); PAGE = 4096; ns = {}; found = []
+for p in range(0, len(d) - PAGE + 1, PAGE):
+    pg = d[p:p + PAGE]
+    if struct.unpack_from("<I", pg, 0)[0] == 0xFFFFFFFF: continue
+    seq = struct.unpack_from("<I", pg, 4)[0]; i = 0
+    while i < 126:
+        st = (pg[32 + i // 4] >> ((i % 4) * 2)) & 3; e = pg[64 + i * 32:96 + i * 32]; span = e[2]
+        if st != 2 or span < 1 or span > 126 - i: i += 1; continue
+        key = e[8:24].split(b"\0")[0].decode("latin1")
+        if e[0] == 0 and e[1] == 0x01: ns[e[24]] = key
+        elif e[1] == 0x21:
+            size = struct.unpack_from("<H", e, 24)[0]
+            found.append((seq, i, e[0], key, pg[64 + (i + 1) * 32:64 + (i + span) * 32][:size].split(b"\0")[0]))
+        i += span
+vals = {}
+for seq, i, n, key, v in sorted(found):
+    if ns.get(n) == "wifi" and key in ("appw", "ssid", "pass") and v: vals[key] = v
+if "appw" not in vals:
+    m = [x for x in re.findall(rb"[0-9a-hjkmnp-tv-z]{4}-[0-9a-hjkmnp-tv-z]{4}-[0-9a-hjkmnp-tv-z]{4}", d) if x != b"sim0-sim0-sim0"]
+    if m: vals["appw~shape"] = m[-1]
+print("values=%d" % len(vals)); print("kinds=" + (",".join(sorted(vals)) or "-"))
+if vals:
+    fd = os.open(sys.argv[2], os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
+    os.write(fd, b"".join(v + b"\n" for _, v in sorted(vals.items()))); os.close(fd); print("written=1")
+else: print("written=0")'
 bench_w() { # <capture>: numbers only
   echo "banners=$(grep -c '\[boot\] === ESP32-S3 Signal Generator ===' "$1")"
   echo "crash_lines=$(grep -cE 'abort\(\)|Backtrace|Rebooting|Guru Meditation|lock_init' "$1")"
@@ -206,7 +294,7 @@ case "$id" in
 
   # ---- whole cycle: things that must not change ----
   K.1) # locked areas, deferred trees, build files, the WASM module, frozen references
-       git diff "$BASE" --numstat -- partitions_signalgen.csv boards/esp32-s3-n4r8.json boards/jc4827w543 platformio.ini \
+       git diff "$BASE" --numstat -- partitions_signalgen.csv boards/esp32-s3-n4r8.json boards/jc4827w543 \
          android spikes adapters/wasm studio/wasm studio/tools/min_tests.txt studio/tools/serve.mjs AGENTS.md \
          test/reference/frozen test/reference/frozen16 test/reference/frozen17 test/reference/frozen19 | count ;;
   K.2) # files that no gate of this cycle owns (plan 5, rule 3)
@@ -225,11 +313,13 @@ case "$id" in
        echo "exit4=$(grep -cE 'overall=PARTIAL; final_rc=4' tools/run_pipeline.sh)"
        echo "pass_arm=$(fn_body tools/run_pipeline.sh 'run_loop_b()' | grep -cE '^[[:space:]]*PASS\)[[:space:]]*L_STATUS=PASS; L_EXIT=0 ;;')"
        echo "fixed_scope_text=$(fn_body tools/run_pipeline.sh 'run_loop_b()' | grep -c 'scope=editor link=NOT-RUN')" ;;
+  K.6) # platformio.ini: one line, build_src_filter, at gate FW1; nothing before it (plan 20.3.5)
+       git diff "$BASE" -- platformio.ini | ini_diff ;;
   O.1) # <from> <to> <gate>: every file between two commits belongs to the gate (plan 5)
        case "$GATE" in
          G1) ok=$OK_G1 ;; L2) ok=$OK_L2 ;; L3) ok=$OK_L3 ;; L4) ok=$OK_L4 ;; L5) ok=$OK_L5 ;; L6) ok=$OK_L6 ;;
-         W1) ok=$OK_W1 ;; W2) ok=$OK_W2 ;;
-         *) echo "usage: acceptance.sh O.1 <from> <to> <G1|L2|L3|L4|L5|L6|W1|W2>" >&2; exit 2 ;;
+         W1) ok=$OK_W1 ;; W2) ok=$OK_W2 ;; G1b) ok=$OK_G1B ;; FW1) ok=$OK_FW1 ;; FW2) ok=$OK_FW2 ;; FW3) ok=$OK_FW3 ;;
+         *) echo "usage: acceptance.sh O.1 <from> <to> <G1|L2|L3|L4|L5|L6|W1|W2|G1b|FW1|FW2|FW3>" >&2; exit 2 ;;
        esac
        echo "range=$REF..$TO gate=$GATE files=$(git diff --name-only "$REF" "$TO" | wc -l)"
        git diff --name-only "$REF" "$TO" | grep -vE "$ok" | grep -vE "$OK_REPORTS" | count ;;
@@ -254,8 +344,10 @@ case "$id" in
   L.3) m=""; for t in $NEW_TESTS; do grep -qE "^$t[[:space:]]*\|" $MANIFEST || m="$m $t"; done; echo "manifest_missing=${m:- -}" | tr -s ' '
        echo "manifest_lines=$(grep -cE '^[a-z]' $MANIFEST)"; echo "manifest_lines_base=$(git show "$BASE:$MANIFEST" | grep -cE '^[a-z]')" ;;
   N.1) # owner rules of the network commands, and the sentinel-password test (after --logic)
-       run_test test_app_net_exec 'merge_cases|busy_writers|timeout_cases|unavailable_request_calls|refused_while_busy'
+       run_test test_app_net_exec 'merge_cases|busy_writers|pickup_timeout_cases|run_timeout_cases|late_result_kept|take_before_timeout|scan_before_done|forget_while_busy_sent|unavailable_request_calls|refused_while_busy'
        run_test test_app_net_secrets 'sentinel_checks|sentinel_leaks|unwiped_frees' ;;
+  N.2) # the WiFi state machine: station first, SoftAP fallback, bounded joins, forget preempts (plan 20.3.2; after --logic)
+       run_test test_app_net_fsm 'fsm_cases|boot_nocreds|boot_creds_ok|boot_creds_absent|boot_creds_wrong|router_off|router_on|retry_postponed|join_ok|join_fail_returns|provision_join_bounded|provision_then_request|forget_preempts|scan_action_order|sticky_done|radio_failed|illegal_actions' ;;
 
   # ---- L2: record store (the tests print these lines; loop C must have built them) ----
   T.1) run_test test_rec_store_io 'io_cases|io_index_leaks|io_size_restored|compact_nospace'
@@ -265,7 +357,7 @@ case "$id" in
   # ---- L3: the new core units compiled for the S3, not linked (plan D-L8) ----
   X.1) if ! command -v xtensa-esp-elf-g++ >/dev/null 2>&1; then echo "NO-TOOL xtensa-esp-elf-g++"; else
          t=$(mktemp -d); n=0; e=0; text=0
-         for f in $(for d in $NEW_CORE; do ls "$d"/*.cpp 2>/dev/null; done); do
+         for f in $(for d in $XCORE; do ls "$d"/*.cpp 2>/dev/null; done); do
            o="$t/$(printf '%s' "$f" | tr '/' '_').o"
            if xtensa-esp-elf-g++ -std=gnu++2b -Os -fno-exceptions -fno-rtti -ffunction-sections -fdata-sections -Icore -c "$f" -o "$o" 2>"$t/err.txt"; then
              n=$((n+1)); s=$(xtensa-esp-elf-size "$o" | awk 'NR==2{print $1+$2}'); text=$((text + ${s:-0})); echo "$f $s"
@@ -288,9 +380,17 @@ case "$id" in
            if [ "$(key_of "$res" failures)" = 0 ] && [ "$(key_of "$res" transport)" = "$tr_" ]; then echo "$tr_=ok"; else echo "$tr_=FAIL"; fi
            echo "proto_$tr_=$(key_of "$res" ok)/$(key_of "$res" total)"
          done; fi ;;
-  S.3) # WebSocket handshake by Origin, against the built simulator (refuter P8)
+  S.3) # [ip port]: WebSocket handshake by Origin, against the built simulator, or against a board on the LAN (refuter P8)
        b=$SIMDEV/build/sim_device
-       if [ ! -x $b ]; then echo "NO-ARTIFACT $b"; else
+       if [ -n "${2:-}" ]; then h=$2; port=${3:-3334}
+         echo "origin_none=$(ws_probe "$port" - /ws "$h")"
+         echo "origin_loopback=$(ws_probe "$port" http://127.0.0.1:8018 /ws "$h")"
+         echo "origin_localhost=$(ws_probe "$port" http://localhost:8018 /ws "$h")"
+         echo "origin_null=$(ws_probe "$port" null /ws "$h")"
+         echo "origin_foreign=$(ws_probe "$port" https://example.com /ws "$h")"
+         echo "origin_lookalike=$(ws_probe "$port" http://127.0.0.1.example.com /ws "$h")"
+         echo "bad_path=$(ws_probe "$port" - /other "$h")"
+       elif [ ! -x $b ]; then echo "NO-ARTIFACT $b"; else
          t=$(mktemp -d); "$b" --ws 0 --tcp 0 --store "$t/s.pack" > "$t/out" 2>"$t/err" & pid=$!
          i=0; while [ $i -lt 50 ] && ! grep -q '^SIMDEV ' "$t/out" 2>/dev/null; do sleep 0.1; i=$((i+1)); done
          line=$(grep -m1 '^SIMDEV ' "$t/out" 2>/dev/null)
@@ -333,8 +433,9 @@ case "$id" in
        for f in $PW_FILES; do
          if [ -f "$f" ]; then s=$((s+1)); c=$(pw_logs "$f" | wc -l); [ "$c" -gt 0 ] && { echo "$f:"; pw_logs "$f" | sed 's/^[[:space:]]*/    /' | cut -c1-160; }; n=$((n+c)); else m="$m $f"; fi
        done
-       echo "pw_log_statements=$n"; echo "files_scanned=$s"; echo "files_missing=${m:- -}" | tr -s ' '
-       c=0; for f in $NETEXEC $NET_CPP; do [ -f "$f" ] && c=$((c + $(any_logs "$f"))); done; echo "net_core_log_calls=$c"
+       l=0; for f in $PW_FILES_LATER; do [ -f "$f" ] || continue; l=$((l+1)); c=$(pw_logs "$f" | wc -l); [ "$c" -gt 0 ] && { echo "$f:"; pw_logs "$f" | sed 's/^[[:space:]]*/    /' | cut -c1-160; }; n=$((n+c)); done
+       echo "pw_log_statements=$n"; echo "files_scanned=$s"; echo "later_files_scanned=$l"; echo "files_missing=${m:- -}" | tr -s ' '
+       c=0; for f in $NETEXEC $NET_CPP core/app_core/NetFsm.cpp; do [ -f "$f" ] && c=$((c + $(any_logs "$f"))); done; echo "net_core_log_calls=$c"
        grep -cE 'pass=<set>' $WLINK | sed 's/^/pass_set_lines=/' ;;
   W.2) echo "mac_derivation=$(grep -cE "$RE_MACDERIVE" $WLINK)"; echo "literal_fallback=$(grep -cE "$RE_FALLBACK" $WLINK $WCREDS | awk -F: '{s+=$2} END{print s+0}')" ;;
   W.3) order_check $WLINK
@@ -349,14 +450,31 @@ case "$id" in
   W.9) # WiFi not started is a reported mode (refuter F3)
        echo "unavailable_enum=$(nocomment core/app_core/Net.h 2>/dev/null | tr '\n' ' ' | grep -cE 'enum class LinkMode[^}]*\bUnavailable\b')"
        echo "skip_branch_report=$(skip_report src/main.cpp)"
-       c=$(grep -cF 'WiFi off (no PSRAM)' $WIFI_CPP 2>/dev/null); echo "page_text=${c:-0}" ;;
+       c=$(grep -cF 'WiFi off (no PSRAM)' $WIFI_CPP 2>/dev/null); echo "page_text=${c:-0}"
+       # m5: a failed start is reported, not silent
+       echo "init_checked=$(nocomment src/main.cpp | grep -cE 'if[[:space:]]*\([[:space:]]*![[:space:]]*wifiLinkInit[[:space:]]*\(')"
+       if grep -qE '^bool wifiLinkInit\(' $WLINK && fn_body $WLINK 'bool wifiLinkInit(' | grep -q 'pdPASS'; then echo "task_create_checked=1"; else echo "task_create_checked=0"; fi ;;
   W.10) # report and request paths: no call, call() untouched, call types, the busy guard (refuter F1, F5, F6)
        grep -rnE '\bapp_bus::call[[:space:]]*\(' $WL 2>/dev/null | wc -l | sed 's/^/wifi_link_calls=/'
        if [ "$(git show "$BASE:$BUS_CPP" | sed -n '/^bool app_bus::call(/,/^}/p')" = "$(fn_body $BUS_CPP 'bool app_bus::call(')" ]; then echo "call_body_same=1"; else echo "call_body_same=0"; fi
        b=$(fn_body $BUS_CPP 'bool isCallType(' | nocomment); n=0
        for t in $PROFILE_CALLS; do printf '%s\n' "$b" | grep -qE "CmdType::$t\b" && n=$((n+1)); done; echo "calltype_profile=$n"
        echo "calltype_report=$(printf '%s\n' "$b" | grep -oE 'CmdType::(LinkReport|NetScanReport|NetJoin|NetForget|NetApPassNew|NetApPassSet|NetScan)\b' | wc -l)"
-       echo "net_busy_uses=$(hits $WLINK '\bnetBusy[[:space:]]*\(')" ;;
+       # m4: one test-and-set for the busy flag, used by the request path, provision and scan
+       n=0; for f in $WLINK $WL/link_sessions.cpp; do n=$((n + $(hits "$f" "$RE_BUSY_XCHG"))); done; echo "busy_exchange_sites=$n"
+       echo "try_acquire_refs=$(hits $WLINK '\bnetBusyTryAcquire[[:space:]]*\(')" ;;
+  W.13) # wifi_link is the driver of app::NetFsm and prints the contracted lines (plan 20.3.2, 20.3.5)
+       echo "fsm_step_calls=$(hits $WLINK '\bnetFsmStep[[:space:]]*\(')"
+       echo "fsm_fill_calls=$(hits $WLINK '\bnetFsmFill[[:space:]]*\(')"
+       echo "own_timing_consts=$(hits $WLINK "$RE_OWN_TIMING")"
+       echo "sta_field_lines=$(grep -cE 'sta=(<set>|%s)' $WLINK)"
+       for k in link mem retry join; do echo "${k}_lines=$(grep -cF "[wifi_link] $k:" $WLINK)"; done ;;
+  FW.1) # the second caller of the bus has its own semaphore; call() is untouched (plan 20.3.4)
+       echo "decl=$(nocomment ports/AppBus.h | grep -cE '\bbool[[:space:]]+callFromLink[[:space:]]*\(')"
+       if [ "$(grep -cE '\bs_link_call_done\b' $BUS_CPP)" -ge 2 ]; then echo "link_sem_distinct=1"; else echo "link_sem_distinct=0"; fi
+       echo "shared_sem_in_link_call=$(fn_body $BUS_CPP 'bool app_bus::callFromLink(' | grep -cE '\bs_call_done\b')"
+       if [ "$(git show "$BASE:$BUS_CPP" | sed -n '/^bool app_bus::call(/,/^}/p')" = "$(fn_body $BUS_CPP 'bool app_bus::call(')" ]; then echo "call_body_same=1"; else echo "call_body_same=0"; fi
+       echo "link_call_users=$(grep -rlE '\bcallFromLink[[:space:]]*\(' src lib core 2>/dev/null | grep -vE '^src/app_bus\.cpp$' | sort | tr '\n' ' ')" ;;
   W.11) echo "appw_buf_24=$(hits $WLINK 's_appw\[[[:space:]]*24[[:space:]]*\]')"; echo "json_escape_calls=$(hits $WLINK '\bjsonEscape[[:space:]]*\(')" ;;
   W.12) # secrets are wiped with secureZero, never with memset (refuter m-4)
        echo "secure_zero_wifi=$(( $(hits $WLINK '\bsecureZero[[:space:]]*\(') + $(hits $WCREDS '\bsecureZero[[:space:]]*\(') ))"
@@ -377,21 +495,19 @@ case "$id" in
          echo "wifi_px=$(nocomment "$WIFI_CPP" | nopct | grep -cE "$RE_PXLIT19")"; echo "wifi_fonts=$(nocomment "$WIFI_CPP" | grep -cE "$RE_FONTLIT")"; fi ;;
 
   # ---- secrets in everything that is committed (plan I8; refuter M-5) ----
-  SEC.1) # <nvs image> <output file outside the repository>: values in the generated-password format; prints counts only
+  SEC.1) # <nvs image> <output file outside the repository>: the WiFi secrets by NVS key; prints counts and key names only
        bin=${2:-}; outf=${3:-}
        if [ -z "$bin" ] || [ -z "$outf" ]; then echo "usage: acceptance.sh SEC.1 <nvs.bin> <file outside the repository>" >&2; exit 2; fi
        if [ ! -f "$bin" ]; then echo "NO-ARTIFACT $bin"; exit 0; fi
        d=$(cd -- "$(dirname -- "$outf")" 2>/dev/null && pwd -P) || { echo "refused=no-directory"; exit 0; }
        case "$d/" in "$(pwd -P)"/*) echo "refused=in-repo"; exit 0 ;; esac
-       v=$(LC_ALL=C grep -a -oE "$RE_NEWPW_RAW" "$bin" | grep -vE "$RE_SIMPW" | sort -u)
-       n=$(printf '%s' "$v" | grep -c .)
-       echo "values=$n"
-       if [ "$n" -gt 0 ]; then ( umask 077; printf '%s\n' "$v" >> "$outf" ) && echo "written=1" || echo "written=0"; else echo "written=0"; fi ;;
+       python3 -I -c "$PY_NVS" "$bin" "$outf" 2>/dev/null || echo "values=PARSE-ERROR" ;;
   RED.1) set -- $(committed_text)
        echo "files=$#"
        echo "mac=$(redact_scan "$RE_MAC" "$@")"; echo "old_pw=$(redact_scan "$RE_OLDPW" "$@")"
        if [ -n "${C20_SECRETS:-}" ] && [ -f "$C20_SECRETS" ]; then
-         r=$(secret_scan "$C20_SECRETS" "$@" 2> >(sed 's/^/  /' >&2)); echo "secret_values=${r% *}"; echo "secret_hits=${r#* }"
+         read -r sv sh sk <<< "$(secret_scan "$C20_SECRETS" "$@" 2> >(sed 's/^/  /' >&2))"
+         echo "secret_values=$sv"; echo "secret_hits=$sh"; echo "secret_skipped_short=$sk"
        else echo "secret_values=NO-FILE"; echo "secret_hits=NOT-CHECKED"; fi
        # the generated format is searched for in captures only: prose such as "sync-then-read" has the same shape
        set -- $(ls captures/cycle20/*.log captures/cycle20/*.txt 2>/dev/null)
@@ -399,8 +515,52 @@ case "$id" in
        # pictures cannot be searched: a person looks at each one (the simulator's own screenshots hold the fixed value only)
        { git diff --name-only --diff-filter=A "$BASE" 2>/dev/null; git ls-files --others --exclude-standard 2>/dev/null; } | grep -iE "$RE_IMAGE" | grep -vE '^\.pipeline' | sort -u | sed 's/^/image /' | count | sed 's/^count=/images=/' ;;
 
+  RED.2) # flash and NVS images hold the credentials in clear: none is tracked, and the ignore rule covers them
+       echo "tracked_bins=$(git ls-files captures 2>/dev/null | grep -ciE '\.(bin|img)$')"
+       if git check-ignore -q captures/cycle20/any-name.bin 2>/dev/null; then echo "bin_ignored=1"; else echo "bin_ignored=0"; fi ;;
+
   B.W) f=${2:-captures/cycle20/C20-B-W.1-boot.log}
        if [ -f "$f" ]; then bench_w "$f"; else echo "NO-ARTIFACT $f"; fi ;;
+
+  # ---- rev 3: the board on the LAN (plan 20.6). Rows take the address printed on serial, never a host name ----
+  B.N) f=${2:-}; if [ -f "$f" ]; then bench_n "$f"; else echo "NO-ARTIFACT ${f:-<capture>}"; fi ;;
+  FS.1) f=${2:-}
+       if [ -f "$f" ]; then
+         l=$(grep -m1 -E '\[LittleFS\] mounted: total=[0-9]+ used=[0-9]+' "$f")
+         if [ -z "$l" ]; then echo "fs_total=MISSING"; else
+           t=$(printf '%s\n' "$l" | sed -E 's/.*total=([0-9]+).*/\1/'); u=$(printf '%s\n' "$l" | sed -E 's/.*used=([0-9]+).*/\1/')
+           echo "fs_total=$t"; echo "fs_used=$u"; echo "fs_free=$((t - u))"; echo "store_fits=$([ $((t - u)) -ge $MIN_STORE_FREE ] && echo 1 || echo 0)"; fi
+       else echo "NO-ARTIFACT ${f:-<capture>}"; fi ;;
+  NET.ip) f=${2:-}
+       if [ -f "$f" ]; then ip=$(grep -E '\[wifi_link\] link:.* mode=Sta ' "$f" | tail -n 1 | sed -nE 's/.* ip=([0-9.]+).*/\1/p')
+         echo "board_ip=${ip:-NONE}"; echo "private=$(printf '%s\n' "$ip" | grep -cE "$RE_PRIVATE_IP")"
+       else echo "NO-ARTIFACT ${f:-<capture>}"; fi ;;
+  NET.1) if [ -z "${2:-}" ]; then echo "usage: acceptance.sh NET.1 <ip> [port]" >&2; exit 2; fi
+       net1 "$2" "${3:-3333}" ;;
+  FW.2) # <ip>: fixture rows marked "board" against the board; totals must equal those rows (plan D-L24)
+       r=$SIMDEV/run_fixtures.mjs
+       if [ -z "${2:-}" ]; then echo "usage: acceptance.sh FW.2 <ip>" >&2; exit 2; fi
+       if [ ! -f $r ]; then echo "NO-FILE $r"; else
+         python3 -I -c "$PY_ROWS" $FIX | grep -E '^rows_board_(ws|tcp)='
+         for tr_ in ws tcp; do
+           res=$(node $r "$tr_" --host "$2" 2>&1 | tail -n 1)
+           if [ "$(key_of "$res" failures)" = 0 ] && [ "$(key_of "$res" transport)" = "$tr_" ] && [ "$(key_of "$res" device)" = board ]; then echo "board_$tr_=ok"; else echo "board_$tr_=FAIL"; fi
+           echo "proto_board_$tr_=$(key_of "$res" ok)/$(key_of "$res" total)"
+         done; fi ;;
+  FW.3) f=${2:-}
+       if [ -f "$f" ]; then
+         echo "probe_ok=$(grep -cE '\[store\] probe: append=1 sync=1 truncate=1 rename=1' "$f")"
+         echo "probe_bad=$(grep -E '\[store\] probe:' "$f" | grep -cE '=0')"
+         echo "store_ok=$(grep -cE '\[store\] ok records=[0-9]+' "$f")"; echo "store_off=$(grep -cE '\[store\] off:' "$f")"
+         l=$(grep -E '\[store\] ok ' "$f" | tail -n 1)
+         for k in records bytes max idx open_ms; do v=$(printf '%s\n' "$l" | tr ' ' '\n' | awk -F= -v k="$k" '$1==k{print $2; exit}'); echo "store_$k=${v:-NONE}"; done
+       else echo "NO-ARTIFACT ${f:-<capture>}"; fi ;;
+  FW.5) f=${2:-}
+       if [ -s "$f" ]; then
+         node -e 'const s = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).stats || {};
+                  for (const k of ["expected", "unexpected", "skipped", "flaky"]) console.log(k + "=" + (Number.isInteger(s[k]) ? s[k] : "NONE"));' "$f" 2>/dev/null || echo "expected=PARSE-ERROR"
+       else echo "NO-ARTIFACT ${f:-<report.json>}"; fi
+       if [ -f studio/tools/min_board_tests.txt ]; then echo "min_board=$(tr -d '[:space:]' < studio/tools/min_board_tests.txt)"; else echo "min_board=NO-FILE"; fi ;;
 
   selftest)
     pass=0; fail=0
@@ -443,6 +603,13 @@ case "$id" in
     eqv anylog.count "$(any_logs "$t/l.cpp")" 3
     src m.cpp '  app::secureZero(pw, sizeof(pw));' '  x = catalog(3);'
     eqv anylog.none "$(any_logs "$t/m.cpp")" 0
+    # a local sink with a member named puts (as core/app_core/Net.cpp has) is not a log call; the C function is
+    src sink.cpp 'struct Sink { char* out; void puts(const char* s) { for (; *s; ++s) put(*s); } };' '  k.puts("WIFI:T:WPA;");' '  k.puts(pass);' '  w->puts(ssid);'
+    eqv anylog.member "$(any_logs "$t/sink.cpp")" 0
+    eqv pwlog.member "$(pw_logs "$t/sink.cpp" | wc -l)" 0
+    src cputs.cpp '  puts(pass);' '  Serial.printf("%s", s_appw);' '  ::printf("%s\n", pw);'
+    eqv anylog.cfunc "$(any_logs "$t/cputs.cpp")" 3
+    eqv pwlog.cfunc "$(pw_logs "$t/cputs.cpp" | wc -l)" 3
     src n.cpp '  memset(pw, 0, sizeof(pw));' '  memset(&cfg, 0, sizeof(cfg));' '  memset(req.pass, 0, 64);'
     eqv memset.secret "$(pw_memsets "$t/n.cpp" | wc -l)" 2
     eqv memset.clean "$(pw_memsets "$t/m.cpp" | wc -l)" 0
@@ -473,18 +640,43 @@ case "$id" in
     src secrets.txt 'Workshop#Net"2026' '7k3m-0qzt-9d2f' '' 'abc'
     src rep1.json '{"note":"joined with Workshop#Net\"2026"}'; src rep2.md 'the board answered'; src rep3.log 'appw 7k3m-0qzt-9d2f'
     src rep4.json '{"note":"joined with Workshop#Net\\\"2026"}'
-    eqv secret.values "$(secret_scan "$t/secrets.txt" "$t/rep2.md" 2>/dev/null)" '2 0'
-    eqv secret.hit.shape "$(secret_scan "$t/secrets.txt" "$t/rep2.md" "$t/rep3.log" 2>/dev/null)" '2 1'
+    eqv secret.values "$(secret_scan "$t/secrets.txt" "$t/rep2.md" 2>/dev/null)" '2 0 1'
+    eqv secret.hit.shape "$(secret_scan "$t/secrets.txt" "$t/rep2.md" "$t/rep3.log" 2>/dev/null)" '2 1 1'
     printf '%s\n' 'typed Workshop#Net"2026 here' > "$t/rep5.txt"
-    eqv secret.hit.typed "$(secret_scan "$t/secrets.txt" "$t/rep5.txt" "$t/rep3.log" 2>/dev/null)" '2 2'
+    eqv secret.hit.typed "$(secret_scan "$t/secrets.txt" "$t/rep5.txt" "$t/rep3.log" 2>/dev/null)" '2 2 1'
+    # a short network name is searched as a whole word only
+    src short.txt 'Home'; src w1.md 'the Home network'; src w2.md 'Homepage and homework'
+    eqv secret.short.word "$(secret_scan "$t/short.txt" "$t/w1.md" 2>/dev/null)" '1 1 0'
+    eqv secret.short.part "$(secret_scan "$t/short.txt" "$t/w2.md" 2>/dev/null)" '1 0 0'
     eqv secret.names "$(secret_scan "$t/secrets.txt" "$t/rep3.log" 2>&1 >/dev/null | grep -c 'SECRET-IN .*rep3.log')" 1
     eqv secret.novalue "$(secret_scan "$t/secrets.txt" "$t/rep3.log" 2>&1 | grep -c '7k3m')" 0
     # SEC.1: the value in a binary image; never inside the repository; never printed
-    printf 'xx\001\002appw\000\0007k3m-0qzt-9d2f\000\377\377sim0-sim0-sim0\000' > "$t/nvs.bin"
+    # an NVS page: namespace "wifi" (index 1) with appw, ssid, pass; an erased old appw; a string of another namespace
+    python3 -I -c '
+import struct, sys
+pg = bytearray(b"\xff" * 4096); struct.pack_into("<II", pg, 0, 0xFFFFFFFE, 7); state = [3] * 126; i = [0]
+def ent(ns, typ, key, data, body=b"", st=2):
+    span = 1 + (len(body) + 31) // 32; e = bytearray(32); e[0] = ns; e[1] = typ; e[2] = span; e[3] = 0xFF
+    e[8:8 + len(key)] = key; e[24:24 + len(data)] = data; o = 64 + i[0] * 32; pg[o:o + 32] = e
+    pg[o + 32:o + 32 + len(body)] = body
+    for k in range(span): state[i[0] + k] = st
+    i[0] += span
+def s(ns, key, val, st=2): ent(ns, 0x21, key, struct.pack("<HHI", len(val) + 1, 0xFFFF, 0), val + b"\0", st)
+ent(0, 0x01, b"wifi", bytes([1])); ent(0, 0x01, b"siggen", bytes([2]))
+s(1, b"appw", b"old0-old0-old0", st=0); s(1, b"appw", b"Typed Pass \"9\""); s(1, b"ssid", b"Home"); s(1, b"pass", b"router-password-1")
+s(2, b"pattern_key", b"four_minus_one")
+for k, v in enumerate(state): pg[32 + k // 4] = (pg[32 + k // 4] & ~(3 << ((k % 4) * 2))) | (v << ((k % 4) * 2))
+open(sys.argv[1], "wb").write(bytes(pg) + b"\xff" * 4096)' "$t/nvs.bin"
     o=$(bash "$0" SEC.1 "$t/nvs.bin" "$t/sec.out")
-    eqv sec.values "$(printf '%s\n' "$o" | sed -n 's/^values=//p')" 1
-    eqv sec.written "$(cat "$t/sec.out" 2>/dev/null)" '7k3m-0qzt-9d2f'
-    eqv sec.silent "$(printf '%s\n' "$o" | grep -c '7k3m')" 0
+    eqv sec.values "$(printf '%s\n' "$o" | sed -n 's/^values=//p')" 3
+    eqv sec.kinds "$(printf '%s\n' "$o" | sed -n 's/^kinds=//p')" 'appw,pass,ssid'
+    eqv sec.written "$(sort "$t/sec.out" 2>/dev/null | tr '\n' '|')" 'Home|Typed Pass "9"|router-password-1|'
+    eqv sec.erased "$(grep -c 'old0' "$t/sec.out" 2>/dev/null)" 0
+    eqv sec.other.ns "$(grep -c 'four_minus_one' "$t/sec.out" 2>/dev/null)" 0
+    eqv sec.mode "$(stat -c %a "$t/sec.out" 2>/dev/null)" 600
+    printf 'xx\001\002appw\000\0007k3m-0qzt-9d2f\000\377\377sim0-sim0-sim0\000' > "$t/raw.bin"; head -c 8192 /dev/zero | tr '\0' '\377' >> "$t/raw.bin"
+    eqv sec.shape.kind "$(bash "$0" SEC.1 "$t/raw.bin" "$t/sec2.out" | sed -n 's/^kinds=//p')" 'appw~shape'
+    eqv sec.silent "$(printf '%s\n' "$o" | grep -cE 'Home|Typed|router')" 0
     eqv sec.inrepo "$(bash "$0" SEC.1 "$t/nvs.bin" "$TOP/_1.Plans/.cycle20-reports/x.secret" | head -n 1)" 'refused=in-repo'
     eqv sec.inrepo.nofile "$([ -e "$TOP/_1.Plans/.cycle20-reports/x.secret" ] && echo made || echo none)" none
     ctl image.png       "$RE_IMAGE" 'captures/cycle20/panel-wifi-page.png'
@@ -550,6 +742,20 @@ case "$id" in
     # ---- gate file lists
     ctl gate.g1.cmd     "$OK_G1" 'core/app_core/Command.h'
     ctl gate.g1.netexec "$OK_G1" 'core/app_core/NetExec.cpp'
+    ctl gate.g1.netfsm  "$OK_G1" 'core/app_core/NetFsm.cpp'
+    ctl gate.g1.fsmtest "$OK_G1" 'test/test_app_net_fsm.cpp'
+    ctl gate.g1b.exec   "$OK_G1B" 'core/app_core/Executor.cpp'
+    neg gate.g1b.cmd    "$OK_G1B" 'core/app_core/Command.h'
+    ctl gate.fw1.ini    "$OK_FW1" 'platformio.ini'
+    ctl gate.fw1.lfs    "$OK_FW1" 'lib/link_fw/pack_file_lfs.cpp'
+    neg gate.fw1.parts  "$OK_FW1" 'partitions_signalgen.csv'
+    neg gate.fw1.core   "$OK_FW1" 'core/rec_store/PackStore.cpp'
+    ctl gate.fw2.sess   "$OK_FW2" 'lib/wifi_link/link_sessions.cpp'
+    ctl gate.fw2.bus    "$OK_FW2" 'src/app_bus.cpp'
+    neg gate.fw2.ini    "$OK_FW2" 'platformio.ini'
+    ctl gate.fw3.player "$OK_FW3" 'lib/link_fw/player_table.cpp'
+    neg gate.fw3.engine "$OK_FW3" 'lib/ckp_gen/TableCkpGenerator.h'
+    ctl gate.l5.board   "$OK_L5" 'studio/tests/board_store.spec.mjs'
     ctl gate.g1.proto   "$OK_G1" 'contracts/protocol.json'
     ctl gate.g1.fix     "$OK_G1" 'contracts/fixtures/protocol/put_get.ndjson'
     ctl gate.g1.port    "$OK_G1" 'ports/IRecordStore.h'
@@ -610,8 +816,55 @@ case "$id" in
     mkdir -p "$t/fx"
     printf '%s\n' '{"section":"a","name":"1","steps":[]}' '{"section":"a","name":"2","transports":["tcp"],"steps":[]}' '' > "$t/fx/a.ndjson"
     printf '%s\n' '{"section":"b","name":"1","transports":["ws"],"steps":[]}' 'not json' '{"name":"no section"}' > "$t/fx/b.ndjson"
-    eqv rows.count "$(python3 -I -c "$PY_ROWS" "$t/fx" | tr '\n' ' ')" 'rows=3 rows_ws=2 rows_tcp=2 bad_lines=2 '
+    printf '%s\n' '{"section":"c","name":"1","board":true,"steps":[]}' '{"section":"c","name":"2","board":true,"transports":["ws"],"steps":[]}' '{"section":"c","name":"3","board":"yes","steps":[]}' > "$t/fx/c.ndjson"
+    eqv rows.count "$(python3 -I -c "$PY_ROWS" "$t/fx" | tr '\n' ' ')" 'rows=6 rows_ws=5 rows_tcp=4 bad_lines=2 rows_board_ws=2 rows_board_tcp=1 '
     eqv rows.empty "$(python3 -I -c "$PY_ROWS" "$t/none" | head -n 1)" 'rows=0'
+    # ---- rev 3: the station name in a log; the build file; captures of the board on the LAN
+    src st1.cpp '  Serial.printf("[wifi_link] join: t=%lu ssid=%s\n", now, cfg.sta_ssid);'
+    eqv pwlog.sta.name "$(pw_logs "$t/st1.cpp" | wc -l)" 1
+    src st2.cpp '  Serial.printf("[wifi_link] link: t=%lu mode=%s ap=%s reason=%s ip=%s sta=%s\n", now, m, ap, why, ip, saved ? "<set>" : "none");'
+    eqv pwlog.sta.set "$(pw_logs "$t/st2.cpp" | wc -l)" 0
+    eqv ini.none "$(printf '' | ini_diff | tr '\n' ' ')" 'ini_added=0 ini_removed=0 ini_filter_lines=0 ini_other_lines=0 '
+    eqv ini.filter "$(printf '%s\n' '--- a/platformio.ini' '+++ b/platformio.ini' '@@ -41 +41 @@' '-build_src_filter = +<*> +<../core/app_core/>' '+build_src_filter = +<*> +<../core/app_core/> +<../core/rec_store/>' | ini_diff | tr '\n' ' ')" 'ini_added=1 ini_removed=1 ini_filter_lines=2 ini_other_lines=0 '
+    eqv ini.other "$(printf '%s\n' '+build_src_filter = +<*>' '-build_src_filter = x' '+board_build.partitions = other.csv' | ini_diff | tail -n 1)" 'ini_other_lines=1'
+    ctl ip.192          "$RE_PRIVATE_IP" '192.168.1.57'
+    ctl ip.10           "$RE_PRIVATE_IP" '10.0.0.12'
+    ctl ip.172          "$RE_PRIVATE_IP" '172.20.3.4'
+    neg ip.public       "$RE_PRIVATE_IP" '8.8.8.8'
+    neg ip.172.out      "$RE_PRIVATE_IP" '172.32.0.1'
+    ctl xchg.atomic     "$RE_BUSY_XCHG" '  if (s_net_busy.exchange(true)) return false;'
+    neg xchg.load       "$RE_BUSY_XCHG" '  if (s_net_busy.load()) return false; s_net_busy.store(true);'
+    ctl timing.own      "$RE_OWN_TIMING" 'constexpr uint32_t kStaJoinMs     = 15000;  // STA join timeout'
+    neg timing.core     "$RE_OWN_TIMING" '  if (now - t0 > app::kStaJoinMs) fail();'
+    src cap.log '[boot] === ESP32-S3 Signal Generator ===' '[LittleFS] mounted: total=1048576 used=40960' \
+      '[wifi_link] link: t=900 mode=Connecting ap=off reason=None ip=- sta=<set>' '[wifi_link] join: t=905 origin=boot' \
+      '[wifi_link] link: t=4200 mode=Sta ap=off reason=None ip=192.168.1.57 sta=<set>' '[wifi_link] mem: t=4300 mode=Sta ev=mode free_int=91000 min_int=88000 stack_free=5200 psram_free=7900000' \
+      '[wifi_link] link: t=90000 mode=Disconnected ap=off reason=None ip=- sta=<set>' '[wifi_link] link: t=110100 mode=Fallback ap=on reason=LinkLost ip=192.168.4.1 sta=<set>' \
+      '[wifi_link] SoftAP up : ssid="SignalGen-XXXX" pass=<set> ip=192.168.4.1 tcp=3333' '[wifi_link] mem: t=110200 mode=Fallback ev=mode free_int=70000 min_int=61000 stack_free=4800 psram_free=7900000' \
+      '[wifi_link] retry: t=140100 found=0' '[wifi_link] retry: t=170100 found=1' '[wifi_link] join: t=170200 origin=retry' \
+      '[wifi_link] link: t=173000 mode=Sta ap=on reason=None ip=192.168.1.57 sta=<set>' '[wifi_link] mem: t=173100 mode=Sta ev=mode free_int=80000 min_int=59000 stack_free=4700 psram_free=7900000'
+    n=$(bench_n "$t/cap.log" | tr '\n' ' ')
+    eqv benchn.modes "$(key_of "$n" modes)" 'Connecting,Sta,Disconnected,Fallback,Sta'
+    eqv benchn.first "$(key_of "$n" first_sta_ms)" 4200
+    eqv benchn.retry "$(key_of "$n" retry_lines)/$(key_of "$n" retry_found)/$(key_of "$n" join_starts)" '2/1/2'
+    eqv benchn.heap "$(key_of "$n" min_int_sta)/$(key_of "$n" min_int_fallback)/$(key_of "$n" min_int_ap)" '59000/61000/NONE'
+    eqv benchn.stack "$(key_of "$n" stack_free_min)" 4700
+    eqv benchn.names "$(key_of "$n" sta_name_prints)" 0
+    printf '%s\n' '[wifi_link] join: t=10 origin=lcd ssid="HomeNet"' >> "$t/cap.log"
+    eqv benchn.names.leak "$(bench_n "$t/cap.log" | sed -n 's/^sta_name_prints=//p')" 1
+    eqv fs.fits "$(bash "$0" FS.1 "$t/cap.log" | tr '\n' ' ')" 'fs_total=1048576 fs_used=40960 fs_free=1007616 store_fits=1 '
+    src full.log '[LittleFS] mounted: total=1048576 used=600000'
+    eqv fs.full "$(bash "$0" FS.1 "$t/full.log" | tail -n 1)" 'store_fits=0'
+    eqv netip.last "$(bash "$0" NET.ip "$t/cap.log" | tr '\n' ' ')" 'board_ip=192.168.1.57 private=1 '
+    eqv netip.none "$(bash "$0" NET.ip "$t/full.log" | tr '\n' ' ')" 'board_ip=NONE private=0 '
+    src fw.log '[store] probe: append=1 sync=1 truncate=1 rename=1' '[store] ok records=12 bytes=2048 max=262144 idx=1000 open_ms=41'
+    eqv fw3.ok "$(bash "$0" FW.3 "$t/fw.log" | tr '\n' ' ')" 'probe_ok=1 probe_bad=0 store_ok=1 store_off=0 store_records=12 store_bytes=2048 store_max=262144 store_idx=1000 store_open_ms=41 '
+    src fwbad.log '[store] probe: append=1 sync=1 truncate=0 rename=1' '[store] off: probe'
+    eqv fw3.off "$(bash "$0" FW.3 "$t/fwbad.log" | head -n 4 | tr '\n' ' ')" 'probe_ok=0 probe_bad=1 store_ok=0 store_off=1 '
+    src buslink.cpp 'bool app_bus::callFromLink(const app::Command& c, app::CallResult* out) {' '  xSemaphoreTake(s_link_call_done, portMAX_DELAY);' '  return true;' '}'
+    eqv fw1.own.sem "$(fn_body "$t/buslink.cpp" 'bool app_bus::callFromLink(' | grep -cE '\bs_call_done\b')" 0
+    src busbad.cpp 'bool app_bus::callFromLink(const app::Command& c, app::CallResult* out) {' '  xSemaphoreTake(s_call_done, portMAX_DELAY);' '  return true;' '}'
+    eqv fw1.shared.sem "$(fn_body "$t/busbad.cpp" 'bool app_bus::callFromLink(' | grep -cE '\bs_call_done\b')" 1
     # ---- helpers
     eqv keyof.hit "$(key_of 'wasm=committed tests=86/86 link=PASS' link)" PASS
     eqv keyof.miss "$(key_of 'wasm=committed tests=86/86' link)" ''
@@ -643,6 +896,17 @@ case "$id" in
       eqv probe.badpath "$(ws_probe "${port:-1}" - /other)" 404
       kill "$spid" 2>/dev/null; wait "$spid" 2>/dev/null
       eqv probe.closed "$(ws_probe "${port:-1}" - /ws)" ERR
+      # NET.1 against a fake protocol-1 board: greeting link, then tel and catalog after hello; the network name is never printed
+      node -e '
+        const net = require("net"); const s = net.createServer((c) => { c.write("{\"t\":\"link\",\"mode\":\"STA\",\"ssid\":\"HomeNet\",\"ip\":\"192.168.1.57\"}\n");
+          c.on("data", (d) => { if (String(d).includes("hello")) c.write("{\"t\":\"link\",\"mode\":\"STA\",\"ssid\":\"HomeNet\"}\n{\"t\":\"tel\",\"rpm\":1000}\n{\"t\":\"catBegin\",\"n\":0}\n{\"t\":\"catEnd\"}\n"); }); c.on("error", () => {}); });
+        s.listen(0, "127.0.0.1", () => console.log(s.address().port)); setTimeout(() => process.exit(0), 20000);' > "$t/port2" 2>/dev/null & spid=$!
+      i=0; while [ $i -lt 50 ] && [ ! -s "$t/port2" ]; do sleep 0.1; i=$((i+1)); done
+      o=$(net1 127.0.0.1 "$(head -n 1 "$t/port2" 2>/dev/null)")
+      eqv net1.ok "$(printf '%s\n' "$o" | tr '\n' ' ')" 'tcp=ok greeting_link=1 hello_tel=1 cat_begin=1 link_mode=STA '
+      eqv net1.noname "$(printf '%s\n' "$o" | grep -c 'HomeNet')" 0
+      kill "$spid" 2>/dev/null; wait "$spid" 2>/dev/null
+      eqv net1.down "$(net1 127.0.0.1 "$(head -n 1 "$t/port2" 2>/dev/null)" | head -n 1)" 'tcp=FAIL'
     else echo "FAIL probe.node-missing"; fail=$((fail+1)); fi
     rm -rf "$t"
     echo "selftest: pass=$pass fail=$fail"
