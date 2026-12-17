@@ -59,8 +59,14 @@
 #define MEASURE_MS       5000
 #define MONITOR_MS       200    /* TOUCH lines at most 5 a second */
 #define PROBE_TIMEOUT_MS 50
-/* LVGL draw buffer height in lines of the long side (1280 px); spike choice, not a board fact. */
-#define LCD_DRAW_LINES   40
+/* LVGL draw buffer height in lines of the long side (1280 px); spike choice, not a board fact.
+ * The partial modes allocate three buffers of this size from internal DMA-capable RAM (two draw
+ * buffers and the rotation buffer, or the PPA output buffer). Measured on the board just before
+ * lvgl_port_add_disp_dsi (fix round, 2026-12-17): RETENT_RAM largest free block 102,400 B, main
+ * L2MEM region largest 286,720 B; at 40 lines (102,400 B each) the third buffer did not fit and
+ * esp_lvgl_port 2.7.2 then returned a display whose context it had freed (see lvgl_bufs_fit()).
+ * 32 lines = 81,920 B each: one in RETENT_RAM, two in L2MEM. */
+#define LCD_DRAW_LINES   32
 
 #if CONFIG_SPIKE_DSI_MODE_TEAR_FULL
 #define SPIKE_ROT_MODE   "tear_full"
@@ -272,6 +278,36 @@ static void touch_read_cb(lv_indev_t *indev, lv_indev_data_t *data)
     }
 }
 
+/* Pre-flight of the port's buffer allocations. esp_lvgl_port 2.7.2 lvgl_port_add_disp_priv
+ * (src/lvgl9/esp_lvgl_port_disp.c) creates the lv_display_t (line 362) before it allocates the
+ * rotation buffer (lines 440-442). When that allocation fails it jumps to `err` (line 448), frees
+ * the draw buffers and the display context, and still returns the display (non-NULL, line 470),
+ * so LVGL then flushes through freed memory: garbage flags (swap_xy on the DPI panel), a DMA2D
+ * write-back of a stale buffer, xSemaphoreTake on a NULL trans_sem -> assert -> reset loop. In PPA
+ * mode the same shortage is an assert (lcd_ppa.c:61). So the spike makes the same buffer
+ * allocations, in the same order with the same calls and caps, frees them, and calls the port only
+ * when all of them succeeded (freed blocks coalesce, so the port's allocations then fit as well). */
+static bool lvgl_bufs_fit(uint32_t buf_bytes)
+{
+    if (MODE_AVOID_TEAR) {
+        return true;    /* the port uses the two DPI frame buffers, allocates no draw buffer */
+    }
+    void *b1 = heap_caps_aligned_alloc(CONFIG_LV_DRAW_BUF_ALIGN, buf_bytes, MALLOC_CAP_DMA);
+    void *b2 = heap_caps_aligned_alloc(CONFIG_LV_DRAW_BUF_ALIGN, buf_bytes, MALLOC_CAP_DMA);
+#if CONFIG_LVGL_PORT_ENABLE_PPA
+    const uint32_t rot_bytes = (buf_bytes + CONFIG_CACHE_L2_CACHE_LINE_SIZE - 1U) &
+                               ~(uint32_t)(CONFIG_CACHE_L2_CACHE_LINE_SIZE - 1U);
+    void *b3 = heap_caps_aligned_calloc(CONFIG_CACHE_L2_CACHE_LINE_SIZE, rot_bytes, 1, MALLOC_CAP_DMA);
+#else
+    void *b3 = heap_caps_malloc(buf_bytes, MALLOC_CAP_DMA);
+#endif
+    const bool ok = (b1 != NULL) && (b2 != NULL) && (b3 != NULL);
+    heap_caps_free(b3);
+    heap_caps_free(b2);
+    heap_caps_free(b1);
+    return ok;
+}
+
 static void print_heap(void)
 {
     printf("HEAP internal_free=%u psram_free=%u\n",
@@ -332,7 +368,8 @@ void app_main(void)
             .avoid_tearing = MODE_AVOID_TEAR,
         },
     };
-    lv_display_t *disp = lvgl_port_add_disp_dsi(&disp_cfg, &dsi_cfg);
+    const bool bufs_fit = lvgl_bufs_fit(buf_px * 2U);
+    lv_display_t *disp = bufs_fit ? lvgl_port_add_disp_dsi(&disp_cfg, &dsi_cfg) : NULL;
 
     if (disp != NULL) {
         lvgl_port_lock(0);
@@ -356,10 +393,13 @@ void app_main(void)
 
     printf("SPIKE display=%s touch=%s bl=%s\n", disp != NULL ? "ok" : "fail",
            touch_err == ESP_OK ? "ok" : "absent", bl_err == ESP_OK ? "on" : "fail");
-    printf("FB mode=%s lvgl_bufs=%d lvgl_buf_bytes=%u rot_buf_bytes=%u dpi_fbs=%d dpi_fb_bytes=%u dma2d=1 touch_addr=0x%02X\n",
+    /* rot_buf_bytes: the port allocates the rotation (or PPA output) buffer whenever
+     * flags.sw_rotate is set, so in the partial modes also at rotation 0. */
+    printf("FB mode=%s lvgl_bufs=%d lvgl_buf_bytes=%u rot_buf_bytes=%u dpi_fbs=%d dpi_fb_bytes=%u"
+           " dma2d=1 touch_addr=0x%02X bufs_fit=%d\n",
            SPIKE_ROT_MODE, MODE_AVOID_TEAR ? 0 : 2, MODE_AVOID_TEAR ? 0U : (unsigned)(buf_px * 2U),
-           (!MODE_AVOID_TEAR && SPIKE_ROT_DEG != 0) ? (unsigned)(buf_px * 2U) : 0U, MODE_DPI_FBS,
-           (unsigned)(LCD_H_RES * LCD_V_RES * 2U), (unsigned)touch_addr);
+           MODE_AVOID_TEAR ? 0U : (unsigned)(buf_px * 2U), MODE_DPI_FBS,
+           (unsigned)(LCD_H_RES * LCD_V_RES * 2U), (unsigned)touch_addr, bufs_fit ? 1 : 0);
     print_heap();
     if (disp == NULL) {
         return;

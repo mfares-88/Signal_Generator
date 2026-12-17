@@ -9,7 +9,7 @@ a main-tree file; the one exception is the S3 partition table, referenced by pat
 | Directory | Board | Status |
 |---|---|---|
 | `idf_s3_jc4827w543/` | Guition JC4827W543, ESP32-S3 N4R8, NV3041A QSPI 480x272, GT911 | P1: builds; bench pending |
-| `idf_p4_waveshare10/` | Waveshare ESP32-P4-WIFI6-Touch-LCD-10.1, chip v1.3, JD9365 DSI 800x1280, GT9271 | P2: builds; bench pending |
+| `idf_p4_waveshare10/` | Waveshare ESP32-P4-WIFI6-Touch-LCD-10.1, chip v1.3, JD9365 DSI 800x1280, GT9271 | P2: builds; bench B-P4.3 serial OK after fix round, user rows pending |
 | `common/spike_screen.{h,c}` | the one test screen (LVGL only), both boards | |
 
 ## Build front-end
@@ -112,19 +112,34 @@ RST and INT). If the bench needs another orientation or colour sense, the values
   `partial_swrot` (default; CPU `lv_draw_sw_rotate`), `partial_ppa` (PPA rotation,
   selects `LVGL_PORT_ENABLE_PPA`), `tear_full` and `tear_direct` (avoid_tearing with 2 DPI frame
   buffers; rotation 0 only, because the port's full/direct DSI flush draws the whole screen with
-  the rotated resolution and rotates nothing). Partial modes: 2 x 1280x40 RGB565 draw buffers
-  (102,400 B each, internal DMA RAM), one 102,400 B rotation buffer when rotated, 1 DPI frame
-  buffer of 2,048,000 B in PSRAM, DMA2D copy. Boot prints an `FB` line with these figures.
+  the rotated resolution and rotates nothing). Partial modes: 2 x 1280x32 RGB565 draw buffers
+  (81,920 B each, internal DMA RAM), one 81,920 B rotation (or PPA output) buffer, allocated by
+  the port whenever `flags.sw_rotate` is set (so also at rotation 0), 1 DPI frame buffer of
+  2,048,000 B in PSRAM, DMA2D copy. Boot prints an `FB` line with these figures and `bufs_fit`.
+- **Fix round (B-P4.3 reset loop):** at 40 lines (3 x 102,400 B) the third internal DMA buffer did
+  not fit (measured before the port call: RETENT_RAM largest free block 102,400 B, L2MEM 286,720 B).
+  esp_lvgl_port 2.7.2 then frees its display context and buffers but still returns the display
+  (`lvgl_port_add_disp_priv`, `esp_lvgl_port_disp.c` lines 362, 440-448, 470), so LVGL flushed
+  through freed memory: `swap_xy is not supported`, DMA2D `writeback draw buffer failed`, then
+  `assert failed: xQueueSemaphoreTake` on a NULL `trans_sem` and `SW_CPU_RESET`. Fix: 32 lines,
+  and `lvgl_bufs_fit()` repeats the port's three allocations (same calls and caps) and frees them
+  before calling the port; if they do not fit the spike prints `display=fail` instead of calling
+  it. Bench: `captures/cycle19/C19-B-P4.3-serial-fix.log` (30 s, one boot).
 - Build one mode: `idf.py -C spikes/idf_p4_waveshare10 -B <dir> -D SDKCONFIG=<dir>/sdkconfig -D
   SDKCONFIG_DEFAULTS="sdkconfig.defaults;<file with CONFIG_SPIKE_ROTATION_x=y and CONFIG_SPIKE_DSI_MODE_x=y>" build`.
 
 | Mode | Rotation | render_us_avg | flush_us_avg | fps_x10 | Buffers | Tearing (user) |
 |---|---|---|---|---|---|---|
-| partial_swrot | 0 | pending | pending | pending | 2 x 102,400 B + 1 FB | pending |
-| partial_swrot | 90 | pending | pending | pending | 2 x 102,400 B + 102,400 B + 1 FB | pending |
-| partial_ppa | 90 | pending | pending | pending | as above (PPA output buffer) | pending |
+| partial_swrot | 0 | 9751 | 1492 | 285 | 2 x 81,920 B + 81,920 B + 1 FB | pending |
+| partial_swrot | 90 | 9877 | 20236 | 285 | 2 x 81,920 B + 81,920 B + 1 FB | pending |
+| partial_ppa | 90 | 9918 | 19613 | 285 | as above (PPA output buffer) | pending |
 | tear_full | 0 | pending | pending | pending | 2 FB x 2,048,000 B | pending |
 | tear_direct | 0 | pending | pending | pending | 2 FB x 2,048,000 B | pending |
+
+Measured in the fix round (B-P4.4, 2026-12-17, chip v1.3, `frames=143` each over 5 s, HEAP
+`internal_free=232419` (swrot) / `232123` (ppa) after start-up). All three are at the LVGL refresh
+cap (33 ms, about 30 fps); rotation adds about 18-19 ms of flush per frame, CPU and PPA alike.
+tear_full and tear_direct were not flashed in this round.
 
 ## Serial lines (plan 5.6)
 
@@ -148,4 +163,4 @@ frame - flush. The frame rate is capped by the LVGL refresh period (`CONFIG_LV_D
 | Board | Build | Bench (display / touch / regions) | ROT | Notes |
 |---|---|---|---|---|
 | S3 | see `spikes/.out/s3.result` | pending (orchestrator, plan 10.2) | pending | |
-| P4 | see `spikes/.out/p4.result` | pending | pending | rotation table above |
+| P4 | see `spikes/.out/p4.result` | serial: display=ok touch=ok bl=on, one boot in 30 s (fix round); picture and touch: user | 28.5 fps at rot 0 and 90 | rotation table above |

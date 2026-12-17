@@ -1,0 +1,88 @@
+ESP-ROM:esp32p4-eco2-20240710
+Build:Jul 10 2024
+rst:0x1 (POWERON),boot:0x30f (SPI_FAST_FLASH_BOOT)
+SPI mode:DIO, clock div:1
+load:0x4ff33ce0,len:0x15e0
+load:0x4ff28ed0,len:0xe54
+load:0x4ff2bbd0,len:0x35dc
+entry 0x4ff28eda
+I (25) boot: ESP-IDF v6.0.2 2nd stage bootloader
+I (26) boot: compile time Dec 17 2026 12:22:02
+I (26) boot: Multicore bootloader
+I (27) boot: chip revision: v1.3
+I (29) boot: efuse block revision: v0.3
+I (32) boot.esp32p4: SPI Speed      : 80MHz
+I (36) boot.esp32p4: SPI Mode       : DIO
+I (40) boot.esp32p4: SPI Flash Size : 32MB
+I (44) boot: Enabling RNG early entropy source...
+I (48) boot: Partition Table:
+I (51) boot: ## Label            Usage          Type ST Offset   Length
+I (57) boot:  0 nvs              WiFi data        01 02 00009000 00006000
+I (64) boot:  1 phy_init         RF data          01 01 0000f000 00001000
+I (70) boot:  2 factory          factory app      00 00 00010000 00100000
+I (78) boot: End of partition table
+I (80) esp_image: segment 0: paddr=00010020 vaddr=40070020 size=1e694h (124564) map
+I (109) esp_image: segment 1: paddr=0002e6bc vaddr=30100000 size=00088h (   136) load
+I (111) esp_image: segment 2: paddr=0002e74c vaddr=4ff00000 size=018cch (  6348) load
+I (116) esp_image: segment 3: paddr=00030020 vaddr=40000020 size=661a0h (418208) map
+I (191) esp_image: segment 4: paddr=000961c8 vaddr=4ff018cc size=0e324h ( 58148) load
+I (204) esp_image: segment 5: paddr=000a44f4 vaddr=4ff0fc00 size=032f0h ( 13040) load
+I (208) esp_image: segment 6: paddr=000a77ec vaddr=50108080 size=00024h (    36) load
+I (213) boot: Loaded app from partition at offset 0x10000
+I (214) boot: Disabling RNG early entropy source...
+I (231) hex_psram: vendor id    : 0x0d (AP)
+I (231) hex_psram: Latency      : 0x01 (Fixed)
+I (231) hex_psram: DriveStr.    : 0x00 (25 Ohm)
+I (232) hex_psram: dev id       : 0x03 (generation 4)
+I (237) hex_psram: density      : 0x07 (256 Mbit)
+I (241) hex_psram: good-die     : 0x06 (Pass)
+I (245) hex_psram: SRF          : 0x02 (Slow Refresh)
+I (250) hex_psram: BurstType    : 0x00 ( Wrap)
+I (254) hex_psram: BurstLen     : 0x03 (2048 Byte)
+I (259) hex_psram: BitMode      : 0x01 (X16 Mode)
+I (263) hex_psram: Readlatency  : 0x04 (14 cycles@Fixed)
+I (268) hex_psram: DriveStrength: 0x00 (1/1)
+I (272) MSPI Timing: Enter psram timing tuning
+I (446) esp_psram: Found 32MB PSRAM device
+I (446) esp_psram: Speed: 200MHz
+I (448) hex_psram: psram CS IO is dedicated
+I (448) cpu_start: Multicore app
+I (1354) esp_psram: SPI SRAM memory test OK
+I (1363) cpu_start: GPIO 38 and 37 are used as console UART I/O pins
+I (1364) cpu_start: Pro cpu start user code
+I (1364) cpu_start: cpu freq: 360000000 Hz
+I (1366) app_init: Application information:
+I (1370) app_init: Project name:     spike_p4_waveshare10
+I (1375) app_init: App version:      c19-R3a-dirty
+I (1379) app_init: Compile time:     Dec 17 2026 12:20:58
+I (1385) app_init: ELF file SHA256:  e7488b1df...
+I (1389) app_init: ESP-IDF:          v6.0.2
+I (1393) efuse_init: Min chip rev:     v1.0
+I (1397) efuse_init: Max chip rev:     v1.99 
+I (1401) efuse_init: Chip rev:         v1.3
+I (1405) heap_init: Initializing. RAM available for dynamic allocation:
+I (1411) heap_init: At 4FF14400 len 00026BC0 (154 KiB): RETENT_RAM
+I (1417) heap_init: At 4FF3AFC0 len 00004BF0 (18 KiB): RAM
+I (1422) heap_init: At 4FF58870 len 00047790 (285 KiB): RAM
+I (1428) heap_init: At 501080A4 len 00007F5C (31 KiB): RTCRAM
+I (1433) heap_init: At 30100088 len 00001F78 (7 KiB): SPM
+I (1438) esp_psram: Adding pool of 32768K of PSRAM memory to heap allocator
+I (1446) spi_flash: detected chip: gd
+I (1448) spi_flash: flash io: dio
+I (1452) sleep_gpio: Configure to isolate all GPIO pins in sleep state
+I (1458) sleep_gpio: Enable automatic switching of GPIO sleep configuration
+I (1465) main_task: Started on CPU0
+I (1489) esp_psram: Reserving pool of 32K of internal memory for DMA/internal allocations
+I (1489) main_task: Calling app_main()
+I (1491) jd9365: version: 2.0.2
+I (1651) jd9365: LCD ID: 93 65 04
+I (1793) GT911: I2C address initialization procedure skipped - using default GT9xx setup
+I (1794) GT911: TouchPad_ID:0x39,0x32,0x37
+I (1794) GT911: TouchPad_Config_Version:130
+SPIKE board=p4_waveshare10 idf=v6.0.2 lvgl=9.2.2 chip_rev=1.3 res=1280x800 rot=90 psram=33554432
+I (1807) LVGL: Starting LVGL task
+SPIKE display=ok touch=ok bl=on
+FB mode=partial_swrot lvgl_bufs=2 lvgl_buf_bytes=81920 rot_buf_bytes=81920 dpi_fbs=1 dpi_fb_bytes=2048000 dma2d=1 touch_addr=0x5D bufs_fit=1
+HEAP internal_free=232419 psram_free=31502020
+ROT mode=partial_swrot rot=90 frames=143 render_us_avg=9878 flush_us_avg=20238 fps_x10=285
+HEAP internal_free=232419 psram_free=31502020
