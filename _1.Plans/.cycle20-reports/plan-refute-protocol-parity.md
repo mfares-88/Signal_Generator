@@ -1,0 +1,15 @@
+# Plan 20 refute — protocol-parity (0 critical, 9 major, 4 minor). Orchestrator transcription.
+P1 MAJOR §6.5 l.366-370, 428-437; §6.9 step 9 l.545: over-long TCP line -> ack BAD_FRAME, over-long WS message -> close 1009; row schema {section,name,store,steps} has no transport field; step 9 needs failures=0 on ws and tcp. Fix: `transports` member; WS expects close 1009.
+P2 MAJOR §6.5 l.429, §6.7 l.503, step 9 l.545: rows needing a starting store cannot be loaded (acceptance.sh:218-230 one sim per transport, one empty --store; sim.ctl only drop/reset/damage); gate checks total>=90 not row count. Fix: sim.ctl load (or restart per row); require total == L.2 row count per transport.
+P3 MAJOR §6.7 l.498 vs §6.5 l.428-431: sim 8 Hz tel interleaves with exact expect lists; native runner has no periodic tel. Fix: unsolicited tel filtered; define what satisfies the tel after hello.
+P4 MAJOR I4/I3: legacy hello greeting not contracted: firmware sends link on accept (wifi_link.cpp:432-433); hello -> link, tel, catalog (:339-345); catalog from lib/wifi_link/cmd_dispatch.cpp:42 + lib/patterns/PatternLibrary (sim/device cannot link); hello/list/scan/provision/forgetWifi in wifi_link.cpp:348-353 not Dispatch.cpp. Fix: greeting in protocol.json; catalog rows derived from firmware code or marked volatile.
+P5 MAJOR l.375-378, 390: reply to hello proto 1/3/text undefined; "previous number for one phase" has no rule; no fixture. Fix: caps with proto=min(requested, device); hello_version section.
+P6 MAJOR l.397, 419-421: phase.set adds units (not set); no read-back; 3 s Studio timeout + retry applies twice; profile.apply reply lacks ecrc; dev-compare uses profile.compile (ignores phase/replaced records). Fix: absolute phase.set or reply with resulting phase; ecrc in apply reply and a status query.
+P7 MAJOR l.505-506, 547, M2 l.752: coverage counts any request on the WS listener (raw sockets in specs, legacy hello counts); --coverage overwritten across instances. Fix: count only ok:true replies on the page's connection, hello proto 2 only; ban raw sockets in link_*.spec; per-instance coverage summed.
+P8 MAJOR D-L4 l.93: Origin allow-list incl. null admits sandboxed iframes/data: docs from any site; S.1 origin_check is a grep (acceptance.sh:216). Fix: reject null; S.1 runs a handshake test.
+P9 MAJOR l.403: events_max open while WASM accepts 163,840 events (wasm_abi.json:7, siggen_core.cpp:30, Compile.cpp:117-141); S3 cost ~640 KB/session x2 transports; paging recompiles. Fix: numeric events_max (or PSRAM bound) + error code.
+m10: protocol-2 hello has no closing ack (contradicts l.385-386); hello with proto but no id undefined.
+m11: sim answers protocol-1 save/loadDsl/scan with UNSUPPORTED code, breaking "protocol-1 replies get no code" (l.411).
+m12: non-JSON / no t / nested frames: no reply code; string id or id > 2^31-1 -> -1 (Json.cpp:92-96) -> ignored, client waits 3 s.
+m13: max_line counts \n?; list max > list_page clamp vs reject; step 9 total<90 sums both transports vs S.2 per transport.
+Note: binary record + flat scanner avoid a JSON profile parser on the S3 (Json.cpp); events_max is the S3 risk.
