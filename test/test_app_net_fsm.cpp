@@ -306,6 +306,33 @@ int main() {
     a = h.scanDone(true, false); CHECK((a & kActScanAll) && netFsmBusy(&h.f));
     a = h.scanDone(true, false); CHECK((a & kActPublishScan) && !netFsmBusy(&h.f));
     printf("scan_during_bg_scan=deferred\n"); }
+  // F4: the driver refuses a scan while the station connects, so no scan action is issued while a join is open
+  { H h; h.toFallback(); h.tick(kStaRetryMs); h.scanDone(true, true); CASE();         // a retry join is open
+    CHECK(h.f.join == JoinKind::Retry && !netFsmBusy(&h.f));
+    uint32_t a = h.req(K::Scan, 9); CHECK(!(a & kActScanAll) && netFsmBusy(&h.f) && h.f.scan == ScanKind::None);
+    a = h.tick(1000); CHECK(!(a & kActScanAll));
+    a = h.lost(StaFail::NoNetwork); CHECK((a & kActScanAll) && h.f.join == JoinKind::None && netFsmBusy(&h.f));   // the join ended
+    a = h.scanDone(true, false); CHECK((a & kActPublishScan) && (a & kActReleaseBusy) && !netFsmBusy(&h.f) && h.fill().done_seq == 9);
+    printf("scan_during_join=deferred\n"); }
+  { H h; h.toSta(); h.lost(StaFail::NoNetwork); CASE();                                 // a rejoin is open
+    CHECK(h.f.join == JoinKind::Rejoin);
+    uint32_t a = h.req(K::Scan, 4); CHECK(!(a & kActScanAll) && netFsmBusy(&h.f));
+    a = h.gotIp(); CHECK((a & kActScanAll) && netFsmBusy(&h.f));
+    a = h.scanDone(true, false); CHECK((a & kActPublishScan) && !netFsmBusy(&h.f)); }
+  { H h; h.toSta(); h.lost(StaFail::NoNetwork); CASE();                                 // frame scan during a join
+    uint32_t a = h.ev(NetEv::ScanFrame); CHECK(!(a & kActScanAll) && netFsmBusy(&h.f));
+    a = h.gotIp(); CHECK((a & kActScanAll));
+    a = h.scanDone(true, false); CHECK((a & kActEmitScanRes) && !netFsmBusy(&h.f)); }
+  { H h; h.toFallback(); h.tick(kStaRetryMs); CASE(); h.req(K::Scan, 8);               // deferred by the search, which then finds the network
+    uint32_t a = h.scanDone(true, true); CHECK(!(a & kActScanAll) && (a & kActJoinSaved) && netFsmBusy(&h.f));
+    a = h.gotIp(); CHECK((a & kActScanAll) && netFsmBusy(&h.f)); }
+  { H h; h.toSta(); h.lost(StaFail::NoNetwork); CASE();                                 // the join outlasts the scan deadline
+    h.req(K::Scan, 5); h.tick(kScanAllMs - 1); CHECK(netFsmBusy(&h.f));
+    uint32_t a = h.tick(1);
+    CHECK(!(a & kActScanAll) && (a & kActReleaseBusy) && !netFsmBusy(&h.f) && h.fill().done_err == NetErr::ScanFailed && h.fill().done_seq == 5);
+    CHECK(h.f.join == JoinKind::Rejoin);                                                // the join itself goes on
+    a = h.tick(kStaJoinMs); CHECK(!(a & kActScanAll) && !netFsmBusy(&h.f));
+    printf("scan_during_join_deadline=%s\n", errName(h.fill().done_err)); }
   { H h; h.toFallback(); h.tick(kStaRetryMs); CASE(); h.req(K::Scan, 8); h.tick(kScanSavedMs);   // the deferred scan starts when the search is cut
     CHECK(netFsmBusy(&h.f) && (h.acts & kActScanAll)); h.tick(kScanAllMs); CHECK(!netFsmBusy(&h.f)); }
 

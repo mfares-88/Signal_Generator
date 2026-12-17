@@ -94,6 +94,7 @@ void sendRequest(NetState* n, const ExecPorts& p, NetRequest::Kind kind, const c
   if (pass) strncpy(r.pass, pass, sizeof r.pass - 1);
   if (!p.net.request(p.net.ctx, r)) {
     l.last_err = NetErr::Busy;
+    ++l.refused;        // the driver refused (protocol-1 holds it): visible to the page, which watches refused
   } else {
     l.busy = 1;
     l.last_err = NetErr::None;

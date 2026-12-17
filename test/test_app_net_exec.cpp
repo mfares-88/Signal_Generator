@@ -155,7 +155,8 @@ int main() {
   { Rig r; r.ready(); r.plain(CmdType::NetScan);
     CHECK(r.f.reqs.size() == 1 && r.f.reqs[0].kind == NetRequest::Kind::Scan); }
   { Rig r; r.ready(); r.f.accept = false; r.plain(CmdType::NetForget);   // the platform did not accept
-    CHECK(r.L().last_err == NetErr::Busy && r.L().busy == 0 && r.L().req_seq == 0 && r.f.request_calls == 1); }
+    CHECK(r.L().last_err == NetErr::Busy && r.L().busy == 0 && r.L().req_seq == 0 && r.f.request_calls == 1);
+    CHECK(r.L().refused == 1); }   // F2: the page watches refused, so the driver's refusal must count
 
   // ---- unavailable, off (F3, D-W12) ----
   { Rig r; r.report(LinkMode::Unavailable); r.wake(); r.f.pubs.clear();

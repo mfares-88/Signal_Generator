@@ -97,6 +97,10 @@ uint32_t enterFallback(NetFsm* f, uint32_t now, FallbackReason r) {
 // The background search of the saved network (or the retry request's own) continues or ends.
 uint32_t startDeferredScan(NetFsm* f, uint32_t now) {
   if (!f->deferred_scan) return 0;
+  if (f->join != JoinKind::None) {                   // a join opened meanwhile: keep waiting, bounded
+    f->scan_deadline = now + kScanAllMs;
+    return 0;
+  }
   const bool frame = f->deferred_scan == 2;
   f->deferred_scan = 0;
   openScan(f, frame ? ScanKind::Frame : ScanKind::Req, now, kScanAllMs);
@@ -174,6 +178,7 @@ uint32_t joinFailed(NetFsm* f, uint32_t now, StaFail fl, bool timeout) {
       break;
     case JoinKind::None: break;
   }
+  if (f->join == JoinKind::None && f->scan == ScanKind::None) a |= startDeferredScan(f, now);
   return a;
 }
 
@@ -187,6 +192,7 @@ uint32_t gotIp(NetFsm* f, uint32_t now) {
   } else if (o == JoinKind::Retry && retryRequest(f)) {
     a |= finish(f, NetErr::None);
   }
+  a |= startDeferredScan(f, now);                    // a scan that waited for this join
   return a;
 }
 
@@ -219,6 +225,11 @@ uint32_t forget(NetFsm* f, uint8_t seq, bool frame) {
 }
 
 uint32_t startScanRequest(NetFsm* f, uint32_t now, bool frame) {
+  if (f->join != JoinKind::None) {                  // the driver refuses a scan while connecting: wait for the join
+    f->deferred_scan = frame ? 2 : 1;
+    f->scan_deadline = now + kScanAllMs;            // bounds the wait; scan is None, so no other use
+    return kActReport;
+  }
   if (f->scan == ScanKind::Bg) {                    // wait for the background search, then start
     f->deferred_scan = frame ? 2 : 1;
     return kActReport;
@@ -275,7 +286,8 @@ uint32_t tick(NetFsm* f, uint32_t now) {
     if (f->join != JoinKind::None) { a |= kActAbortJoin; f->join = JoinKind::None; }
     f->cur_join = 0;
     f->last_fail = StaFail::NoNetwork;
-    return a | enterFallback(f, now, FallbackReason::LinkLost);
+    a |= enterFallback(f, now, FallbackReason::LinkLost);
+    return a | startDeferredScan(f, now);
   }
   if (f->join != JoinKind::None && reached(now, f->join_deadline)) {
     a |= joinFailed(f, now, StaFail::Other, true);
@@ -284,6 +296,10 @@ uint32_t tick(NetFsm* f, uint32_t now) {
     f->rejoin_pending = 0;
     openJoin(f, JoinKind::Rejoin, now);
     a |= kActJoinSaved;
+  }
+  if (f->deferred_scan && f->scan == ScanKind::None && reached(now, f->scan_deadline)) {
+    f->deferred_scan = 0;                            // the join outlasted the scan deadline
+    a |= finish(f, NetErr::ScanFailed);
   }
   if (f->scan != ScanKind::None && reached(now, f->scan_deadline)) a |= scanEnded(f, now, false, false);
   if (f->mode == LinkMode::Fallback && f->join == JoinKind::None && f->scan == ScanKind::None && f->retry_pending &&
