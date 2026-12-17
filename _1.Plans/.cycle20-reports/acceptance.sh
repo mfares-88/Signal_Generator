@@ -49,6 +49,9 @@ ELF=.pio/build/esp32-s3-n4r8/firmware.elf
 export PATH="$HOME/.platformio/packages/toolchain-xtensa-esp-elf/bin:$PATH"
 BASE_IMAGE=1635952     # c19-G9f
 BASE_RAM=74608
+APP_PARTITION=3080192  # the real limit of the image
+FW_IMAGE_DELTA=98304   # ceilings of c20-FW (plan 20.7); the c20-W limits are inside them (plan 21.9 R-1)
+FW_RAM_DELTA=5392
 
 # Frame names that must be in contracts/protocol.json (plan 6.5).
 LEGACY_C2D="hello list scan provision forgetWifi rpm start stop invert selBuiltin selNamed loadDsl sweep comp capStart capStop save"
@@ -278,12 +281,19 @@ if vals:
     fd = os.open(sys.argv[2], os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
     os.write(fd, b"".join(v + b"\n" for _, v in sorted(vals.items()))); os.close(fd); print("written=1")
 else: print("written=0")'
+size_keys() { # <size.txt>: the build figures, the deltas against c19-G9f, the share of the partition, and the room left under
+  # the c20-FW ceilings (plan 21.9 R-1: the limits of c20-W may move, the ceilings may not)
+  grep -E '^(ram_used|flash_used|image_bytes|warnings)=' "$1"
+  awk -F= -v r="$BASE_RAM" -v i="$BASE_IMAGE" -v p="$APP_PARTITION" -v fi="$FW_IMAGE_DELTA" -v fr="$FW_RAM_DELTA" '
+    $1 == "ram_used"    { print "ram_delta=" $2 - r; print "fw_room_ram=" r + fr - $2 }
+    $1 == "image_bytes" { print "image_delta=" $2 - i; print "image_pct_x10=" int($2 * 1000 / p); print "fw_room_image=" i + fi - $2 }' "$1"; }
 bench_w() { # <capture>: numbers only
   echo "banners=$(grep -c '\[boot\] === ESP32-S3 Signal Generator ===' "$1")"
   echo "crash_lines=$(grep -cE 'abort\(\)|Backtrace|Rebooting|Guru Meditation|lock_init' "$1")"
   echo "generated=$(grep -c '\[wifi_link\] appw: generated' "$1")"
   echo "loaded=$(grep -c '\[wifi_link\] appw: loaded' "$1")"
   echo "nvs_write_failed=$(grep -c '\[wifi_link\] appw: nvs write failed' "$1")"
+  echo "appw_invalid=$(grep -cE '\[wifi_link\] (appw: invalid|SoftAP not started: stored password invalid)' "$1")"
   echo "wifi_start_failed=$(grep -c '\[wifi_link\] wifi start failed' "$1")"
   echo "pass_set=$(grep -cE '\[wifi_link\] SoftAP up .*pass=<set>' "$1")"
   echo "softap_lines=$(grep -c 'SoftAP up' "$1")"
@@ -304,9 +314,7 @@ case "$id" in
 
   # ---- build figures (after tools/run_pipeline.sh --firmware) ----
   SIZE) f="$OUT/firmware/esp32-s3-n4r8.size.txt"
-        if [ -f "$f" ]; then grep -E '^(ram_used|flash_used|image_bytes|warnings)=' "$f"
-          awk -F= -v r="$BASE_RAM" -v i="$BASE_IMAGE" '$1=="ram_used"{print "ram_delta=" $2-r} $1=="image_bytes"{print "image_delta=" $2-i}' "$f"
-        else echo "NO-ARTIFACT $f"; fi ;;
+        if [ -f "$f" ]; then size_keys "$f"; else echo "NO-ARTIFACT $f"; fi ;;
 
   # ---- whole cycle: things that must not change ----
   K.1) # locked areas, deferred trees, build files, the WASM module, frozen references
@@ -363,7 +371,7 @@ case "$id" in
        run_test test_app_net_exec 'merge_cases|busy_writers|pickup_timeout_cases|run_timeout_cases|late_result_kept|take_before_timeout|scan_before_done|forget_while_busy_sent|unavailable_request_calls|refused_while_busy'
        run_test test_app_net_secrets 'sentinel_checks|sentinel_leaks|unwiped_frees' ;;
   N.2) # the WiFi state machine: station first, SoftAP fallback, bounded joins, forget preempts (plan 20.3.2; after --logic)
-       run_test test_app_net_fsm 'fsm_cases|boot_nocreds|boot_creds_ok|boot_creds_absent|boot_creds_wrong|router_off|router_off_repeated|router_on|reason_201|reason_200|reason_15|fallback_no_auto_join|retry_postponed|retry_now_overrides|retry_now_completes|join_ok|join_second_net_from_sta|join_fail_returns|join_from_fallback_ap_stays|commit_only_current|provision_commit_on_gotip|provision_join_bounded|provision_then_request|stale_gotip_dropped|stale_lost_dropped|leave_after_join_ignored|sta_ap_off_after_client|scan_frame_releases|scan_start_failed|scan_timeout|scan_during_bg_scan|scan_action_order|forget_preempts|sticky_done|radio_failed|busy_stuck_cases|illegal_actions' ;;
+       run_test test_app_net_fsm 'scan_during_join|scan_during_join_deadline|fsm_cases|boot_nocreds|boot_creds_ok|boot_creds_absent|boot_creds_wrong|router_off|router_off_repeated|router_on|reason_201|reason_200|reason_15|fallback_no_auto_join|retry_postponed|retry_now_overrides|retry_now_completes|join_ok|join_second_net_from_sta|join_fail_returns|join_from_fallback_ap_stays|commit_only_current|provision_commit_on_gotip|provision_join_bounded|provision_then_request|stale_gotip_dropped|stale_lost_dropped|leave_after_join_ignored|sta_ap_off_after_client|scan_frame_releases|scan_start_failed|scan_timeout|scan_during_bg_scan|scan_action_order|forget_preempts|sticky_done|radio_failed|busy_stuck_cases|illegal_actions' ;;
 
   # ---- L2: record store (the tests print these lines; loop C must have built them) ----
   T.1) run_test test_rec_store_io 'io_cases|io_index_leaks|io_size_restored|compact_nospace'
@@ -453,7 +461,9 @@ case "$id" in
        echo "pw_log_statements=$n"; echo "files_scanned=$s"; echo "later_files_scanned=$l"; echo "files_missing=${m:- -}" | tr -s ' '
        c=0; for f in $NETEXEC $NET_CPP core/app_core/NetFsm.cpp; do [ -f "$f" ] && c=$((c + $(any_logs "$f"))); done; echo "net_core_log_calls=$c"
        grep -cE 'pass=<set>' $WLINK | sed 's/^/pass_set_lines=/' ;;
-  W.2) echo "mac_derivation=$(grep -cE "$RE_MACDERIVE" $WLINK)"; echo "literal_fallback=$(grep -cE "$RE_FALLBACK" $WLINK $WCREDS | awk -F: '{s+=$2} END{print s+0}')" ;;
+  W.2) echo "mac_derivation=$(grep -cE "$RE_MACDERIVE" $WLINK)"; echo "literal_fallback=$(grep -cE "$RE_FALLBACK" $WLINK $WCREDS | awk -F: '{s+=$2} END{print s+0}')"
+       # ruling R-2 (plan 21.9): an invalid stored password is said on serial, without the value, and the SoftAP stays off
+       echo "invalid_appw_lines=$(grep -cE '\[wifi_link\] (appw: invalid|SoftAP not started: stored password invalid)' $WLINK)" ;;
   W.3) order_check $WLINK
        echo "weak_rng=$(nocomment $WLINK | grep -E "$RE_WEAKRNG" | grep -ciE 'appw|pass|pw|rnd|entropy')"
        echo "entropy_fn_calls=$(hits $WLINK '\bapPassFromEntropy[[:space:]]*\(')" ;;
@@ -728,7 +738,9 @@ open(sys.argv[1], "wb").write(bytes(pg) + b"\xff" * 4096)' "$t/nvs.bin"
     eqv skip.real.base "$(git show "$BASE:src/main.cpp" > "$t/base_main.cpp" 2>/dev/null; skip_report "$t/base_main.cpp")" 0
     # ---- refuter F1: the call path
     eqv call.body.found "$(fn_body $BUS_CPP 'bool app_bus::call(' | grep -c 'xSemaphoreTake(s_call_done, portMAX_DELAY)')" 1
-    eqv calltype.base "$(fn_body $BUS_CPP 'bool isCallType(' | grep -oE 'CmdType::[A-Za-z]+' | wc -l)" "$(git show "$BASE:$BUS_CPP" | sed -n '/^bool isCallType(/,/^}/p' | grep -oE 'CmdType::[A-Za-z]+' | wc -l)"
+    # the reader finds the function in the baseline file (three call types there); the working tree is judged by row W.10
+    git show "$BASE:$BUS_CPP" > "$t/base_bus.cpp" 2>/dev/null
+    eqv calltype.base "$(fn_body "$t/base_bus.cpp" 'bool isCallType(' | grep -oE 'CmdType::[A-Za-z]+' | wc -l)" 3
     src bus.cpp 'bool isCallType(app::CmdType t) {' '  return t == app::CmdType::SaveSettings || t == app::CmdType::ProfilePut ||' '         t == app::CmdType::LinkReport;' '}'
     eqv calltype.report "$(fn_body "$t/bus.cpp" 'bool isCallType(' | grep -oE 'CmdType::(LinkReport|NetScanReport|NetJoin)\b' | wc -l)" 1
     # ---- UI isolation
@@ -927,6 +939,14 @@ open(sys.argv[1], "wb").write(bytes(pg) + b"\xff" * 4096)' "$t/nvs.bin"
     eqv keyof.hit "$(key_of 'wasm=committed tests=86/86 link=PASS' link)" PASS
     eqv keyof.miss "$(key_of 'wasm=committed tests=86/86' link)" ''
     eqv keyof.fixture "$(key_of 'protocol fixtures: transport=ws ok=104 total=104 failures=0' failures)" 0
+    # ---- build figures: deltas, share of the partition, room under the c20-FW ceilings (plan 21.9 R-1)
+    src size.txt 'ram_used=77704' 'flash_used=1640000' 'image_bytes=1671760' 'warnings=0'
+    z=$(size_keys "$t/size.txt" | tr '\n' ' ')
+    eqv size.deltas "$(key_of "$z" image_delta)/$(key_of "$z" ram_delta)" '35808/3096'
+    eqv size.room "$(key_of "$z" fw_room_image)/$(key_of "$z" fw_room_ram)" '62496/2296'
+    eqv size.pct "$(key_of "$z" image_pct_x10)" 542
+    src sizeover.txt 'ram_used=80100' 'image_bytes=1740000'
+    eqv size.over "$(size_keys "$t/sizeover.txt" | grep -E '^fw_room_' | tr '\n' ' ')" 'fw_room_ram=-100 fw_room_image=-5744 '
     # ---- bench capture reader
     src good.log '[boot] === ESP32-S3 Signal Generator ===' '[wifi_link] appw: generated' '[wifi_link] SoftAP up : ssid="SignalGen-XXXX" pass=<set> ip=192.168.4.1 tcp=3333'
     src bad.log '[boot] === ESP32-S3 Signal Generator ===' '[wifi_link] SoftAP up : ssid="SignalGen-C3D4" pass="siggen-A1B2C3D4" ip=192.168.4.1 tcp=3333' 'abort() was called'
@@ -937,6 +957,9 @@ open(sys.argv[1], "wb").write(bytes(pg) + b"\xff" * 4096)' "$t/nvs.bin"
     eqv bench.bad.old "$(key_of "$b" old_pw)" 1
     eqv bench.bad.set "$(key_of "$b" pass_set)" 0
     eqv bench.bad.crash "$(key_of "$b" crash_lines)" 1
+    src inv.log '[boot] === ESP32-S3 Signal Generator ===' '[wifi_link] appw: invalid, SoftAP off' '[wifi_link] SoftAP not started: stored password invalid'
+    eqv bench.invalid "$(bench_w "$t/inv.log" | sed -n 's/^appw_invalid=//p')" 2
+    eqv bench.invalid.none "$(key_of "$g" appw_invalid)" 0
     # ---- refuter P8: the handshake probe, against a small local server with the contracted Origin rule
     if command -v node >/dev/null 2>&1; then
       node -e '

@@ -28,6 +28,17 @@
 //   (WiFiGeneric.h:91), NetworkServer::accept, NetworkClient::localIP (NetworkClient.h:110),
 //   esp_fill_random (esp_random.h:43), heap_caps_get_free_size / _minimum_free_size /
 //   _largest_free_block (esp_heap_caps.h:218-251), uxTaskGetStackHighWaterMark (task.h:1513).
+// Cycle 20 G-R fixes (W1 review F1, F3, F5-F9; secrets 2-4), checked against the same tree:
+//   the framework's one retry (STA.cpp:117, :138-173: first_connect, reason 0 counted as 1, every
+//   reason but 8) and its connect() (STA.cpp:333-358: get_config, set_config, then connect);
+//   event dispatch (NetworkEvents.cpp:115-160: one task, one callback list, onSysEvent entries
+//   first), Network.postEvent (NetworkEvents.h:247, public), the WiFi handlers on the default event
+//   loop (STA.cpp:278-281, NetworkInterface.cpp:74-80); esp_event_post /
+//   esp_event_handler_instance_register / ESP_EVENT_DEFINE_BASE (esp_event.h:247,365,
+//   esp_event_base.h:17); esp_wifi_scan_stop, esp_wifi_clear_ap_list, esp_wifi_get_config
+//   (esp_wifi.h:609,676,1066); wifi_event_sta_disconnected_t (esp_wifi_types_generic.h:1193-1199,
+//   reason is uint8_t); the scan-done rules (IDF wifi-driver/overview.rst:248-258: one SCAN_DONE per
+//   started scan, also when stopped or overridden) and the disconnect rule (:289-293).
 
 #include "wifi_link.h"
 
@@ -38,9 +49,11 @@
 #include <Arduino.h>
 #include <ESPmDNS.h>
 #include <WiFi.h>
+#include <esp_event.h>
 #include <esp_heap_caps.h>
 #include <esp_mac.h>      // esp_read_mac(): efuse MAC, valid before WiFi init (SoftAP SSID only)
 #include <esp_random.h>
+#include <esp_wifi.h>
 
 #include "freertos/FreeRTOS.h"
 #include "freertos/queue.h"
@@ -75,6 +88,11 @@ constexpr uint32_t kRetryRefreshMs = 1000;  // Fallback: retry_s refreshed in th
 constexpr uint32_t kScanSavedDwellMs = app::kScanSavedMs / 26u;
 constexpr uint32_t kScanAllDwellMs   = 300;
 constexpr uint16_t kReasonLeave      = WIFI_REASON_ASSOC_LEAVE;   // 8: the station left itself
+// Driver bounds, derived from the machine's constants (no machine timing of their own):
+// how long a leave that ended without its event may still deliver it (F3), and how long the IDF may
+// owe the SCAN_DONE of a started or stopped scan before the count is resynchronised (F5).
+constexpr uint32_t kLateLeaveMs  = 2u * app::kLeaveWaitMs;
+constexpr uint32_t kScanOwedMaxMs = app::kScanAllMs + app::kLeaveWaitMs;
 
 // ---- Hooks (copied from caller) -------------------------------------------
 WifiLinkTelemetry s_hooks{};
@@ -90,12 +108,23 @@ bool netBusyTryAcquire() { return !s_net_busy.exchange(true); }
 
 // ---- Event queue (plan 20 §21.3 rules 2, 3) ---------------------------------------------------
 enum : uint8_t { kEvGotIp = 1, kEvDisc = 2, kEvScanDone = 3 };
-struct EvRec { uint8_t kind; uint8_t tag; uint16_t reason; uint32_t t; };   // reason: disconnect
-                                                                              // reason, or scan status
+enum : uint8_t { kFlFwRetry = 1 };     // kEvDisc: the framework restarted the station on this event
+// reason: disconnect reason, or scan status. ssid_h: 16-bit hash of the network a disconnect names
+// (0: none given). Not a secret: the name is broadcast; it only tells two networks apart (F7).
+struct EvRec { uint8_t kind; uint8_t tag; uint8_t flags; uint8_t rsv; uint16_t reason; uint16_t ssid_h; uint32_t t; };
 QueueHandle_t     s_evq = nullptr;
 volatile uint32_t s_evq_dropped = 0;   // written by the event handler only
 volatile uint8_t  s_join_tag = 0;      // the open join identity; written by the wifi task only
 volatile uint8_t  s_scan_tag = 0;      // the open scan identity; written by the wifi task only
+
+// Written by the event handler only (the Arduino event task), read by the wifi task.
+// s_fw_first_used mirrors the framework's static first_connect (STA.cpp:117, :158-161): the handler
+// sees every event right after the framework's handler, so it decides "this one was the retry" in
+// step with the framework even when the record is then dropped (F9).
+volatile uint8_t  s_fw_first_used = 0;
+volatile uint8_t  s_fw_retry_lost = 0;  // the record of that retry could not be queued
+volatile uint32_t s_scan_dones = 0;     // SCAN_DONE events handled (F5)
+volatile uint8_t  s_barrier_ack = 0;    // the last barrier marker handled (eventBarrier)
 
 // Records taken from the queue during a leave-wait that were not the leave, and scans that could
 // not start: processed next, in order, before the queue.
@@ -122,9 +151,20 @@ char    s_pend_pass[app::kPassBufLen] = {0};
 
 // ---- Driver state (task only) -----------------------------------------------------------------
 bool     s_sta_active = false;     // the station is connecting or connected, as far as we started it
-bool     s_fw_retry_used = false;  // the framework's one retry of this boot has happened (see fwRetried)
-bool     s_leave_late = false;     // a leave-wait ended by time: its late disconnect is consumed
+bool     s_fw_retry_lost_seen = false;
 bool     s_leave_measured = false;
+uint16_t s_join_ssid_h = 0;        // ssid_h of the network the open join began with
+// A leave that ended without its own event (F3, F6, F7): its late end may still come, carrying the
+// identity that was set right after the leave. It is consumed only for that identity, only until
+// `until`, and only before that join has an address. Never a flag without an identity.
+struct LateLeave { uint8_t armed; uint8_t tag; uint16_t ssid_h; uint32_t until; };
+LateLeave s_late = {0, 0, 0, 0};
+bool     s_barrier_ready = false;
+uint8_t  s_barrier_seq = 0;
+esp_event_handler_instance_t s_barrier_inst = nullptr;
+uint32_t s_scan_starts = 0;        // scans the IDF accepted (F5): each owes one SCAN_DONE
+uint32_t s_scan_owed_t = 0;        // time of the last start or stop
+bool     s_ap_up = false;          // the SoftAP really runs (D-W5: not with an invalid password)
 bool     s_scan_running = false;
 bool     s_scan_saved = false;
 uint32_t s_scan_t0 = 0;
@@ -308,20 +348,45 @@ bool nextEvent(EvRec* r) {
 // WiFi event handler (runs in the framework's arduino_events task, after the framework's own
 // handlers: NetworkEvents.cpp:137-155, onSysEvent inserts at the front). It does nothing but put
 // one record into the queue, without waiting; a failed send is counted (plan 20 §21.3 rule 2).
+// Besides the record it keeps three words the wifi task reads: the framework-retry mirror (F9),
+// the count of SCAN_DONE events (F5) and the last barrier marker (eventBarrier).
 // ---------------------------------------------------------------------------
+uint16_t ssidHash(const uint8_t* s, size_t n) {   // FNV-1a folded to 16 bits; 0 only for "none"
+  if (n > 32) n = 32;
+  if (n == 0) return 0;
+  uint32_t h = 2166136261u;
+  for (size_t i = 0; i < n && s[i] != 0; ++i) h = (h ^ s[i]) * 16777619u;
+  const uint16_t f = (uint16_t)(h ^ (h >> 16));
+  return f ? f : 1;
+}
+
 void onWifiEvent(arduino_event_id_t event, arduino_event_info_t info) {
-  EvRec r{0, 0, 0, (uint32_t)millis()};
+  EvRec r{0, 0, 0, 0, 0, 0, (uint32_t)millis()};
   switch (event) {
+    case ARDUINO_EVENT_NONE:   // the barrier marker: every event queued before it has been handled
+      s_barrier_ack = info.wifi_sta_disconnected.reason;
+      return;
     case ARDUINO_EVENT_WIFI_STA_GOT_IP:
       r.kind = kEvGotIp;
       r.tag = s_join_tag;
       break;
-    case ARDUINO_EVENT_WIFI_STA_DISCONNECTED:
+    case ARDUINO_EVENT_WIFI_STA_DISCONNECTED: {
       r.kind = kEvDisc;
       r.tag = s_join_tag;
       r.reason = info.wifi_sta_disconnected.reason;
+      r.ssid_h = ssidHash(info.wifi_sta_disconnected.ssid, info.wifi_sta_disconnected.ssid_len);
+      // The framework's rule, in its own terms (STA.cpp:138-161): reason 0 counts as 1; the first
+      // event of the boot whose reason is not 8 restarts the station.
+      const uint8_t why = info.wifi_sta_disconnected.reason ? info.wifi_sta_disconnected.reason
+                                                            : (uint8_t)WIFI_REASON_UNSPECIFIED;
+      if (why != (uint8_t)WIFI_REASON_ASSOC_LEAVE && !s_fw_first_used) {
+        s_fw_first_used = 1;
+        r.flags = kFlFwRetry;
+      }
       break;
+    }
     case ARDUINO_EVENT_WIFI_SCAN_DONE:
+      s_scan_dones = s_scan_dones + 1u;
       r.kind = kEvScanDone;
       r.tag = s_scan_tag;
       r.reason = (uint16_t)info.wifi_scan_done.status;
@@ -329,59 +394,133 @@ void onWifiEvent(arduino_event_id_t event, arduino_event_info_t info) {
     default:
       return;
   }
-  if (s_evq == nullptr || xQueueSend(s_evq, &r, 0) != pdTRUE) s_evq_dropped = s_evq_dropped + 1u;
+  if (s_evq == nullptr || xQueueSend(s_evq, &r, 0) != pdTRUE) {
+    s_evq_dropped = s_evq_dropped + 1u;
+    if (r.flags & kFlFwRetry) s_fw_retry_lost = 1;
+  }
 }
 
 // The framework restarts the station ONCE per boot, at the first disconnect whose reason is not a
 // leave, whatever setAutoReconnect says (STA.cpp:117, :158-171: static first_connect). Its handler
-// runs before ours, so the restart is already under way when the record arrives. true: this
-// record was that one.
-bool fwRetried(const EvRec& r) {
-  if (r.kind != kEvDisc || r.reason == kReasonLeave || s_fw_retry_used) return false;
-  s_fw_retry_used = true;
+// runs before ours, so the restart has been done when the record arrives. The handler marks that
+// record (kFlFwRetry), so a dropped record cannot shift the count (F9).
+bool fwRetried(const EvRec& r) { return r.kind == kEvDisc && (r.flags & kFlFwRetry) != 0; }
+
+// ---------------------------------------------------------------------------
+// The event barrier (F6, F7, F8). A marker goes the way every WiFi event goes: into the default
+// event loop (where the framework's WiFi and IP handlers run, STA.cpp:278-281,
+// NetworkInterface.cpp:74-80) and from there into the Arduino event queue (Network.postEvent). Both
+// are first-in-first-out, one task each. When our handler has seen the marker, every event the IDF
+// had posted before it has been through every Arduino handler: the framework's, including its one
+// retry (disconnect + connect, STA.cpp:168-171), and ours, which tagged it with the identity of the
+// time. Bounded by app::kLeaveWaitMs; false when the marker did not come back in time.
+// ---------------------------------------------------------------------------
+ESP_EVENT_DEFINE_BASE(SG_WIFI_BARRIER);
+
+void onBarrierPosted(void* /*arg*/, esp_event_base_t /*base*/, int32_t /*id*/, void* data) {   // event loop task
+  arduino_event_t ev;
+  memset(&ev, 0, sizeof ev);
+  ev.event_id = ARDUINO_EVENT_NONE;
+  ev.event_info.wifi_sta_disconnected.reason = *static_cast<const uint8_t*>(data);
+  (void)Network.postEvent(&ev);
+}
+
+bool eventBarrier() {
+  if (!s_barrier_ready) return false;
+  s_barrier_seq = (uint8_t)(s_barrier_seq + 1u);
+  if (s_barrier_seq == 0) s_barrier_seq = 1;
+  const uint8_t seq = s_barrier_seq;
+  if (esp_event_post(SG_WIFI_BARRIER, 0, &seq, sizeof seq, pdMS_TO_TICKS(app::kLeaveWaitMs)) != ESP_OK) return false;
+  const uint32_t t0 = millis();
+  while (s_barrier_ack != seq) {
+    if ((uint32_t)(millis() - t0) >= app::kLeaveWaitMs) {
+      log_d("[wifi_link] barrier timeout seq=%u", (unsigned)seq);
+      return false;
+    }
+    vTaskDelay(1);
+  }
+  return true;
+}
+
+// ---------------------------------------------------------------------------
+// The late end of a left attempt (F3, F6, F7). Armed by a join whose leave ended without its own
+// reason-8 event, for the identity that join set. A record is consumed when it carries that
+// identity, arrives before `until`, and the join has no address yet (an address disarms), and it is
+// either a leave (8) or a failure that names another network than the join's. Anything else is
+// forwarded. The window ends by time: it never outlives kLateLeaveMs.
+// ---------------------------------------------------------------------------
+void lateArm(uint8_t tag, uint16_t ssid_h) {
+  s_late.armed = 1;
+  s_late.tag = tag;
+  s_late.ssid_h = ssid_h;
+  s_late.until = millis() + kLateLeaveMs;
+}
+
+bool lateRecord(const EvRec& r) {
+  if (!s_late.armed || r.kind != kEvDisc) return false;
+  if ((int32_t)(r.t - s_late.until) >= 0) { s_late.armed = 0; return false; }   // window over
+  if (r.tag != s_late.tag) return false;
+  const bool leave = r.reason == kReasonLeave;
+  const bool other_net = r.ssid_h != 0 && s_late.ssid_h != 0 && r.ssid_h != s_late.ssid_h;
+  if (!leave && !other_net) return false;
+  // A failure the framework answered with its retry restarts the station (with this join's
+  // configuration, set before); the disconnect of that restart may still come: keep the window.
+  if (fwRetried(r)) s_late.until = r.t + kLateLeaveMs;
+  else s_late.armed = 0;
   return true;
 }
 
 // ---------------------------------------------------------------------------
 // Leaving before joining (plan 20 §21.3 rule 4a, R3-2): WiFi.disconnect, then wait until the
-// handler has queued that disconnect, at most app::kLeaveWaitMs. The leave is consumed, not
-// forwarded; every other record taken meanwhile is kept, in order, for the main loop. The IDF
-// raises the event only when the station was connected (wifi-driver/overview.rst:289-293), so a
-// leave from "connecting" may end by time: then the late event is consumed when it comes.
-// Bounded (risk K18).
+// handler has queued the leave (reason 8), at most app::kLeaveWaitMs. The leave is consumed, not
+// forwarded. A failure of the old attempt taken meanwhile is not the leave (F6): it is kept, in
+// order and with its old identity, for the main loop, and the station is idle after it. A record
+// that was the framework's retry means the station runs again: it is left again. Every other
+// record is kept too. The IDF raises the leave only when the station was connected
+// (wifi-driver/overview.rst:289-293), so a leave from "connecting" may end by time.
+// true: the leave event was seen, or there was nothing to leave. Bounded (risk K18).
 // ---------------------------------------------------------------------------
-void staLeave() {
-  if (!s_sta_active) return;
+bool staLeave() {
+  if (!s_sta_active) return true;
   const uint32_t t0 = millis();
   bool seen = false;
-  while (s_sta_active) {          // the framework's one retry can make the station active again
+  bool ended = false;              // the old attempt ended by itself
+  while (s_sta_active) {          // again after the framework's retry, even when the time is up
     s_sta_active = false;
-    seen = false;
     WiFi.disconnect();
-    while (!seen && (uint32_t)(millis() - t0) < app::kLeaveWaitMs) {
+    while (!seen && !ended && !s_sta_active && (uint32_t)(millis() - t0) < app::kLeaveWaitMs) {
       EvRec r;
       if (s_evq == nullptr || xQueueReceive(s_evq, &r, pdMS_TO_TICKS(10)) != pdTRUE) continue;
       if (r.kind != kEvDisc) { deferPush(r); continue; }
-      seen = true;
-      if (fwRetried(r)) s_sta_active = true;
+      // The retry's record: consumed (old identity, the machine has moved on); the station is
+      // running again and is left again.
+      if (fwRetried(r)) { s_sta_active = true; continue; }
+      if (r.reason == kReasonLeave) { seen = true; continue; }
+      deferPush(r);
+      ended = true;
     }
-    if (!seen) break;
   }
-  s_leave_late = !seen;
   if (!s_leave_measured) {        // A-R4-3: the wait, measured once, at debug level
     s_leave_measured = true;
     log_d("[wifi_link] leave wait %lu ms seen=%d", (unsigned long)(millis() - t0), seen ? 1 : 0);
   }
+  return seen;
 }
 
 // ---------------------------------------------------------------------------
 // The one WiFi.begin of the file (plan 20 §21.3 rule 1): kActJoinSaved and kActJoinPending.
-// (a) leave, (b) the tag becomes the machine's join identity, (c) begin. A begin that fails to
-// start raises no event; the machine's deadline ends that join.
+// (a) leave, (a2) barrier: everything the old attempt raised so far carries the old identity, and the
+// framework's retry, if it was raised, is over before our configuration is set (F8), (b) the tag
+// becomes the machine's join identity, (c) begin. A begin that fails to start raises no event; the
+// machine's deadline ends that join.
 // ---------------------------------------------------------------------------
 void staJoin(const char* ssid, const char* key, app::JoinKind origin) {
-  staLeave();
+  const bool left = staLeave();
+  (void)eventBarrier();
   s_join_tag = app::netFsmJoinId(&s_fsm);
+  s_join_ssid_h = ssidHash((const uint8_t*)ssid, strnlen(ssid, 32));
+  if (left) s_late.armed = 0;
+  else lateArm(s_join_tag, s_join_ssid_h);
   Serial.printf("[wifi_link] join: t=%lu id=%u origin=%s\n", (unsigned long)millis(),
                 (unsigned)s_join_tag, originName(origin));
   s_sta_active = true;
@@ -397,13 +536,62 @@ void joinSaved(app::JoinKind origin) {
   app::secureZero(ssid, sizeof ssid);
 }
 
+// The station leaves and holds no identity (kActAbortJoin, kActEraseCreds, a station the machine
+// holds no join for). Its late end, if any, carries identity 0, which the machine drops.
+void staIdle() {
+  (void)staLeave();
+  s_join_tag = 0;
+  s_late.armed = 0;
+}
+
+// ---------------------------------------------------------------------------
+// F8: the address came for the configuration this join set. The framework's retry runs
+// get_config / set_config / connect on the event task (STA.cpp:344-355); were it to interleave
+// with our begin, the station would join the old network under the new identity. The barrier in
+// staJoin waits for a retry already raised; this check covers any other order: the station
+// configuration that holds now must be the one of the open join (the pending pair for an LCD or
+// provision join, else the stored pair). Every copy is wiped.
+// ---------------------------------------------------------------------------
+bool joinConfigIsOurs() {
+  wifi_config_t c;
+  if (esp_wifi_get_config(WIFI_IF_STA, &c) != ESP_OK) return false;
+  char ssid[app::kSsidBufLen];
+  char key[app::kPassBufLen];
+  const bool pending = s_fsm.join == app::JoinKind::Lcd || s_fsm.join == app::JoinKind::Provision;
+  bool have = true;
+  if (pending) {
+    copyText(ssid, sizeof ssid, s_pend_ssid);
+    copyText(key, sizeof key, s_pend_pass);
+  } else {
+    have = WifiCreds::load(ssid, sizeof ssid, key, sizeof key);
+  }
+  const bool same = have && strncmp((const char*)c.sta.ssid, ssid, sizeof c.sta.ssid) == 0 &&
+                    strncmp((const char*)c.sta.password, key, sizeof c.sta.password) == 0;
+  app::secureZero(&c, sizeof c);
+  app::secureZero(key, sizeof key);
+  app::secureZero(ssid, sizeof ssid);
+  return same;
+}
+
 // ---------------------------------------------------------------------------
 // Scans: always asynchronous (plan 20 §21.3 rule 7). Never started while the framework reports one
-// running; a scan that cannot start ends at once as ScanDone{ok=0}, through the deferred records.
+// running or the IDF still owes the SCAN_DONE of an earlier one (F5); a scan that cannot start ends
+// at once as ScanDone{ok=0}, through the deferred records.
 // ---------------------------------------------------------------------------
 void printRetry(const char* scan, bool found) {
   Serial.printf("[wifi_link] retry: t=%lu scan=%s ms=%lu found=%d\n", (unsigned long)millis(), scan,
                 (unsigned long)(millis() - s_scan_t0), found ? 1 : 0);
+}
+
+// Every scan the IDF accepted raises exactly one SCAN_DONE: when it ends, when it is stopped, or
+// when a newer scan overrides it (overview.rst:250-255). true: one is still to come. A count the IDF
+// never settles is resynchronised after kScanOwedMaxMs, so a lost event cannot block scans for good.
+bool scanOwed() {
+  if ((int32_t)(s_scan_starts - s_scan_dones) <= 0) return false;
+  if ((uint32_t)(millis() - s_scan_owed_t) < kScanOwedMaxMs) return true;
+  s_scan_starts = s_scan_dones;
+  log_d("[wifi_link] scan count resynchronised");
+  return false;
 }
 
 void scanStart(bool saved) {
@@ -412,24 +600,39 @@ void scanStart(bool saved) {
   s_scan_t0 = millis();
   const char* why = "fail";
   bool started = false;
-  if (WiFi.scanComplete() == WIFI_SCAN_RUNNING) {
+  if (WiFi.scanComplete() == WIFI_SCAN_RUNNING || scanOwed()) {
     why = "skipped";
   } else {
     const int16_t n = WiFi.scanNetworks(true, false, false, saved ? kScanSavedDwellMs : kScanAllDwellMs, 0,
                                         saved ? s_sta_ssid : nullptr);
     started = (n == WIFI_SCAN_RUNNING);
+    if (started) {
+      ++s_scan_starts;
+      s_scan_owed_t = millis();
+    }
   }
   s_scan_running = started;
   if (started) return;
   if (saved) printRetry(why, false);
-  deferPush(EvRec{kEvScanDone, s_scan_tag, 1, (uint32_t)millis()});
+  deferPush(EvRec{kEvScanDone, s_scan_tag, 0, 0, 1, 0, (uint32_t)millis()});
 }
 
+// kActScanAbort (F5): the radio scan is stopped, not only forgotten. Its SCAN_DONE, raised by the
+// stop, is awaited (bounded) so that it can never complete a later scan; the framework stores and
+// frees its results meanwhile (WiFiScan.cpp:115-140, SCANNING still set), then they are deleted
+// and the IDF list is cleared. The record of that SCAN_DONE carries identity 0 and is dropped.
 void scanAbort() {
   if (s_scan_running && s_scan_saved) printRetry("fail", false);
   s_scan_running = false;
   s_scan_tag = 0;
+  if (scanOwed()) {
+    (void)esp_wifi_scan_stop();
+    s_scan_owed_t = millis();
+    const uint32_t t0 = millis();
+    while (scanOwed() && (uint32_t)(millis() - t0) < app::kLeaveWaitMs) vTaskDelay(1);
+  }
   WiFi.scanDelete();
+  if (!scanOwed()) (void)esp_wifi_clear_ap_list();
 }
 
 const wifi_ap_record_t* scanRecord(int i) {
@@ -508,8 +711,17 @@ bool makeApPass(wifi_mode_t m, char* out) {
 }
 
 // kActApOn, and a password change while the SoftAP is up (its clients are dropped then).
+// D-W5: never with a password that is not 8..63 printable ASCII (an invalid stored one is not
+// replaced on its own; NEW PASSWORD or SET PASSWORD make a valid one, and then the SoftAP starts).
 void apOn() {
+  const bool usable = app::apPassValid(s_appw);
+  if (!usable) {
+    s_ap_up = false;
+    Serial.print("[wifi_link] SoftAP not started: stored password invalid\n");
+    return;
+  }
   const bool ok = WiFi.softAP(s_ap_ssid, s_appw);
+  s_ap_up = ok;
   char ip[app::kIpBufLen] = "-";
   if (ok) ipText(WiFi.softAPIP(), ip, sizeof ip);
   if (ok) Serial.printf("[wifi_link] SoftAP up : ssid=\"%s\" pass=<set> ip=%s tcp=%d\n", s_ap_ssid, ip, (int)kTcpPort);
@@ -519,7 +731,7 @@ void apOn() {
 
 // kActApOff: only ever in Sta, so the station interface stays (a mode without STA is refused).
 void apOff() {
-  if ((WiFi.getMode() & WIFI_MODE_STA) != 0) (void)WiFi.softAPdisconnect(true);
+  if ((WiFi.getMode() & WIFI_MODE_STA) != 0 && WiFi.softAPdisconnect(true)) s_ap_up = false;
 }
 
 // A new or typed SoftAP password: stored, then the SoftAP restarts with it when it is up.
@@ -557,8 +769,7 @@ void commitCreds() {
 void eraseCreds() {
   WifiCreds::clear();
   app::secureZero(s_sta_ssid, sizeof s_sta_ssid);
-  staLeave();
-  s_join_tag = 0;
+  staIdle();
 }
 
 // ---------------------------------------------------------------------------
@@ -571,6 +782,7 @@ void buildReport(app::LinkReport* r) {
   r->ap_clients = s_stations;
   r->sta_saved = s_fsm.has_creds;
   r->ap_pass_saved = s_appw_saved;
+  if (!s_ap_up) r->ap_on = 0;   // D-W5: the machine asked for the SoftAP, but it is not running
   if (r->mode == app::LinkMode::Sta) {
     r->rssi = (int8_t)WiFi.RSSI();
     ipText(WiFi.localIP(), r->sta_ip, sizeof r->sta_ip);
@@ -603,6 +815,7 @@ void emitLinkFrame(const app::LinkReport& r) {
              modeText(r.mode), name, r.sta_ip, (int)r.rssi, kMdnsHost);
   }
   socketEmit(out);
+  app::secureZero(name, sizeof name);   // the station network name is a secret too (D-W19)
   app::secureZero(esc, sizeof esc);
   app::secureZero(out, sizeof out);
 }
@@ -666,7 +879,7 @@ void releaseBusy() {
 
 // The action bits of one step, in ascending order of their value (plan 20 §21.2).
 void perform(uint32_t a, app::LinkMode before) {
-  if (a & app::kActAbortJoin) { staLeave(); s_join_tag = 0; }
+  if (a & app::kActAbortJoin) staIdle();
   if (a & app::kActScanAbort) scanAbort();
   if (a & app::kActEraseCreds) eraseCreds();
   if (a & app::kActCommitCreds) commitCreds();
@@ -697,10 +910,7 @@ uint32_t step(const app::NetEvent& e, bool holds_busy) {
   uint32_t a = app::netFsmStep(&s_fsm, e);
   if (a == 0 && holds_busy) a = app::kActReleaseBusy;
   perform(a, before);
-  if (s_sta_active && app::netFsmJoinId(&s_fsm) == 0) {
-    staLeave();
-    s_join_tag = 0;
-  }
+  if (s_sta_active && app::netFsmJoinId(&s_fsm) == 0) staIdle();
   if (s_fsm.mode != before) memLine("mode");
   return a;
 }
@@ -727,22 +937,40 @@ void onScanDone(const EvRec& r) {
   e.scan_id = r.tag;
   e.ok = ok ? 1 : 0;
   e.found = found ? 1 : 0;
+  const uint32_t starts = s_scan_starts;
   step(e, false);
-  if (current) WiFi.scanDelete();   // the results were used inside the step, if at all
+  // The results were used inside the step, if at all. They are deleted only when the step started
+  // no scan (F1): scanNetworks deletes the old results itself (WiFiScan.cpp:77), and a delete now
+  // would clear the SCANNING bit of the new scan, whose results the framework would then drop
+  // (WiFiScan.cpp:115-118).
+  if (current && s_scan_starts == starts) WiFi.scanDelete();
 }
 
 void handleEvent(const EvRec& r) {
   switch (r.kind) {
     case kEvGotIp: {
+      if (s_late.armed && r.tag == s_late.tag) s_late.armed = 0;   // associated: a later leave is real
       app::NetEvent e = event(app::NetEv::GotIp);
       e.join_id = r.tag;
+      const bool open = r.tag != 0 && r.tag == s_join_tag && r.tag == app::netFsmJoinId(&s_fsm);
+      if (open && !joinConfigIsOurs()) {
+        // F8: an address under this identity for a configuration it did not set. Never credited:
+        // the station leaves, and the join ends as a failure.
+        log_d("[wifi_link] join id=%u: address for another configuration", (unsigned)r.tag);
+        (void)staLeave();
+        e = event(app::NetEv::StaLost);
+        e.join_id = r.tag;
+        e.fail = app::StaFail::Other;
+      }
       step(e, false);
       break;
     }
     case kEvDisc: {
-      const bool retried = fwRetried(r);
-      if (r.reason == kReasonLeave && s_leave_late) { s_leave_late = false; break; }   // a late leave
-      if (retried) s_sta_active = true;
+      if (lateRecord(r)) {          // the late end of a left attempt: consumed (F3, F6, F7)
+        if (fwRetried(r)) s_sta_active = true;
+        break;
+      }
+      if (fwRetried(r)) s_sta_active = true;
       else if (r.tag == s_join_tag) s_sta_active = false;
       app::NetEvent e = event(app::NetEv::StaLost);
       e.join_id = r.tag;
@@ -756,6 +984,12 @@ void handleEvent(const EvRec& r) {
 }
 
 void drainEvents() {
+  // F9: the framework's retry happened but its record was dropped: the station runs again although
+  // no record says so. Known from the handler's mirror; the step's idle rule then applies.
+  if (s_fw_retry_lost && !s_fw_retry_lost_seen) {
+    s_fw_retry_lost_seen = true;
+    s_sta_active = true;
+  }
   EvRec r;
   while (nextEvent(&r)) handleEvent(r);
 }
@@ -909,7 +1143,11 @@ void buildAndSendTelemetry() {
 // A line may hold a provision password: the buffer is wiped after every line.
 // ---------------------------------------------------------------------------
 void pumpInbound() {
-  if (!(s_client && s_client.connected())) { s_lineLen = 0; return; }
+  if (!(s_client && s_client.connected())) {   // the client went away mid-line (secrets 2)
+    if (s_lineLen > 0) app::secureZero(s_line, sizeof s_line);
+    s_lineLen = 0;
+    return;
+  }
   while (s_client.available() > 0) {
     const int ci = s_client.read();
     if (ci < 0) break;
@@ -947,6 +1185,7 @@ void acceptClient() {
       if (s_client) s_client.stop();
       s_client = next;
       s_client.setNoDelay(true);
+      app::secureZero(s_line, sizeof s_line);   // a partial line of the previous client (secrets 2)
       s_lineLen = 0;
       // Greet the new client with the current link state.
       emitLinkNow();
@@ -1017,14 +1256,25 @@ void apSsidFromMac() {
 
 // Starts the radio in the mode of the boot (station when credentials are stored, else SoftAP)
 // and loads or makes the SoftAP password. False: no radio, no password, no SoftAP (RadioFailed).
+// D-W5 (secrets 4): a stored password that is present but invalid is not replaced on its own. The
+// SoftAP stays off (apOn refuses it) until NEW PASSWORD or SET PASSWORD; the radio then starts as a
+// station, because a radio started in AP mode would run the IDF's default AP configuration until
+// softAP() replaces it. Only a missing key (first boot) is generated.
 bool radioStart(bool has_creds) {
-  if (!WiFi.mode(has_creds ? WIFI_STA : WIFI_AP)) {
+  const WifiCreds::ApPassLoad st = WifiCreds::loadApPass(s_appw, sizeof s_appw);
+  const bool ap_first = !has_creds && st != WifiCreds::ApPassLoad::Invalid;
+  if (!WiFi.mode(ap_first ? WIFI_AP : WIFI_STA)) {
     Serial.print("[wifi_link] wifi start failed\n");
     return false;
   }
-  if (WifiCreds::loadApPass(s_appw, sizeof s_appw)) {
+  if (st == WifiCreds::ApPassLoad::Valid) {
     s_appw_saved = 1;
     Serial.print("[wifi_link] appw: loaded\n");
+    return true;
+  }
+  if (st == WifiCreds::ApPassLoad::Invalid) {
+    s_appw_saved = 0;
+    Serial.print("[wifi_link] appw: invalid, SoftAP off\n");
     return true;
   }
   char fresh[app::kPassBufLen] = {0};
@@ -1055,6 +1305,10 @@ bool radioStart(bool has_creds) {
     step(event(app::NetEv::RadioFailed), false);   // Unavailable, reported (plan 20 §21.2 rule 12)
     vTaskDelete(nullptr);
   }
+
+  // The event barrier's handler, on the default event loop (it exists once the radio runs).
+  s_barrier_ready = esp_event_handler_instance_register(SG_WIFI_BARRIER, ESP_EVENT_ANY_ID, onBarrierPosted, nullptr,
+                                                        &s_barrier_inst) == ESP_OK;
 
   s_server.begin();
   s_server.setNoDelay(true);
