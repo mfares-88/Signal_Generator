@@ -253,6 +253,10 @@ const packs = path.join(REPO, "contracts/fixtures/profile_store");
   await p.stop();
   const pc = node(path.join(tools, "board_powercut.mjs"), ["--sim", bin, "--cuts", "4"]);
   check("board_powercut --sim: cuts, no acknowledged record lost", pc.status === 0 && /^cuts=4 lost_acked=0 damaged=0 boot_store_ok=4 /.test(lastOf(pc)), pc.stdout + pc.stderr);
+  const sl = node(path.join(tools, "board_stop_latency.mjs"), ["--sim", bin, "--n", "20"]);
+  check("board_stop_latency --sim: stop answered while profile traffic runs", sl.status === 0 && /^stop_ms_max=[\d.]+ stop_ms_p95=[\d.]+ n=20 failures=0 profile_ops=\d+ busy=\d+$/.test(lastOf(sl)) && Number(/profile_ops=(\d+)/.exec(lastOf(sl))?.[1]) > 0, sl.stdout + sl.stderr);
+  const slx = node(path.join(tools, "board_stop_latency.mjs"), ["--host", "127.0.0.1", "--ws-port", "1", "--tcp-port", "1", "--n", "2"]);
+  check("board_stop_latency: no device is a failure", slx.status === 1, slx.stdout + slx.stderr);
 }
 
 fs.rmSync(work, { recursive: true, force: true });
