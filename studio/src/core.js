@@ -3,7 +3,10 @@
 
 const REQUIRED = [
   "sg_abi_version", "sg_channels", "sg_io_ptr", "sg_io_cap", "sg_status_name",
-  "sg_new", "sg_load_json",
+  "sg_new", "sg_load_json", "sg_save_json", "sg_out_len", "sg_text_get", "sg_compile",
+  "sg_vr_check", "sg_cycle_deg", "sg_min_gap", "sg_fine_mask", "sg_events_count",
+  "sg_events_crc", "sg_events_ptr", "sg_undo", "sg_redo", "sg_can_undo", "sg_can_redo",
+  "sg_op",
 ];
 
 export async function loadModule(url) {
@@ -13,6 +16,7 @@ export async function loadModule(url) {
   // The contract says the module imports nothing.
   const { instance } = await WebAssembly.instantiate(bytes, {});
   const x = instance.exports;
+  if (typeof x._initialize === "function") x._initialize();
   const missing = REQUIRED.filter((n) => typeof x[n] !== "function");
   if (missing.length > 0 || !(x.memory instanceof WebAssembly.Memory)) {
     throw new Error(`module lacks exports: ${missing.join(" ")}`);
@@ -52,5 +56,55 @@ export class Core {
     const len = bytes.length;
     if (len <= this.ioCap) this.io().set(bytes, 0);
     return this.x.sg_load_json(len) >>> 0;
+  }
+
+  // Value 0 is the module's own "no error" status; its name is read from the module.
+  get okName() { return this.statusName(0); }
+
+  // Save: the module writes the canonical text into io; return a copy of those bytes.
+  saveBytes() {
+    const st = this.x.sg_save_json() >>> 0;
+    if (st !== 0) return { st, bytes: null };
+    const n = this.x.sg_out_len() >>> 0;
+    return { st, bytes: this.io().slice(0, n) };
+  }
+
+  // The profile key (module text 0), as the module holds it.
+  keyText() {
+    const n = this.x.sg_text_get(0) >>> 0;
+    return new TextDecoder().decode(this.io().subarray(0, n));
+  }
+
+  compile() { return this.x.sg_compile() >>> 0; }
+
+  // Numbers of the last compile, all from the module.
+  summaryNumbers() {
+    return {
+      cycle: this.x.sg_cycle_deg() >>> 0,
+      events: this.x.sg_events_count() >>> 0,
+      crc: this.x.sg_events_crc() >>> 0,
+      mingap: this.x.sg_min_gap() >>> 0,
+      vr: this.x.sg_vr_check() >>> 0,
+      fine: this.x.sg_fine_mask() >>> 0,
+    };
+  }
+
+  // Compiled events of the last compile: [{angle, state}] straight from the module's buffer.
+  events() {
+    const n = this.x.sg_events_count() >>> 0;
+    const dv = new DataView(this.x.memory.buffer, this.x.sg_events_ptr() >>> 0, n * 4);
+    const out = [];
+    for (let i = 0; i < n; i++) out.push({ angle: dv.getUint16(i * 4, true), state: dv.getUint8(i * 4 + 2) });
+    return out;
+  }
+
+  canUndo() { return (this.x.sg_can_undo() >>> 0) !== 0; }
+  canRedo() { return (this.x.sg_can_redo() >>> 0) !== 0; }
+  undo() { return (this.x.sg_undo() >>> 0) !== 0; }
+  redo() { return (this.x.sg_redo() >>> 0) !== 0; }
+
+  // One operation without text (the page's edit controls arrive with the next gate).
+  op(code, ch, index, a, b, c) {
+    return this.x.sg_op(code, ch, index, a, b, c, 0) >>> 0;
   }
 }

@@ -4,3 +4,7 @@ header h1 { font-size: 1.1em; margin: 0; }
 main { padding: 1em; }
 #bar { display: flex; gap: 2em; }
 output.warn { color: #a40; }
+output.warn { font-weight: bold; }
+#file { margin: 0.5em 0; display: flex; gap: 0.5em; }
+#preview { display: flex; flex-direction: column; gap: 4px; }
+.preview-lane { background: #fff; border: 1px solid #ccc; }

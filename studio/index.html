@@ -16,6 +16,18 @@
     <span>status: <output data-testid="status" id="status">loading</output></span>
     <output data-testid="summary" id="summary"></output>
   </section>
+  <section id="file">
+    <button data-testid="btn-open" type="button">Open</button>
+    <input data-testid="file-input" type="file" accept=".json,application/json" hidden>
+    <button data-testid="btn-save" type="button">Save</button>
+    <button data-testid="btn-undo" type="button" disabled>Undo</button>
+    <button data-testid="btn-redo" type="button" disabled>Redo</button>
+  </section>
+  <section id="preview-box">
+    <h2>Preview (compiled cycle)</h2>
+    <div data-testid="preview" id="preview"></div>
+    <svg id="lane-template" class="preview-lane" width="1024" height="40" hidden><polyline fill="none" stroke="#135" points=""></polyline></svg>
+  </section>
 </main>
 </body>
 </html>
