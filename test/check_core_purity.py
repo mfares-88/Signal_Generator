@@ -15,7 +15,7 @@ import subprocess
 import sys
 import tempfile
 
-ALLOWED_DIRS = {"sig_model", "sig_compile", "sig_codec", "app_core", "sig_edit"}
+ALLOWED_DIRS = {"sig_model", "sig_compile", "sig_codec", "app_core", "sig_edit", "rec_store", "link_proto", "link_ws", "app_profile"}
 ALLOWED_SYSTEM_INCLUDES = {"stdint.h", "stddef.h", "string.h", "type_traits", "algorithm"}
 SOURCE_EXT = (".h", ".cpp")
 FRAME_LIMIT = 512

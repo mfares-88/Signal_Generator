@@ -18,3 +18,14 @@ svg.lane .band { fill: rgba(40, 90, 200, 0.25); }
 svg.lane .hover { stroke: #c30; stroke-width: 1; }
 svg.lane [hidden] { display: none; }
 #edit-lane-template { display: none; }
+#device { border: 1px solid #99a; background: #fff; margin: 0.5em 0; padding: 0 0.6em 0.4em; }
+#device h2 { font-size: 1em; margin: 0.3em 0; }
+#device .row { display: flex; flex-wrap: wrap; gap: 0.6em; align-items: center; margin: 0.3em 0; }
+#device output[data-state="lost"] { color: #a40; font-weight: bold; }
+#device output[data-state="ready"] { color: #060; }
+.devlist { list-style: none; margin: 0.3em 0; padding: 0; max-height: 10em; overflow: auto; border: 1px solid #ccc; }
+.devlist:empty { min-height: 1.2em; }
+.devlist li { padding: 1px 6px; cursor: pointer; font-family: monospace; }
+.devlist li.selected { background: #cde; }
+#dev-lane-template { display: none; }
+#dev-overlay { display: flex; flex-direction: column; gap: 4px; }

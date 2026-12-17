@@ -1,4 +1,5 @@
 import { loadModule, OP, FIELD } from "./core.js";
+import { initDevice } from "./device.js";
 import { PLOT_W, xOfUnits, rawOfClient, toleranceOf, mdegOfTyped, wholeOfTyped, degText } from "./view.js";
 
 const $ = (id) => document.querySelector(`[data-testid="${id}"]`);
@@ -12,6 +13,8 @@ const LANE_H = 40;
 const PAD = 6;
 
 let core = null;
+let device = null;
+const WASM_URL = "./wasm/siggen_core.wasm";
 
 function setStatus(text, warn) {
   statusEl.textContent = text;
@@ -71,6 +74,7 @@ function refresh(actionStatus) {
   redoBtn.disabled = !core.canRedo();
   const shown = actionStatus !== 0 ? actionStatus : cst;
   setStatus(core.statusName(shown), shown !== 0);
+  if (device) device.documentChanged();
 }
 
 
@@ -343,11 +347,12 @@ function undo() { core.undo(); refresh(0); }
 function redo() { core.redo(); refresh(0); }
 
 async function start() {
-  core = await loadModule("./wasm/siggen_core.wasm");
+  core = await loadModule(WASM_URL);
   window.studioCore = core;
   buildPanels();
   const st = core.newSession();
   refresh(st);
+  device = initDevice({ core, wasmUrl: WASM_URL, refresh, setStatus });
   $("btn-new").addEventListener("click", () => refresh(core.newSession()));
   for (const id of ["key", "name"]) {
     $(id).addEventListener("change", (ev) => {

@@ -25,7 +25,7 @@ This contract may not be weakened without an `architect` change.
 | C - logic | `--logic` | built (cycle 12) | Every entry of `test/native_tests.manifest`: DSL lexer / validator / compiler, pattern migration, slot-period maths, built-in table golden fixture, capture period-measurement self-test (Python), signal core (model, record codec and its sanitised fuzz, table ⇄ events over the 64 built-ins, profile compiler, VR derivation, DSL ⇄ profile parity, reference-model fixture check, `core/` purity scan). Not yet: the virtual timer (Phase 4) |
 | D - firmware | `--firmware` | built (cycle 12) | `pio run -e esp32-s3-n4r8`; a freshly built `firmware.bin` against the app size in the BUILT `.pio/build/<env>/partitions.bin` (cross-checked with the `app` row of the CSV PlatformIO resolves; a mismatch FAILs). RAM and flash are reported, not gated. The P4 board joins in Phase 2 |
 | A - LVGL sim | `--sim` | built (cycle 17): 480×272 gating, 1280×800 smoke | `sim/lvgl/run_sim.sh`: host LVGL 9.2.2 build of the device screen code (`boards/host_sim`), scripted scenarios, geometry audit with `sim/lvgl/audit_baseline.txt` waivers and `expected_fail.txt`, PNGs under `.pipeline/sim/`. Contrast, legibility, touch and timing are hardware-only |
-| B - Studio | `--studio` | PARTIAL (cycle 18): editor scope only; the link scope (device, protocol) is not built (Phase 5). Never PASS until then | `studio/tools/loop_b.sh`: Node 20, `build.sh --verify`, fixtures, Playwright tests |
+| B - Studio | `--studio` | built (cycle 20, plan 20 section 6.9): PASS when the editor scope and the link scope (sim_device) both pass; PARTIAL while sim/device sources are missing; `link-board` (bench) is never run here | `studio/tools/loop_b.sh`: Node 20, wasm verify, editor project, fixtures over ws and tcp, link project, 9 verbs, named screenshots |
 
 ## Procedure
 
@@ -68,6 +68,10 @@ and retries once on `CERTIFICATE_VERIFY_FAILED`. Certificate verification is nev
 A blocked telemetry host (`collector.platformio.org`) is harmless.
 
 ## Pass means
+
+Loop B keys on its `LOOP` line and in `summary.txt`: `scope=editor+link link=PASS webserial=hardware-deferred`
+on PASS; `scope=editor link=FAIL` or `NOT-RUN` otherwise. Web Serial and the real board are never
+part of loop B's PASS.
 
 Every requested loop reports PASS (a PARTIAL loop B line also shows `exit=0`; the status word, not
 the exit field, decides). NOT-RUN is reported as NOT-RUN, never as passed. PARTIAL is reported as
