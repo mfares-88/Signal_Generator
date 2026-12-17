@@ -37,7 +37,7 @@ S3=$SP/idf_s3_jc4827w543
 P4=$SP/idf_p4_waveshare10
 SCEN_ALL="audit_all_screens sweep_roundtrip wave_smoke home_closed_text keypad_readout keypad_edges saved_stored picker_select home_rpm_entry stored_refused wave_cursors wave_flush_area"
 # Expectation ids that the reconciled scenarios must contain (plan 4.6).
-STEP_IDS="picker_stale_payload picker_row_min_target picker_kb_after_close stepper_refused_owner_rpm refused_retry_sent wave_table_change_repaint wave_flush_band"
+STEP_IDS="picker_stale_payload picker_row_min_target picker_kb_after_close stepper_refused_owner_rpm refused_retry_sent wave_table_change_repaint wave_flush_band stepper_drain_owner_rpm arc_refused_drain_owner_rpm"
 SPIKE_FILES="$SP/README.md $SP/build_spikes.sh $SP/flash_spike.sh $SP/verify_s3_regions.sh $SP/common/spike_screen.h $SP/common/spike_screen.c
   $S3/CMakeLists.txt $S3/sdkconfig.defaults $S3/dependencies.lock $S3/main/CMakeLists.txt $S3/main/idf_component.yml $S3/main/main.c $S3/main/spike_pins.h $S3/main/nv3041_init.h
   $P4/CMakeLists.txt $P4/sdkconfig.defaults $P4/dependencies.lock $P4/main/CMakeLists.txt $P4/main/idf_component.yml $P4/main/Kconfig.projbuild $P4/main/main.c $P4/main/spike_pins.h $P4/main/jd9365_init.h"
@@ -48,13 +48,25 @@ RE_PXLIT='lv_obj_set_(size|width|height|pos|x|y|content_width|content_height)\([
 # Rev 2 (board M1, M2): the size rule also covers table column widths, font symbols, pane constants,
 # arithmetic on the screen size and dimensions initialised from a number.
 RE_PXLIT19="$RE_PXLIT"'|lv_table_set_(column|col)_width\([^;]*, *[1-9][0-9]*\)'
+# G9 UI-1 (ruling G9-C1): an align x offset whatever the y; width-type and translate style setters; lv_style_set_*
+# with a number; the extended click area. A width of 1 (a hairline) is not counted as a size.
+RE_PXLIT19="$RE_PXLIT19"'|lv_obj_align(_to)?\([^;]*,[[:space:]]*-?[1-9][0-9]*[[:space:]]*,[^,;()]*\)'
+RE_PXLIT19="$RE_PXLIT19"'|lv_obj_set_style_(border|outline|line|arc|shadow)_width\([^,]+,[[:space:]]*([2-9]|[1-9][0-9]+)\b'
+RE_PXLIT19="$RE_PXLIT19"'|lv_obj_set_style_(outline_pad|translate_[xy]|transform_(width|height))\([^,]+,[[:space:]]*-?[1-9]'
+RE_PXLIT19="$RE_PXLIT19"'|lv_style_set_[a-z_]*(width|height|pad|margin|radius|gap|translate|size)[a-z_]*\([^,]+,[[:space:]]*-?([2-9]|[1-9][0-9]+)\b'
+RE_PXLIT19="$RE_PXLIT19"'|lv_obj_set_ext_click_area\([^,]+,[[:space:]]*[1-9]'
 RE_FONTLIT='&lv_font_[a-z0-9_]+'
 RE_PANE='\b(LEFT|RIGHT)_(X|Y|W|H)\b'
 RE_DIMLIT='s_screen_[wh]\)?[[:space:]]*[-+*/][[:space:]]*[0-9]+|[0-9]+[[:space:]]*[-+*/][[:space:]]*(\(int\))?s_screen_[wh]|\b[A-Za-z_]*(cw|ch|_w|_h|width|height)[[:space:]]*=[[:space:]]*[0-9]{2,}\b'
 RE_GRIDLIT='[{,][[:space:]]*[0-9]+[[:space:]]*[,}]'
 # Spike safety (plan 5.4): nothing that reads, writes or erases NVS, a file system or raw flash; no radio.
-RE_SPIKE_FORBID='\b(nvs_flash_(init|erase)[a-z_]*|nvs_open[a-z_]*|esp_vfs_(spiffs|littlefs|fat)[a-z_]*|esp_littlefs_[a-z_]+|esp_spiffs_[a-z_]+|esp_partition_(write|erase_range)[a-z_]*|esp_flash_(write|erase)[a-z_]*|spi_flash_(write|erase)[a-z_]*|esp_wifi_[a-z_]+|esp_ota_[a-z_]+)\b'
+RE_SPIKE_FORBID='\b(nvs_flash_(init|erase)[a-z_]*|nvs_open[a-z_]*|nvs_(set|get|commit|erase)[a-z0-9_]*|esp_rom_spiflash_(write|erase)[a-z_]*|bootloader_flash_(write|erase)[a-z_]*|esp_phy_[a-z_]+|esp_vfs_(spiffs|littlefs|fat)[a-z_]*|esp_littlefs_[a-z_]+|esp_spiffs_[a-z_]+|esp_partition_(write|erase_range)[a-z_]*|esp_flash_(write|erase)[a-z_]*|spi_flash_(write|erase)[a-z_]*|esp_wifi_[a-z_]+|esp_ota_[a-z_]+)\b'
 RE_ERASE='erase[-_](flash|region)|--erase-all'
+# G9 F4 (ruling G9-C2): linked code of a spike ELF that can write or erase flash, or start NVS, a file system or the
+# radio. Matched against the symbol name; only code symbols (T, t, W, w) count as forbidden.
+RE_ELF_FORBID='^(nvs_(flash_[a-z0-9_]+|open[a-z0-9_]*|close|commit|set_[a-z0-9_]+|get_[a-z0-9_]+|erase_[a-z0-9_]+)|esp_wifi_[a-z0-9_]+|esp_flash_(write|erase)[a-z0-9_]*|spi_flash_(write|erase)[a-z0-9_]*|esp_partition_(write|erase)[a-z0-9_]*|bootloader_flash_(write|erase)[a-z0-9_]*|esp_rom_spiflash_(write|erase)[a-z0-9_]*|esp_ota_(begin|write|end|set_boot_partition|mark_app)[a-z0-9_]*|esp_littlefs[a-z0-9_]*|esp_spiffs[a-z0-9_]*|esp_vfs_(fat|spiffs|littlefs)[a-z0-9_]*|esp_phy_(enable|load_cal|store_cal|erase_cal)[a-z0-9_]*)([.][A-Za-z0-9_.]+)?$'
+RE_ELF_ROMOPS='^_?esp_rom_spiflash_(write|erase)[a-z0-9_]*$'
+RE_ELF_DRIVER='^spi_flash_chip_[a-z0-9_]*(write|erase|program)[a-z0-9_]*$'
 # A read-flash whose output file is not named *.bin (storage F9: captures/**/*.bin is what git ignores).
 RE_READFLASH='read[-_]flash'
 RE_BINOUT='\.bin["'"'"']?[[:space:]]*(\\|;|&&|\|\||\)|$)'
@@ -129,6 +141,7 @@ bench_u0b() { # <capture>: counts and heap figures of one boot capture; prints n
   echo "crash_lines=$(grep -cE 'abort\(\)|Backtrace|Rebooting|Guru Meditation|lock_init' "$1")"
   echo "softap_lines=$(grep -c 'SoftAP up' "$1")"
   echo "stat_lines=$(grep -cE '^STAT run=' "$1")"
+  echo "wifi_skipped_lines=$(grep -c '\[boot\] wifi:    skipped' "$1")"
   awk '
     function val(k,   i, kv) { for (i = 1; i <= NF; i++) { split($i, kv, "="); if (kv[1] == k) return kv[2] } return "" }
     /\[boot\] heap:/ && hi == "" { hi = val("free_internal"); hp = val("free_psram") }
@@ -140,6 +153,15 @@ bench_u0b() { # <capture>: counts and heap figures of one boot capture; prints n
       if (hi != "" && li != "") print "ui_internal_cost=" hi - li; else print "ui_internal_cost=MISSING"
       if (hp != "" && lp != "") print "psram_drop=" hp - lp; else print "psram_drop=MISSING"
     }' "$1"; }
+elf_report() { # <prefix> <elf> <nm>: forbidden linked code, and two informational counts
+  if [ ! -f "$2" ]; then echo "$1_elf=NO-ARTIFACT"; return; fi
+  if [ ! -x "$3" ]; then echo "$1_elf=NO-TOOL"; return; fi
+  "$3" "$2" 2>/dev/null | awk -v p="$1" -v f="$RE_ELF_FORBID" -v r="$RE_ELF_ROMOPS" -v d="$RE_ELF_DRIVER" '
+    NF == 3 { ty = $2; n = $3 } NF == 2 { ty = $1; n = $2 } NF < 2 { next }
+    { if (ty ~ /^[TtWw]$/ && n ~ f) { bad++; print p "_forbidden " ty " " n }
+      if (ty == "A" && n ~ r) rom++
+      if (ty ~ /^[Tt]$/ && n ~ d) drv++ }
+    END { print p "_forbidden_code=" bad + 0; print p "_rom_address_defs=" rom + 0; print p "_chip_driver_table=" drv + 0 }'; }
 field() { printf '%s\n' "$1" | tr ' ' '\n' | awk -F= -v k="$2" '$1==k{print $2; exit}'; }
 
 id=${1:-list}
@@ -188,6 +210,11 @@ case "$id" in
         echo "internal_fallback=$(hits $POOL_CPP 'MALLOC_CAP_INTERNAL')"
         git diff "$BASE" --numstat -- src/main.cpp | awk '{a+=$1; d+=$2} END{print "main_added=" a+0; print "main_removed=" d+0}'
         echo "boot_lvgl_lines=$(grep -c '\[boot\] lvgl:' src/main.cpp)"
+        # ruling G9-R2: with the pool in internal RAM the WiFi link is not started, and the serial port says so
+        echo "wifi_skip_lines=$(grep -c '\[boot\] wifi:' src/main.cpp)"
+        echo "wifi_skip_guard=$(nocomment src/main.cpp | grep -cE 'sg_lv_pool_where\(\)[[:space:]]*(==|!=)[[:space:]]*[12]')"
+        echo "force_internal_hook=$(cat $POOL_CPP 2>/dev/null | grep -cE '^[[:space:]]*#[[:space:]]*if(def|ndef)?[[:space:]]+.*SG_LV_POOL_FORCE_INTERNAL')"
+        echo "force_internal_in_ini=$(grep -c 'SG_LV_POOL_FORCE_INTERNAL' platformio.ini)"
         echo "allocator_users=$(grep -rlE 'sg_lv_pool_(alloc|where|bytes)' src lib boards core ports 2>/dev/null | grep -vE '^(src/lv_pool_alloc\.cpp|src/main\.cpp)$' | wc -l)" ;;
   U0.2) f="$OUT/sim/summary.txt"
         if [ -f "$f" ]; then echo "status=$(kv "$f" status)"; echo "pool_peak_pct=$(kv "$f" pool_peak_pct)"; else echo "NO-ARTIFACT $f"; fi ;;
@@ -299,6 +326,11 @@ case "$id" in
        echo "s3_invon_lines=$(cat $S3/main/nv3041_init.h $S3/main/main.c 2>/dev/null | grep -cE 'INVON')"
        echo "s3_touch_provenance=$(cat $S3/main/spike_pins.h 2>/dev/null | grep -ciE 'provenance:.*(TAMC_GT911|display_jc4827w543)')"
        echo "p4_touch_addr_defs=$(cat $P4/main/spike_pins.h 2>/dev/null | grep -cE '^[[:space:]]*#[[:space:]]*define[[:space:]]+TOUCH_I2C_ADDR[[:space:]]+0x[0-9A-Fa-f]+')" ;;
+  P.10) # linked symbols of both spike ELFs (G9 F4): no code that writes or erases flash, starts NVS, a file system or the radio
+       XN=$(ls "$HOME"/.espressif/tools/xtensa-esp-elf/*/xtensa-esp-elf/bin/xtensa-esp-elf-nm 2>/dev/null | head -n 1)
+       RN=$(ls "$HOME"/.espressif/tools/riscv32-esp-elf/*/riscv32-esp-elf/bin/riscv32-esp-elf-nm 2>/dev/null | head -n 1)
+       elf_report s3 "$(ls $S3/build/*.elf 2>/dev/null | head -n 1)" "${XN:-/nonexistent}"
+       elf_report p4 "$(ls $P4/build/*.elf 2>/dev/null | head -n 1)" "${RN:-/nonexistent}" ;;
   P.FE) { grep -nE '^#+ *Build front-end' $SP/README.md 2>/dev/null; } | count ;;
 
   selftest)
@@ -375,6 +407,44 @@ case "$id" in
     neg esc.idf.yml     "$RE_BUILDESC_OK" 'spikes/idf_s3_jc4827w543/main/idf_component.yml:2:include($ENV{IDF_PATH}/tools/cmake/project.cmake)'
     ctl px.lit          "$RE_PXLIT19" '  lv_obj_set_size(o, 120, 40);'
     ctl px.table        "$RE_PXLIT19" '  lv_table_set_column_width(t, 0, 464);'
+    ctl px.align.x      "$RE_PXLIT19" '  lv_obj_align(arc_rpm, LV_ALIGN_LEFT_MID, 14, 0);'
+    ctl px.align.xy     "$RE_PXLIT19" '  lv_obj_align(arc, LV_ALIGN_RIGHT_MID, -16, -8);'
+    ctl px.alignto.x    "$RE_PXLIT19" '  lv_obj_align_to(l, base, LV_ALIGN_OUT_RIGHT_MID, 6, 0);'
+    neg px.align.zero   "$RE_PXLIT19" '  lv_obj_align(o, LV_ALIGN_CENTER, 0, 0);'
+    neg px.align.metric "$RE_PXLIT19" '  lv_obj_align(o, LV_ALIGN_LEFT_MID, m.pad, 0);'
+    ctl px.arc.width    "$RE_PXLIT19" '  lv_obj_set_style_arc_width(arc_rpm, 18, LV_PART_INDICATOR);'
+    ctl px.border.2     "$RE_PXLIT19" '  lv_obj_set_style_border_width(card, 2, 0);'
+    neg px.border.1     "$RE_PXLIT19" '  lv_obj_set_style_border_width(wave_canvas_cont, 1, 0);'
+    neg px.border.0     "$RE_PXLIT19" '  lv_obj_set_style_border_width(o, 0, 0);'
+    ctl px.outline      "$RE_PXLIT19" '  lv_obj_set_style_outline_width(b, 3, LV_STATE_FOCUSED);'
+    ctl px.translate    "$RE_PXLIT19" '  lv_obj_set_style_translate_y(b, -4, LV_STATE_PRESSED);'
+    ctl px.style.radius "$RE_PXLIT19" '  lv_style_set_radius(&s_card, 8);'
+    ctl px.style.pad    "$RE_PXLIT19" '  lv_style_set_pad_all(&style_btn, 12);'
+    neg px.style.hair   "$RE_PXLIT19" '  lv_style_set_border_width(&s_card, 1);'
+    neg px.style.metric "$RE_PXLIT19" '  lv_style_set_radius(&s_card, m.radius);'
+    neg px.style.color  "$RE_PXLIT19" '  lv_style_set_bg_color(&s_card, lv_color_hex(0x202020));'
+    ctl px.extclick     "$RE_PXLIT19" '  lv_obj_set_ext_click_area(btn, 10);'
+    neg px.extclick.m   "$RE_PXLIT19" '  lv_obj_set_ext_click_area(btn, m.gap);'
+    ctl elf.nvs         "$RE_ELF_FORBID" 'nvs_flash_init'
+    ctl elf.flashwr     "$RE_ELF_FORBID" 'esp_flash_write'
+    ctl elf.erase       "$RE_ELF_FORBID" 'esp_flash_erase_region'
+    ctl elf.partwr      "$RE_ELF_FORBID" 'esp_partition_write'
+    ctl elf.boot        "$RE_ELF_FORBID" 'bootloader_flash_write'
+    ctl elf.rom         "$RE_ELF_FORBID" 'esp_rom_spiflash_write'
+    ctl elf.wifi        "$RE_ELF_FORBID" 'esp_wifi_init_internal'
+    ctl elf.part0       "$RE_ELF_FORBID" 'esp_flash_write.part.0'
+    neg elf.ota.read    "$RE_ELF_FORBID" 'esp_ota_get_running_partition'
+    neg elf.nvs.marker  "$RE_ELF_FORBID" 'nvs_sec_provider_include_impl'
+    ctl elf.nvs.set     "$RE_ELF_FORBID" 'nvs_set_blob'
+    ctl elf.nvs.open    "$RE_ELF_FORBID" 'nvs_open_from_partition'
+    neg elf.phy.marker  "$RE_ELF_FORBID" 'include_esp_phy_override'
+    neg elf.driver      "$RE_ELF_FORBID" 'spi_flash_chip_generic_write'
+    neg elf.read        "$RE_ELF_FORBID" 'esp_flash_read'
+    ctl elf.drv.table   "$RE_ELF_DRIVER" 'spi_flash_chip_generic_page_program'
+    ctl elf.romops      "$RE_ELF_ROMOPS" '_esp_rom_spiflash_erase_sector'
+    ctl forbid.rom      "$RE_SPIKE_FORBID" '  esp_rom_spiflash_write(0x9000, buf, 16);'
+    ctl forbid.bootwr   "$RE_SPIKE_FORBID" '  bootloader_flash_write(addr, buf, len, false);'
+    ctl forbid.nvsset   "$RE_SPIKE_FORBID" '  nvs_set_u32(h, "k", 1);'
     neg px.metric       "$RE_PXLIT19" '  lv_obj_set_height(o, m.primary_target);'
     neg px.table.var    "$RE_PXLIT19" '  lv_table_set_column_width(t, 0, col_w);'
     ctl font.lit        "$RE_FONTLIT" '  lv_obj_set_style_text_font(t, &lv_font_montserrat_20, 0);'
@@ -409,12 +479,16 @@ case "$id" in
     rm -rf "$d"
     printf '%s\n' '[boot] === ESP32-S3 Signal Generator ===' '[boot] heap:    free_internal=281380 free_psram=8386096' \
       '[boot] lvgl:    pool=psram bytes=98304 free_internal=171812 free_psram=8284572' '[wifi_link] SoftAP up : ssid="x"' 'STAT run=1 rpm=1000' > "$t"
-    eqv bench.good "$(bench_u0b "$t" | tr '\n' ' ')" 'banners=1 crash_lines=0 softap_lines=1 stat_lines=1 heap_free_internal=281380 heap_free_psram=8386096 pool=psram pool_bytes=98304 lvgl_free_internal=171812 lvgl_free_psram=8284572 ui_internal_cost=109568 psram_drop=101524 '
+    eqv bench.good "$(bench_u0b "$t" | tr '\n' ' ')" 'banners=1 crash_lines=0 softap_lines=1 stat_lines=1 wifi_skipped_lines=0 heap_free_internal=281380 heap_free_psram=8386096 pool=psram pool_bytes=98304 lvgl_free_internal=171812 lvgl_free_psram=8284572 ui_internal_cost=109568 psram_drop=101524 '
     printf '%s\n' '[boot] === ESP32-S3 Signal Generator ===' '[boot] heap:    free_internal=181356 free_psram=8386096' 'abort() was called at PC 0x403775f3 on core 0' \
       'Rebooting...' '[boot] === ESP32-S3 Signal Generator ===' '[boot] heap:    free_internal=181356 free_psram=8386096' > "$t"
     eqv bench.loop "$(bench_u0b "$t" | grep -E '^(banners|crash_lines|pool|ui_internal_cost)=' | tr '\n' ' ')" 'banners=2 crash_lines=2 pool=MISSING ui_internal_cost=MISSING '
     printf '%s\n' '[boot] heap:    free_internal=281380 free_psram=8386096' '[boot] lvgl:    pool=internal bytes=98304 free_internal=73508 free_psram=8382876' > "$t"
     eqv bench.fallback "$(bench_u0b "$t" | grep -E '^(pool|ui_internal_cost|psram_drop)=' | tr '\n' ' ')" 'pool=internal ui_internal_cost=207872 psram_drop=3220 '
+    printf '%s\n' '[boot] === ESP32-S3 Signal Generator ===' '[boot] heap:    free_internal=281380 free_psram=8386096' \
+      '[boot] lvgl:    pool=internal bytes=98304 free_internal=73508 free_psram=8382876' \
+      '[boot] wifi:    skipped: LVGL pool is in internal RAM (PSRAM missing or short)' 'STAT run=1 rpm=1000' > "$t"
+    eqv bench.nowifi "$(bench_u0b "$t" | grep -E '^(banners|crash_lines|softap_lines|stat_lines|wifi_skipped_lines|pool)=' | tr '\n' ' ')" 'banners=1 crash_lines=0 softap_lines=0 stat_lines=1 wifi_skipped_lines=1 pool=internal '
     rm -f "$t"
     echo "selftest pass=$pass fail=$fail"; [ "$fail" = 0 ] ;;
 

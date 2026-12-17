@@ -17,3 +17,4 @@ B-U0b.3 FAIL as written: [boot] lvgl pool=psram bytes=98304 free_internal=171812
 B-U0b.4 PASS: bench_s01.sh vs C17-S1.log: live values only; 0 alloc/abort lines (C19-U0b-S1.log).
 B-U0b.5r PASS: restored; after reset [NVS] loaded key='four_minus_one_with_cam' rpm=1000 inv=0x01 sweep=(600,6000,m=0,2000000); STAT run=1 rpm=1000 stk=7044.
 Board left on c19-U0b (boots, WiFi up, settings exact) pending the B-U0b.3 ruling.
+G10 --all run #1 on c19-R3b INVALID: overlapped with G9 fix agents' edits (sim build failed on mid-edit files, loop C tracked-file guard, image 1,635,408 != 1,634,192). To be rerun in a clean worktree after the G9 fix commit.
