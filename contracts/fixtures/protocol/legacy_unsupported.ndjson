@@ -1,0 +1,11 @@
+{"section":"legacy_unsupported","name":"scan_id","steps":[{"send":{"t":"scan","id":20},"expect":[{"t":"ack","id":20,"ok":false,"err":"unsupported"}]}]}
+{"section":"legacy_unsupported","name":"scan_noid","steps":[{"send":{"t":"scan"},"expect":[{"t":"ack","ok":false,"err":"unsupported"}]}]}
+{"section":"legacy_unsupported","name":"provision_id","steps":[{"send":{"t":"provision","id":21,"ssid":"x","pass":"yyyyyyyy"},"expect":[{"t":"ack","id":21,"ok":false,"err":"unsupported"}]}]}
+{"section":"legacy_unsupported","name":"provision_noid","steps":[{"send":{"t":"provision","ssid":"x","pass":"yyyyyyyy"},"expect":[{"t":"ack","ok":false,"err":"unsupported"}]}]}
+{"section":"legacy_unsupported","name":"forgetWifi_id","steps":[{"send":{"t":"forgetWifi","id":22},"expect":[{"t":"ack","id":22,"ok":false,"err":"unsupported"}]}]}
+{"section":"legacy_unsupported","name":"forgetWifi_noid","steps":[{"send":{"t":"forgetWifi"},"expect":[{"t":"ack","ok":false,"err":"unsupported"}]}]}
+{"section":"legacy_unsupported","name":"loadDsl_id","steps":[{"send":{"t":"loadDsl","id":23,"src":"x"},"expect":[{"t":"ack","id":23,"ok":false,"err":"unsupported"}]}]}
+{"section":"legacy_unsupported","name":"loadDsl_noid","steps":[{"send":{"t":"loadDsl","src":"x"},"expect":[{"t":"ack","ok":false,"err":"unsupported"}]}]}
+{"section":"legacy_unsupported","name":"save_id","steps":[{"send":{"t":"save","id":24,"key":"k","src":"x"},"expect":[{"t":"ack","id":24,"ok":false,"err":"unsupported"}]}]}
+{"section":"legacy_unsupported","name":"save_noid","steps":[{"send":{"t":"save","key":"k","src":"x"},"expect":[{"t":"ack","ok":false,"err":"unsupported"}]}]}
+{"section":"legacy_unsupported","name":"board_comp_unsupported","board":true,"steps":[{"send":{"t":"hello","proto":2,"id":1},"expect":[{"t":"caps","id":1,"proto":2,"proto_min":1,"proto_max":2},{"t":"link","mode":"STA","ssid":"sim","ip":"127.0.0.1","rssi":0,"mdns":"siggen"},{"t":"tel","rpm":0,"baseRpm":1000,"run":false,"pat":"","deg":360,"mask":1,"inv":false,"edge":0,"cycUs":0,"drop":0,"stall":0}]},{"send":{"t":"stop","id":2},"expect":[{"t":"ack","id":2,"ok":true}]},{"send":{"t":"comp","on":true,"id":3},"expect":[{"t":"ack","id":3,"ok":false,"err":"unsupported"}]}]}

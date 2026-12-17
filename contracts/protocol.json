@@ -1,0 +1,1027 @@
+{
+ "format": "siggen.protocol",
+ "version": 2,
+ "framing": {
+  "encoding": "UTF-8",
+  "terminator": "\\n",
+  "ignore": "\\r",
+  "client_frames": "flat",
+  "max_line": 2048,
+  "max_line_counts": "bytes without the terminator"
+ },
+ "limits": {
+  "proto_min": 1,
+  "proto_max": 2,
+  "max_line": 2048,
+  "rec_min": 16,
+  "rec_max": 1247,
+  "key_max": 63,
+  "name_max": 63,
+  "pool_words": 512,
+  "channels": 3,
+  "store_records": 1000,
+  "store_bytes": 262144,
+  "list_page": 32,
+  "compile_page": 256,
+  "events_max": 163840,
+  "events_max_board": 16384,
+  "ws_port": 3334,
+  "tcp_port": 3333,
+  "ws_path": "/ws",
+  "line_timeout_caps_ms": 1500
+ },
+ "errors": [
+  "BAD_FRAME",
+  "UNKNOWN_VERB",
+  "BAD_ARGS",
+  "BAD_BASE64",
+  "BAD_RECORD",
+  "TOO_LARGE",
+  "BAD_KEY",
+  "NOT_FOUND",
+  "STORE_FULL",
+  "STORE_IO",
+  "STORE_DAMAGED",
+  "COMPILE",
+  "PERIOD_TOO_SHORT",
+  "NO_PROFILE",
+  "UNSUPPORTED",
+  "BUSY",
+  "QUEUE_FULL",
+  "TOO_MANY_EVENTS",
+  "PLAYER_LIMIT"
+ ],
+ "frames": {
+  "hello": {
+   "dir": "c2d",
+   "since": 1,
+   "members": {
+    "id": {
+     "type": "int",
+     "req": false,
+     "min": 0,
+     "max": 2147483647
+    },
+    "proto": {
+     "type": "int",
+     "req": false,
+     "min": 0,
+     "since": 2
+    }
+   },
+   "reply": [
+    "link",
+    "tel",
+    "catBegin",
+    "pat",
+    "catEnd"
+   ]
+  },
+  "list": {
+   "dir": "c2d",
+   "since": 1,
+   "members": {
+    "id": {
+     "type": "int",
+     "req": false,
+     "min": 0,
+     "max": 2147483647
+    }
+   },
+   "reply": [
+    "catBegin",
+    "pat",
+    "catEnd"
+   ]
+  },
+  "scan": {
+   "dir": "c2d",
+   "since": 1,
+   "members": {
+    "id": {
+     "type": "int",
+     "req": false,
+     "min": 0,
+     "max": 2147483647
+    }
+   },
+   "reply": [
+    "scanRes"
+   ]
+  },
+  "provision": {
+   "dir": "c2d",
+   "since": 1,
+   "members": {
+    "id": {
+     "type": "int",
+     "req": false,
+     "min": 0,
+     "max": 2147483647
+    },
+    "ssid": {
+     "type": "string",
+     "req": true
+    },
+    "pass": {
+     "type": "string",
+     "req": false
+    }
+   },
+   "reply": [
+    "ack"
+   ]
+  },
+  "forgetWifi": {
+   "dir": "c2d",
+   "since": 1,
+   "members": {
+    "id": {
+     "type": "int",
+     "req": false,
+     "min": 0,
+     "max": 2147483647
+    }
+   },
+   "reply": [
+    "ack"
+   ]
+  },
+  "rpm": {
+   "dir": "c2d",
+   "since": 1,
+   "members": {
+    "id": {
+     "type": "int",
+     "req": false,
+     "min": 0,
+     "max": 2147483647
+    },
+    "v": {
+     "type": "int",
+     "req": true
+    }
+   },
+   "reply": [
+    "ack"
+   ]
+  },
+  "start": {
+   "dir": "c2d",
+   "since": 1,
+   "members": {
+    "id": {
+     "type": "int",
+     "req": false,
+     "min": 0,
+     "max": 2147483647
+    }
+   },
+   "reply": [
+    "ack"
+   ]
+  },
+  "stop": {
+   "dir": "c2d",
+   "since": 1,
+   "members": {
+    "id": {
+     "type": "int",
+     "req": false,
+     "min": 0,
+     "max": 2147483647
+    }
+   },
+   "reply": [
+    "ack"
+   ]
+  },
+  "invert": {
+   "dir": "c2d",
+   "since": 1,
+   "members": {
+    "id": {
+     "type": "int",
+     "req": false,
+     "min": 0,
+     "max": 2147483647
+    },
+    "v": {
+     "type": "int",
+     "req": false
+    }
+   },
+   "reply": [
+    "ack"
+   ]
+  },
+  "selBuiltin": {
+   "dir": "c2d",
+   "since": 1,
+   "members": {
+    "id": {
+     "type": "int",
+     "req": false,
+     "min": 0,
+     "max": 2147483647
+    },
+    "i": {
+     "type": "int",
+     "req": true,
+     "min": 0
+    }
+   },
+   "reply": [
+    "ack"
+   ]
+  },
+  "selNamed": {
+   "dir": "c2d",
+   "since": 1,
+   "members": {
+    "id": {
+     "type": "int",
+     "req": false,
+     "min": 0,
+     "max": 2147483647
+    },
+    "key": {
+     "type": "string",
+     "req": true
+    }
+   },
+   "reply": [
+    "ack"
+   ]
+  },
+  "loadDsl": {
+   "dir": "c2d",
+   "since": 1,
+   "members": {
+    "id": {
+     "type": "int",
+     "req": false,
+     "min": 0,
+     "max": 2147483647
+    },
+    "src": {
+     "type": "string",
+     "req": true
+    }
+   },
+   "reply": [
+    "ack"
+   ]
+  },
+  "sweep": {
+   "dir": "c2d",
+   "since": 1,
+   "members": {
+    "id": {
+     "type": "int",
+     "req": false,
+     "min": 0,
+     "max": 2147483647
+    },
+    "lo": {
+     "type": "int",
+     "req": false
+    },
+    "hi": {
+     "type": "int",
+     "req": false
+    },
+    "mode": {
+     "type": "int",
+     "req": false
+    },
+    "iv": {
+     "type": "int",
+     "req": false
+    }
+   },
+   "reply": [
+    "ack"
+   ]
+  },
+  "comp": {
+   "dir": "c2d",
+   "since": 1,
+   "members": {
+    "id": {
+     "type": "int",
+     "req": false,
+     "min": 0,
+     "max": 2147483647
+    },
+    "on": {
+     "type": "bool",
+     "req": false
+    },
+    "cyl": {
+     "type": "int",
+     "req": false
+    },
+    "thr": {
+     "type": "int",
+     "req": false
+    },
+    "peak": {
+     "type": "int",
+     "req": false
+    },
+    "dyn": {
+     "type": "bool",
+     "req": false
+    }
+   },
+   "reply": [
+    "ack"
+   ]
+  },
+  "capStart": {
+   "dir": "c2d",
+   "since": 1,
+   "members": {
+    "id": {
+     "type": "int",
+     "req": false,
+     "min": 0,
+     "max": 2147483647
+    },
+    "revs": {
+     "type": "int",
+     "req": false,
+     "min": 0
+    }
+   },
+   "reply": [
+    "ack"
+   ]
+  },
+  "capStop": {
+   "dir": "c2d",
+   "since": 1,
+   "members": {
+    "id": {
+     "type": "int",
+     "req": false,
+     "min": 0,
+     "max": 2147483647
+    }
+   },
+   "reply": [
+    "ack"
+   ]
+  },
+  "save": {
+   "dir": "c2d",
+   "since": 1,
+   "members": {
+    "id": {
+     "type": "int",
+     "req": false,
+     "min": 0,
+     "max": 2147483647
+    },
+    "key": {
+     "type": "string",
+     "req": true
+    },
+    "src": {
+     "type": "string",
+     "req": false
+    }
+   },
+   "reply": [
+    "ack"
+   ]
+  },
+  "ack": {
+   "dir": "d2c",
+   "since": 1,
+   "members": {
+    "id": {
+     "type": "int",
+     "req": false,
+     "min": 0,
+     "max": 2147483647
+    },
+    "ok": {
+     "type": "bool",
+     "req": true
+    },
+    "err": {
+     "type": "string",
+     "req": false
+    },
+    "off": {
+     "type": "int",
+     "req": false
+    },
+    "code": {
+     "type": "string",
+     "req": false,
+     "enum": [
+      "BAD_FRAME",
+      "UNKNOWN_VERB",
+      "BAD_ARGS",
+      "BAD_BASE64",
+      "BAD_RECORD",
+      "TOO_LARGE",
+      "BAD_KEY",
+      "NOT_FOUND",
+      "STORE_FULL",
+      "STORE_IO",
+      "STORE_DAMAGED",
+      "COMPILE",
+      "PERIOD_TOO_SHORT",
+      "NO_PROFILE",
+      "UNSUPPORTED",
+      "BUSY",
+      "QUEUE_FULL",
+      "TOO_MANY_EVENTS",
+      "PLAYER_LIMIT"
+     ],
+     "since": 2
+    },
+    "status": {
+     "type": "string",
+     "req": false,
+     "since": 2
+    },
+    "key": {
+     "type": "string",
+     "req": false,
+     "since": 2
+    },
+    "crc": {
+     "type": "int",
+     "req": false,
+     "since": 2
+    },
+    "len": {
+     "type": "int",
+     "req": false,
+     "since": 2
+    },
+    "gen": {
+     "type": "int",
+     "req": false,
+     "since": 2
+    },
+    "rec": {
+     "type": "base64",
+     "req": false,
+     "since": 2
+    },
+    "n": {
+     "type": "int",
+     "req": false,
+     "since": 2
+    },
+    "total": {
+     "type": "int",
+     "req": false,
+     "since": 2
+    },
+    "next": {
+     "type": "int",
+     "req": false,
+     "since": 2
+    },
+    "ecrc": {
+     "type": "int",
+     "req": false,
+     "since": 2
+    },
+    "events": {
+     "type": "int",
+     "req": false,
+     "since": 2
+    },
+    "cycle_deg": {
+     "type": "int",
+     "req": false,
+     "since": 2
+    },
+    "p0": {
+     "type": "int",
+     "req": false,
+     "since": 2
+    },
+    "p1": {
+     "type": "int",
+     "req": false,
+     "since": 2
+    },
+    "p2": {
+     "type": "int",
+     "req": false,
+     "since": 2
+    },
+    "applied": {
+     "type": "bool",
+     "req": false,
+     "since": 2
+    },
+    "scratch": {
+     "type": "bool",
+     "req": false,
+     "since": 2
+    },
+    "ch": {
+     "type": "int",
+     "req": false,
+     "since": 2
+    },
+    "units": {
+     "type": "int",
+     "req": false,
+     "since": 2
+    },
+    "ev": {
+     "type": "base64",
+     "req": false,
+     "since": 2
+    },
+    "player": {
+     "type": "string",
+     "req": false,
+     "enum": [
+      "events",
+      "table"
+     ],
+     "since": 2
+    },
+    "slots": {
+     "type": "int",
+     "req": false,
+     "since": 2
+    },
+    "q_units": {
+     "type": "int",
+     "req": false,
+     "since": 2
+    }
+   }
+  },
+  "tel": {
+   "dir": "d2c",
+   "since": 1,
+   "members": {
+    "rpm": {
+     "type": "int",
+     "req": true,
+     "volatile": true
+    },
+    "baseRpm": {
+     "type": "int",
+     "req": true,
+     "volatile": true
+    },
+    "run": {
+     "type": "bool",
+     "req": true,
+     "volatile": true
+    },
+    "pat": {
+     "type": "string",
+     "req": true,
+     "volatile": true
+    },
+    "deg": {
+     "type": "int",
+     "req": true,
+     "volatile": true
+    },
+    "mask": {
+     "type": "int",
+     "req": true,
+     "volatile": true
+    },
+    "inv": {
+     "type": "bool",
+     "req": true,
+     "volatile": true
+    },
+    "edge": {
+     "type": "int",
+     "req": true,
+     "volatile": true
+    },
+    "cycUs": {
+     "type": "int",
+     "req": true,
+     "volatile": true
+    },
+    "drop": {
+     "type": "int",
+     "req": true,
+     "volatile": true
+    },
+    "stall": {
+     "type": "int",
+     "req": false,
+     "volatile": true
+    }
+   }
+  },
+  "link": {
+   "dir": "d2c",
+   "since": 1,
+   "members": {
+    "mode": {
+     "type": "string",
+     "req": true,
+     "enum": [
+      "AP",
+      "STA",
+      "CONNECTING",
+      "DISCONNECTED"
+     ]
+    },
+    "ssid": {
+     "type": "string",
+     "req": true,
+     "volatile": true
+    },
+    "ip": {
+     "type": "string",
+     "req": true,
+     "volatile": true
+    },
+    "rssi": {
+     "type": "int",
+     "req": true,
+     "volatile": true
+    },
+    "mdns": {
+     "type": "string",
+     "req": true
+    },
+    "appw": {
+     "type": "string",
+     "req": false,
+     "volatile": true
+    }
+   }
+  },
+  "catBegin": {
+   "dir": "d2c",
+   "since": 1,
+   "members": {
+    "n": {
+     "type": "int",
+     "req": true,
+     "min": 0,
+     "volatile": true
+    }
+   }
+  },
+  "pat": {
+   "dir": "d2c",
+   "since": 1,
+   "members": {
+    "tier": {
+     "type": "string",
+     "req": true,
+     "enum": [
+      "builtin",
+      "user"
+     ]
+    },
+    "i": {
+     "type": "int",
+     "req": true
+    },
+    "key": {
+     "type": "string",
+     "req": true
+    },
+    "name": {
+     "type": "string",
+     "req": true
+    },
+    "deg": {
+     "type": "int",
+     "req": true
+    },
+    "mask": {
+     "type": "int",
+     "req": true
+    },
+    "slots": {
+     "type": "int",
+     "req": true
+    }
+   }
+  },
+  "catEnd": {
+   "dir": "d2c",
+   "since": 1,
+   "members": {}
+  },
+  "scanRes": {
+   "dir": "d2c",
+   "since": 1,
+   "members": {
+    "nets": {
+     "type": "array",
+     "req": true,
+     "volatile": true
+    }
+   }
+  },
+  "caps": {
+   "dir": "d2c",
+   "since": 2,
+   "members": {
+    "id": {
+     "type": "int",
+     "req": false,
+     "min": 0,
+     "max": 2147483647
+    },
+    "proto": {
+     "type": "int",
+     "req": true,
+     "min": 2
+    },
+    "proto_min": {
+     "type": "int",
+     "req": true
+    },
+    "proto_max": {
+     "type": "int",
+     "req": true
+    },
+    "fw": {
+     "type": "string",
+     "req": true,
+     "volatile": true
+    },
+    "board": {
+     "type": "string",
+     "req": true,
+     "enum": [
+      "host_sim",
+      "jc4827w543",
+      "waveshare_p4_10in"
+     ]
+    },
+    "player": {
+     "type": "string",
+     "req": true,
+     "enum": [
+      "events",
+      "table"
+     ]
+    },
+    "ui_class": {
+     "type": "string",
+     "req": true,
+     "enum": [
+      "headless",
+      "compact",
+      "expanded"
+     ]
+    },
+    "transports": {
+     "type": "array",
+     "req": true
+    },
+    "max_line": {
+     "type": "int",
+     "req": true
+    },
+    "limits": {
+     "type": "object",
+     "req": true
+    },
+    "features": {
+     "type": "object",
+     "req": true
+    },
+    "verbs": {
+     "type": "array",
+     "req": true
+    }
+   }
+  },
+  "prof": {
+   "dir": "d2c",
+   "since": 2,
+   "members": {
+    "id": {
+     "type": "int",
+     "req": true,
+     "min": 0,
+     "max": 2147483647
+    },
+    "i": {
+     "type": "int",
+     "req": true,
+     "min": 0
+    },
+    "key": {
+     "type": "string",
+     "req": true
+    },
+    "name": {
+     "type": "string",
+     "req": true
+    },
+    "len": {
+     "type": "int",
+     "req": true
+    },
+    "crc": {
+     "type": "int",
+     "req": true
+    }
+   }
+  },
+  "profile.put": {
+   "dir": "c2d",
+   "since": 2,
+   "members": {
+    "id": {
+     "type": "int",
+     "req": true,
+     "min": 0,
+     "max": 2147483647
+    },
+    "rec": {
+     "type": "base64",
+     "req": true
+    }
+   },
+   "reply": [
+    "ack"
+   ]
+  },
+  "profile.get": {
+   "dir": "c2d",
+   "since": 2,
+   "members": {
+    "id": {
+     "type": "int",
+     "req": true,
+     "min": 0,
+     "max": 2147483647
+    },
+    "key": {
+     "type": "string",
+     "req": true
+    }
+   },
+   "reply": [
+    "ack"
+   ]
+  },
+  "profile.list": {
+   "dir": "c2d",
+   "since": 2,
+   "members": {
+    "id": {
+     "type": "int",
+     "req": true,
+     "min": 0,
+     "max": 2147483647
+    },
+    "from": {
+     "type": "int",
+     "req": false,
+     "min": 0
+    },
+    "max": {
+     "type": "int",
+     "req": false,
+     "min": 1
+    }
+   },
+   "reply": [
+    "prof",
+    "ack"
+   ]
+  },
+  "profile.delete": {
+   "dir": "c2d",
+   "since": 2,
+   "members": {
+    "id": {
+     "type": "int",
+     "req": true,
+     "min": 0,
+     "max": 2147483647
+    },
+    "key": {
+     "type": "string",
+     "req": true
+    }
+   },
+   "reply": [
+    "ack"
+   ]
+  },
+  "profile.apply": {
+   "dir": "c2d",
+   "since": 2,
+   "members": {
+    "id": {
+     "type": "int",
+     "req": true,
+     "min": 0,
+     "max": 2147483647
+    },
+    "rec": {
+     "type": "base64",
+     "req": false
+    },
+    "key": {
+     "type": "string",
+     "req": false
+    }
+   },
+   "reply": [
+    "ack"
+   ]
+  },
+  "profile.status": {
+   "dir": "c2d",
+   "since": 2,
+   "members": {
+    "id": {
+     "type": "int",
+     "req": true,
+     "min": 0,
+     "max": 2147483647
+    }
+   },
+   "reply": [
+    "ack"
+   ]
+  },
+  "profile.compile": {
+   "dir": "c2d",
+   "since": 2,
+   "members": {
+    "id": {
+     "type": "int",
+     "req": true,
+     "min": 0,
+     "max": 2147483647
+    },
+    "rec": {
+     "type": "base64",
+     "req": false
+    },
+    "key": {
+     "type": "string",
+     "req": false
+    },
+    "from": {
+     "type": "int",
+     "req": false,
+     "min": 0
+    },
+    "max": {
+     "type": "int",
+     "req": false,
+     "min": 1
+    }
+   },
+   "reply": [
+    "ack"
+   ]
+  },
+  "phase.set": {
+   "dir": "c2d",
+   "since": 2,
+   "members": {
+    "id": {
+     "type": "int",
+     "req": true,
+     "min": 0,
+     "max": 2147483647
+    },
+    "ch": {
+     "type": "int",
+     "req": true,
+     "min": 0,
+     "max": 2
+    },
+    "units": {
+     "type": "int",
+     "req": true,
+     "min": 0,
+     "max": 65535
+    }
+   },
+   "reply": [
+    "ack"
+   ]
+  }
+ }
+}

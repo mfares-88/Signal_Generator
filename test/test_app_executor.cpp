@@ -429,6 +429,36 @@ int main() {
   { Rig r; r.f.stored_src = std::string(10, 'z'); Command c{}; c.type = CmdType::LoadStored; c.u.text = "my"; r.run(c, nullptr);
     CHECK(strlen(r.f.abuf) == 10); CHECK(kDslSourceCap == 2048); }
 
+
+  // ---- cycle 20: profile calls and network commands (plan 20 §6.1 rules 4-5) ----
+  { Rig r; ProfileCall pc{}; Command c{}; c.type = CmdType::ProfilePut; c.u.prof = &pc; CallResult res{CallStatus::Ok, nullptr};
+    r.run(c, &res);   // no ProfileOps: Unsupported, nothing else is called
+    eq("ProfilePut without ProfileOps", r.f.log, "");
+    CHECK(res.status == CallStatus::Unsupported && pc.err == ProfErr::Unsupported && res.text == nullptr); }
+  { const CmdType all[5] = {CmdType::ProfilePut, CmdType::ProfileGet, CmdType::ProfileDelete, CmdType::ProfileApply, CmdType::PhaseSet};
+    for (CmdType t : all) { Rig r; ProfileCall pc{}; Command c{}; c.type = t; c.u.prof = &pc; CallResult res{CallStatus::Ok, nullptr};
+      r.run(c, &res); CHECK(res.status == CallStatus::Unsupported && pc.err == ProfErr::Unsupported); } }
+  { Rig r; ProfileCall pc{}; Command c{}; c.type = CmdType::ProfileGet; c.u.prof = &pc;
+    r.run(c, nullptr); CHECK(pc.err == ProfErr::Unsupported); }   // a null result pointer is allowed
+  { struct Seen { CmdType t; ProfileCall* c; int n; } seen{CmdType::SetRpm, nullptr, 0};
+    Rig r; r.p.profile = ProfileOps{&seen, [](void* ctx, CmdType t, ProfileCall* call) {
+      Seen* s = static_cast<Seen*>(ctx); s->t = t; s->c = call; ++s->n; call->err = ProfErr::NotFound; call->crc = 77; }};
+    ProfileCall pc{}; Command c{}; c.type = CmdType::ProfileApply; c.u.prof = &pc; CallResult res{CallStatus::Undelivered, nullptr};
+    r.run(c, &res);   // with ProfileOps: forwarded once, the call carries the answer, the status is Ok
+    eq("ProfileApply forwarded", r.f.log, "");
+    CHECK(seen.n == 1 && seen.t == CmdType::ProfileApply && seen.c == &pc);
+    CHECK(res.status == CallStatus::Ok && pc.err == ProfErr::NotFound && pc.crc == 77); }
+  { struct Seen { int n; } seen{0};
+    Rig r; r.p.profile = ProfileOps{&seen, [](void* ctx, CmdType, ProfileCall*) { ++static_cast<Seen*>(ctx)->n; }};
+    Command c{}; c.type = CmdType::PhaseSet; c.u.prof = nullptr; CallResult res{CallStatus::Ok, nullptr};
+    r.run(c, &res);   // a null call pointer is never forwarded
+    CHECK(seen.n == 0 && res.status == CallStatus::Undelivered); }
+  { Rig r; Command c{}; c.type = CmdType::NetForget; r.run(c, nullptr);   // no NetOps, no OwnerOps members: Unsupported or Busy, no port call
+    eq("NetForget without NetOps", r.f.log, "");
+    CHECK(r.x.net.link.busy == 0 && r.x.net.link.last_err == NetErr::Unsupported); }
+  { Rig r; Command c{}; c.type = CmdType::LinkReport; r.run(c, nullptr); r.tick();
+    CHECK(r.f.log.find("o.") == std::string::npos); }   // null take/publish members: no call, no crash
+
   printf("checks=%d fail=%d\n", g_checks, g_fail);
   return g_fail ? 1 : 0;
 }

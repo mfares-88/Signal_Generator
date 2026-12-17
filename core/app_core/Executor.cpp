@@ -5,6 +5,7 @@
 // log lines. Proof: test_app_executor (rows) and test_app_executor_diff (seeded streams).
 // Plain C++17, no platform name, no static or global state: the state is the caller's Exec.
 #include "app_core/Executor.h"
+#include "app_core/NetExec.h"
 
 #include <string.h>
 
@@ -628,6 +629,7 @@ void execInit(Exec* x) {
   memset(x, 0, sizeof(*x));
   x->cfg_rpm = 1000;
   x->saved_shape = SavedShape{0, -1};
+  linkInit(&x->net.link);
 }
 
 void execLoad(Exec* x, const ExecPorts& p, const Settings& loaded) {
@@ -637,7 +639,27 @@ void execLoad(Exec* x, const ExecPorts& p, const Settings& loaded) {
 
 void execBoot(Exec* x, const ExecPorts& p, const Settings& loaded) { Run{*x, p}.boot(loaded); }
 
-void execTick(Exec* x, const ExecPorts& p) { Run{*x, p}.tick(); }
+void execTick(Exec* x, const ExecPorts& p) {
+  Run{*x, p}.tick();
+  netExecTick(&x->net, p);
+}
+
+namespace {
+// cycle 20: a profile call. Without ProfileOps (the firmware today) every one answers Unsupported.
+void profileCall(const ExecPorts& p, const Command& c, CallResult* result) {
+  ProfileCall* call = c.u.prof;
+  CallStatus st = CallStatus::Ok;
+  if (!call) {
+    st = CallStatus::Undelivered;
+  } else if (!p.profile.exec) {
+    call->err = ProfErr::Unsupported;
+    st = CallStatus::Unsupported;
+  } else {
+    p.profile.exec(p.profile.ctx, c.type, call);
+  }
+  if (result) { result->status = st; result->text = nullptr; }
+}
+}  // namespace
 
 void execCommand(Exec* x, const ExecPorts& p, const Command& c, CallResult* result) {
   const Run r{*x, p};
@@ -671,6 +693,23 @@ void execCommand(Exec* x, const ExecPorts& p, const Command& c, CallResult* resu
     case CmdType::SaveSettings:  r.saveSettings(result); break;
     case CmdType::ReadUserDsl:   r.readUserDsl(c.u.read, result); break;
     case CmdType::DeleteUser:    r.deleteUser(c.u.name, result); break;
+    case CmdType::NetJoin:
+    case CmdType::NetForget:
+    case CmdType::NetApPassNew:
+    case CmdType::NetApPassSet:
+    case CmdType::NetScan:
+    case CmdType::LinkReport:
+    case CmdType::NetScanReport:
+    case CmdType::NetRetry:
+      netExecCommand(&x->net, p, c);
+      break;
+    case CmdType::ProfilePut:
+    case CmdType::ProfileGet:
+    case CmdType::ProfileDelete:
+    case CmdType::ProfileApply:
+    case CmdType::PhaseSet:
+      profileCall(p, c, result);
+      break;
   }
 }
 

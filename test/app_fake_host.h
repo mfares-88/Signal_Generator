@@ -55,6 +55,27 @@ inline std::string cmdText(const app::Command& c) {
     case CmdType::SaveSettings:  return "savesettings";
     case CmdType::ReadUserDsl:   return std::string("readdsl ") + c.u.read.name;
     case CmdType::DeleteUser:    return std::string("delete ") + c.u.name;
+    case CmdType::SelectSaved:
+    case CmdType::LoadStored:    break;   // text "?" as before cycle 20
+    // cycle 20: never print a text that may be a password (D-W14); lengths only.
+    case CmdType::NetJoin:
+      snprintf(b, sizeof b, "netjoin ssid_len=%u pass_len=%u",
+               (unsigned)(c.u.net.ssid ? strlen(c.u.net.ssid) : 0), (unsigned)(c.u.net.pass ? strlen(c.u.net.pass) : 0));
+      return b;
+    case CmdType::NetForget:     return "netforget";
+    case CmdType::NetApPassNew:  return "netappassnew";
+    case CmdType::NetApPassSet:
+      snprintf(b, sizeof b, "netappassset len=%u", (unsigned)(c.u.text ? strlen(c.u.text) : 0));
+      return b;
+    case CmdType::NetScan:       return "netscan";
+    case CmdType::LinkReport:    return "linkreport";
+    case CmdType::NetScanReport: return "netscanreport";
+    case CmdType::ProfilePut:    return "profileput";
+    case CmdType::ProfileGet:    return "profileget";
+    case CmdType::ProfileDelete: return "profiledelete";
+    case CmdType::ProfileApply:  return "profileapply";
+    case CmdType::PhaseSet:      return "phaseset";
+    case CmdType::NetRetry:      return "netretry";
   }
   return "?";
 }

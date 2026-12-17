@@ -14,6 +14,8 @@
 #include "app_core/AppState.h"
 #include "app_core/Command.h"
 #include "app_core/Engine.h"
+#include "app_core/Net.h"
+#include "app_core/ProfileCmd.h"
 #include "app_core/Saved.h"
 
 namespace app {
@@ -150,6 +152,13 @@ struct OwnerOps {       // bound to app_bus_owner forwards
   // cycle 17. A text the executor owns and frees with textFree. nullptr (the result, or the
   // member): out of memory.
   char* (*textAlloc)(void* ctx, size_t bytes);
+  // cycle 20 (plan 20 §6.2). Last members, so positional initialisers that stop at textAlloc
+  // still compile and leave these null; the executor tests each for null before use.
+  // true: a waiting report was moved to *out (the bus keeps no copy).
+  bool (*takeLinkReport)(void* ctx, LinkReport* out) = nullptr;
+  bool (*takeNetScan)(void* ctx, NetScan* out) = nullptr;
+  void (*publishLink)(void* ctx, const LinkState& s) = nullptr;   // the bus sets generation
+  void (*publishScan)(void* ctx, const NetScan& s) = nullptr;     // the bus sets generation
 };
 
 struct UiSink {         // bound to ui_update_* thunks
@@ -218,6 +227,8 @@ struct ExecPorts {
   UiSink      ui;
   LogOps      log;
   DiagOps     diag;
+  NetOps      net{};       // cycle 20: null request = no WiFi control in this build
+  ProfileOps  profile{};   // cycle 20: null exec = no profile library (Unsupported)
 };
 
 // ---- the executor's own state ---------------------------------------------------------------------
@@ -242,6 +253,7 @@ struct Exec {
   uint32_t    rej_reported;
   uint32_t    rej_last_ms;
   bool        rej_ever_reported;
+  NetState    net;              // cycle 20: LinkState and NetScan kept by the owner (NetExec.cpp)
 };
 
 // Resets every field to the manager's initial value: cfg_rpm 1000, pattern_idx 0, saved_shape
