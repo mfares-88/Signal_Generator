@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Cycle 20 acceptance checks (plan 20 rev 3, sections 8 and 20). The commands live here so that nothing is
+# Cycle 20 acceptance checks (plan 20 rev 4, sections 8, 20 and 21). The commands live here so that nothing is
 # copied out of a markdown table.
 #
 #   acceptance.sh <ID> [REF]             run one check; prints its output lines, then "count=<n>" or key=value lines
@@ -72,8 +72,11 @@ PROFILE_CALLS="ProfilePut ProfileGet ProfileDelete ProfileApply PhaseSet"
 RE_LOGCALL='(Serial\.(printf|print|println|write)|log_[eiwdv]|genLog|ESP_LOG[EWIDV]|ESP_EARLY_LOG[EWIDV]|LV_LOG(_TRACE|_INFO|_WARN|_ERROR|_USER)?|\blv_log[a-z_]*|\bprintf|\bputs|\bfprintf|\blog|\blogText|\buiError|\bui_show_error|\.error|\.line)[[:space:]]*\('
 RE_PWIDENT='[a-z0-9_]*(pass|appw|psk|secret|entropy|sta_?ssid)[a-z0-9_]*|\b(pw|rnd)\b|\bu\.net\b|net(join|appass)[a-z]*'   # used with grep -i
 RE_PRIVATE_IP='^(10\.[0-9]+\.[0-9]+\.[0-9]+|172\.(1[6-9]|2[0-9]|3[01])\.[0-9]+\.[0-9]+|192\.168\.[0-9]+\.[0-9]+)$'
+RE_BUSY_RELEASE='s_net_busy[[:space:]]*(\.[[:space:]]*(store[[:space:]]*\([[:space:]]*false|clear[[:space:]]*\()|=[[:space:]]*false)'
+RE_BUSY_PLAINSET='s_net_busy[[:space:]]*(\.[[:space:]]*store[[:space:]]*\([[:space:]]*true|=[[:space:]]*true)'
+RE_RECONNECT='WiFi\.reconnect[[:space:]]*\(|\besp_wifi_connect[[:space:]]*\('
 RE_BUSY_XCHG='\.exchange[[:space:]]*\([[:space:]]*true|test_and_set[[:space:]]*\(|__atomic_test_and_set[[:space:]]*\('
-RE_OWN_TIMING='\bk(StaJoin|StaRetry|StaRetryAuth|StaLostGrace|ApLinger|ScanSaved|ScanAll)Ms[[:space:]]*='  
+RE_OWN_TIMING='\bk(StaJoin|StaRetry|StaRetryAuth|StaLostGrace|StaRejoinPause|ApLinger|ApIdleOff|ScanSaved|ScanAll|LeaveWait)Ms[[:space:]]*='  
 # Values that must never be in a log, a capture or a report.
 RE_OLDPW='siggen-[0-9A-Fa-f]{8}\b'
 RE_NEWPW_RAW='[0-9a-hjkmnp-tv-z]{4}-[0-9a-hjkmnp-tv-z]{4}-[0-9a-hjkmnp-tv-z]{4}'
@@ -162,23 +165,36 @@ ini_diff() { # stdin: a diff of platformio.ini; only the build_src_filter line m
        /^\+/ { a++; if ($0 ~ /^\+[[:space:]]*build_src_filter[[:space:]]*=/) f++; else o++ }
        /^-/  { d++; if ($0 ~ /^-[[:space:]]*build_src_filter[[:space:]]*=/) f++; else o++ }
        END { print "ini_added=" a + 0; print "ini_removed=" d + 0; print "ini_filter_lines=" f + 0; print "ini_other_lines=" o + 0 }'; }
-bench_n() { # <capture>: the WiFi mode history and the memory figures of the [wifi_link] lines (plan 20.3.5); numbers and mode names only
+bench_n() { # <capture>: the WiFi history and the memory figures of the [wifi_link] lines (plan 21.4); numbers and names of modes only.
+  # free_int is the value at the moment of a line; low_int is the lowest value since boot, so its minimum over a capture is the
+  # worst case of every boot in it, and it is filed under the mode of the line that first showed it.
   awk '
     function val(k,   i, kv) { for (i = 1; i <= NF; i++) { split($i, kv, "="); if (kv[1] == k) return kv[2] } return "" }
-    function low(cur, v) { return (cur == "" || v + 0 < cur + 0) ? v : cur }
+    function low(cur, v) { return (v == "") ? cur : ((cur == "" || v + 0 < cur + 0) ? v : cur) }
+    function show(v) { return v == "" ? "NONE" : v }
     /\[wifi_link\] link:/ { m = val("mode"); if (m != last) { modes = modes (modes == "" ? "" : ",") m; last = m }
                             reason = val("reason"); ap = val("ap"); if (m == "Sta" && first == "") first = val("t") }
-    /\[wifi_link\] mem:/  { m = val("mode"); v = val("min_int"); s = val("stack_free")
-                            if (m == "Sta") ms = low(ms, v); else if (m == "Fallback") mf = low(mf, v); else if (m == "Ap") ma = low(ma, v)
-                            st = low(st, s) }
-    /\[wifi_link\] retry:/ { r++; if (val("found") == "1") rf++ }
-    /\[wifi_link\] join:/  { j++ }
+    /\[wifi_link\] mem:/  { n++; m = val("mode"); t = val("t") + 0; cnt[m]++; fm[m] = low(fm[m], val("free_int"))
+                            l = val("low_int"); if (l != "" && (lmin == "" || l + 0 < lmin + 0)) { lmin = l; lmode = m }
+                            if (pt != "" && t >= pt && t - pt > gap) gap = t - pt
+                            pt = t; st = low(st, val("stack_free")); ms = low(ms, val("mgr_stack_free")) }
+    /\[wifi_link\] retry:/ { r++; if (val("found") == "1") rf++
+                             if (val("scan") == "ok") { so++; rm = low(rm, val("ms")) } else if (val("scan") == "fail") sf++ }
+    /\[wifi_link\] join:/  { j++; jo[val("origin")]++ }
+    /\[wifi_link\] creds:/ && /committed/ { cc++ }
+    /\[wifi_link\] evq:/   { d = val("dropped") + 0; if (d > ed) ed = d }
     /SoftAP up/ { sa++ }
     /\[wifi_link\]/ && /ssid=/ && !/SoftAP/ { names++ }
-    END { print "modes=" (modes == "" ? "NONE" : modes); print "reason_last=" (reason == "" ? "NONE" : reason); print "ap_last=" (ap == "" ? "NONE" : ap)
-          print "first_sta_ms=" (first == "" ? "NONE" : first); print "retry_lines=" r + 0; print "retry_found=" rf + 0; print "join_starts=" j + 0
-          print "min_int_sta=" (ms == "" ? "NONE" : ms); print "min_int_fallback=" (mf == "" ? "NONE" : mf); print "min_int_ap=" (ma == "" ? "NONE" : ma)
-          print "stack_free_min=" (st == "" ? "NONE" : st); print "softap_lines=" sa + 0; print "sta_name_prints=" names + 0 }' "$1"; }
+    END { print "modes=" show(modes); print "reason_last=" show(reason); print "ap_last=" show(ap); print "first_sta_ms=" show(first)
+          print "retry_lines=" r + 0; print "retry_found=" rf + 0; print "retry_scan_ok=" so + 0; print "retry_scan_fail=" sf + 0; print "retry_ms_min=" show(rm)
+          print "join_starts=" j + 0
+          split("boot rejoin retry lcd provision return", o, " "); for (i = 1; i <= 6; i++) print "join_" o[i] "=" jo[o[i]] + 0
+          print "creds_commits=" cc + 0; print "evq_dropped=" ed + 0
+          print "mem_lines=" n + 0; print "mem_lines_sta=" cnt["Sta"] + 0; print "mem_lines_fallback=" cnt["Fallback"] + 0; print "mem_lines_ap=" cnt["Ap"] + 0
+          print "mem_max_gap_ms=" (n > 1 ? gap + 0 : "NONE")
+          print "free_int_min_sta=" show(fm["Sta"]); print "free_int_min_fallback=" show(fm["Fallback"]); print "free_int_min_ap=" show(fm["Ap"])
+          print "low_int_min=" show(lmin); print "low_int_min_mode=" show(lmode)
+          print "stack_free_min=" show(st); print "mgr_stack_free_min=" show(ms); print "softap_lines=" sa + 0; print "sta_name_prints=" names + 0 }' "$1"; }
 net1() { # <ip> [port]: protocol-1 greeting and hello over raw TCP; prints flags and the mode text only (the frame holds the network name)
   node -e '
     const net = require("net"); const [host, port] = process.argv.slice(1); let buf = "", frames = [], sent = false, done = false;
@@ -347,12 +363,12 @@ case "$id" in
        run_test test_app_net_exec 'merge_cases|busy_writers|pickup_timeout_cases|run_timeout_cases|late_result_kept|take_before_timeout|scan_before_done|forget_while_busy_sent|unavailable_request_calls|refused_while_busy'
        run_test test_app_net_secrets 'sentinel_checks|sentinel_leaks|unwiped_frees' ;;
   N.2) # the WiFi state machine: station first, SoftAP fallback, bounded joins, forget preempts (plan 20.3.2; after --logic)
-       run_test test_app_net_fsm 'fsm_cases|boot_nocreds|boot_creds_ok|boot_creds_absent|boot_creds_wrong|router_off|router_on|retry_postponed|join_ok|join_fail_returns|provision_join_bounded|provision_then_request|forget_preempts|scan_action_order|sticky_done|radio_failed|illegal_actions' ;;
+       run_test test_app_net_fsm 'fsm_cases|boot_nocreds|boot_creds_ok|boot_creds_absent|boot_creds_wrong|router_off|router_off_repeated|router_on|reason_201|reason_200|reason_15|fallback_no_auto_join|retry_postponed|retry_now_overrides|retry_now_completes|join_ok|join_second_net_from_sta|join_fail_returns|join_from_fallback_ap_stays|commit_only_current|provision_commit_on_gotip|provision_join_bounded|provision_then_request|stale_gotip_dropped|stale_lost_dropped|leave_after_join_ignored|sta_ap_off_after_client|scan_frame_releases|scan_start_failed|scan_timeout|scan_during_bg_scan|scan_action_order|forget_preempts|sticky_done|radio_failed|busy_stuck_cases|illegal_actions' ;;
 
   # ---- L2: record store (the tests print these lines; loop C must have built them) ----
   T.1) run_test test_rec_store_io 'io_cases|io_index_leaks|io_size_restored|compact_nospace'
        run_test test_rec_store_powercut 'powercut_cases|third_state|header_cut_cases|header_bad_with_data|header_bad_no_data|header_newer_version|compact_cut_cases' ;;
-  T.2) run_test test_rec_store_fill 'fill_records|fill_bytes|reopen_equal|overflow_code|fill_large_records|idx_overflow|idx_overflow_compact' ;;
+  T.2) run_test test_rec_store_fill 'fill_records|fill_bytes|reopen_equal|overflow_code|fill_large_records|idx_overflow|idx_overflow_compact|list_file_reads' ;;
 
   # ---- L3: the new core units compiled for the S3, not linked (plan D-L8) ----
   X.1) if ! command -v xtensa-esp-elf-g++ >/dev/null 2>&1; then echo "NO-TOOL xtensa-esp-elf-g++"; else
@@ -462,13 +478,23 @@ case "$id" in
        echo "calltype_report=$(printf '%s\n' "$b" | grep -oE 'CmdType::(LinkReport|NetScanReport|NetJoin|NetForget|NetApPassNew|NetApPassSet|NetScan)\b' | wc -l)"
        # m4: one test-and-set for the busy flag, used by the request path, provision and scan
        n=0; for f in $WLINK $WL/link_sessions.cpp; do n=$((n + $(hits "$f" "$RE_BUSY_XCHG"))); done; echo "busy_exchange_sites=$n"
-       echo "try_acquire_refs=$(hits $WLINK '\bnetBusyTryAcquire[[:space:]]*\(')" ;;
+       echo "try_acquire_refs=$(hits $WLINK '\bnetBusyTryAcquire[[:space:]]*\(')"
+       # rev 4 (R3-3): the flag is cleared at one place, the handling of kActReleaseBusy, and set nowhere but in the exchange
+       n=0; q=0; for f in $WLINK $WL/link_sessions.cpp; do n=$((n + $(hits "$f" "$RE_BUSY_RELEASE"))); q=$((q + $(hits "$f" "$RE_BUSY_PLAINSET"))); done
+       echo "busy_release_sites=$n"; echo "busy_plain_sets=$q"; echo "release_action_refs=$(hits $WLINK '\bkActReleaseBusy\b')" ;;
   W.13) # wifi_link is the driver of app::NetFsm and prints the contracted lines (plan 20.3.2, 20.3.5)
        echo "fsm_step_calls=$(hits $WLINK '\bnetFsmStep[[:space:]]*\(')"
        echo "fsm_fill_calls=$(hits $WLINK '\bnetFsmFill[[:space:]]*\(')"
        echo "own_timing_consts=$(hits $WLINK "$RE_OWN_TIMING")"
        echo "sta_field_lines=$(grep -cE 'sta=(<set>|%s)' $WLINK)"
-       for k in link mem retry join; do echo "${k}_lines=$(grep -cF "[wifi_link] $k:" $WLINK)"; done ;;
+       for k in link mem retry join creds evq; do echo "${k}_lines=$(grep -cF "[wifi_link] $k:" $WLINK)"; done
+       # rev 4 (R3-1, R3-7): the machine owns every connection attempt; events travel in one ordered queue
+       echo "auto_reconnect_off=$(hits $WLINK 'setAutoReconnect[[:space:]]*\([[:space:]]*false[[:space:]]*\)')"
+       echo "auto_reconnect_on=$(hits $WLINK 'setAutoReconnect[[:space:]]*\([[:space:]]*true[[:space:]]*\)')"
+       echo "reconnect_calls=$(hits $WLINK "$RE_RECONNECT")"
+       echo "begin_sites=$(hits $WLINK 'WiFi\.begin[[:space:]]*\(')"
+       echo "event_flags=$(hits $WLINK '\bs_evt(GotIp|StaDiscon)\b')"
+       if fn_body $WLINK 'void onWifiEvent(' | nocomment | grep -qE '\bxQueueSend(ToBack)?[[:space:]]*\('; then echo "event_queue=1"; else echo "event_queue=0"; fi ;;
   FW.1) # the second caller of the bus has its own semaphore; call() is untouched (plan 20.3.4)
        echo "decl=$(nocomment ports/AppBus.h | grep -cE '\bbool[[:space:]]+callFromLink[[:space:]]*\(')"
        if [ "$(grep -cE '\bs_link_call_done\b' $BUS_CPP)" -ge 2 ]; then echo "link_sem_distinct=1"; else echo "link_sem_distinct=0"; fi
@@ -832,26 +858,58 @@ open(sys.argv[1], "wb").write(bytes(pg) + b"\xff" * 4096)' "$t/nvs.bin"
     ctl ip.172          "$RE_PRIVATE_IP" '172.20.3.4'
     neg ip.public       "$RE_PRIVATE_IP" '8.8.8.8'
     neg ip.172.out      "$RE_PRIVATE_IP" '172.32.0.1'
+    ctl release.store   "$RE_BUSY_RELEASE" '    if (acts & app::kActReleaseBusy) s_net_busy.store(false);'
+    ctl release.assign  "$RE_BUSY_RELEASE" '  s_net_busy = false;'
+    neg release.read    "$RE_BUSY_RELEASE" '  if (s_net_busy.load() == false) return;'
+    ctl plainset.store  "$RE_BUSY_PLAINSET" '  s_net_busy.store(true);'
+    neg plainset.xchg   "$RE_BUSY_PLAINSET" '  if (s_net_busy.exchange(true)) return false;'
+    ctl reconnect.wifi  "$RE_RECONNECT" '  WiFi.reconnect();'
+    ctl reconnect.idf   "$RE_RECONNECT" '  esp_wifi_connect();'
+    neg reconnect.begin "$RE_RECONNECT" '  WiFi.begin(ssid, pass);'
+    neg reconnect.auto  "$RE_RECONNECT" '  WiFi.setAutoReconnect(false);'
+    src evq.cpp 'void onWifiEvent(arduino_event_id_t event, arduino_event_info_t info) {' '  Rec r{event, info.wifi_sta_disconnected.reason, s_tag, millis()};' '  if (xQueueSend(s_evq, &r, 0) != pdTRUE) s_evq_dropped++;' '}'
+    eqv evq.handler "$(fn_body "$t/evq.cpp" 'void onWifiEvent(' | grep -cE '\bxQueueSend(ToBack)?[[:space:]]*\(')" 1
+    eqv evq.base.flags "$([ "$(git show "$BASE:$WLINK" | grep -cE '\bs_evt(GotIp|StaDiscon)\b')" -gt 0 ] && echo present)" present
+    ctl timing.own.r4   "$RE_OWN_TIMING" 'constexpr uint32_t kApIdleOffMs = 10000;'
     ctl xchg.atomic     "$RE_BUSY_XCHG" '  if (s_net_busy.exchange(true)) return false;'
     neg xchg.load       "$RE_BUSY_XCHG" '  if (s_net_busy.load()) return false; s_net_busy.store(true);'
     ctl timing.own      "$RE_OWN_TIMING" 'constexpr uint32_t kStaJoinMs     = 15000;  // STA join timeout'
     neg timing.core     "$RE_OWN_TIMING" '  if (now - t0 > app::kStaJoinMs) fail();'
     src cap.log '[boot] === ESP32-S3 Signal Generator ===' '[LittleFS] mounted: total=1048576 used=40960' \
-      '[wifi_link] link: t=900 mode=Connecting ap=off reason=None ip=- sta=<set>' '[wifi_link] join: t=905 origin=boot' \
-      '[wifi_link] link: t=4200 mode=Sta ap=off reason=None ip=192.168.1.57 sta=<set>' '[wifi_link] mem: t=4300 mode=Sta ev=mode free_int=91000 min_int=88000 stack_free=5200 psram_free=7900000' \
-      '[wifi_link] link: t=90000 mode=Disconnected ap=off reason=None ip=- sta=<set>' '[wifi_link] link: t=110100 mode=Fallback ap=on reason=LinkLost ip=192.168.4.1 sta=<set>' \
-      '[wifi_link] SoftAP up : ssid="SignalGen-XXXX" pass=<set> ip=192.168.4.1 tcp=3333' '[wifi_link] mem: t=110200 mode=Fallback ev=mode free_int=70000 min_int=61000 stack_free=4800 psram_free=7900000' \
-      '[wifi_link] retry: t=140100 found=0' '[wifi_link] retry: t=170100 found=1' '[wifi_link] join: t=170200 origin=retry' \
-      '[wifi_link] link: t=173000 mode=Sta ap=on reason=None ip=192.168.1.57 sta=<set>' '[wifi_link] mem: t=173100 mode=Sta ev=mode free_int=80000 min_int=59000 stack_free=4700 psram_free=7900000'
+      '[wifi_link] link: t=900 mode=Connecting ap=off reason=None ip=- sta=<set>' '[wifi_link] join: t=905 id=1 origin=boot' \
+      '[wifi_link] link: t=4200 mode=Sta ap=off reason=None ip=192.168.1.57 sta=<set>' \
+      '[wifi_link] mem: t=4300 mode=Sta ev=mode free_int=91000 low_int=88000 big_int=60000 stack_free=5200 mgr_stack_free=6100 psram_free=7900000' \
+      '[wifi_link] mem: t=14300 mode=Sta ev=tick free_int=90500 low_int=88000 big_int=60000 stack_free=5200 mgr_stack_free=6000 psram_free=7900000' \
+      '[wifi_link] link: t=90000 mode=Disconnected ap=off reason=None ip=- sta=<set>' '[wifi_link] join: t=90010 id=2 origin=rejoin' \
+      '[wifi_link] link: t=110100 mode=Fallback ap=on reason=LinkLost ip=192.168.4.1 sta=<set>' \
+      '[wifi_link] SoftAP up : ssid="SignalGen-XXXX" pass=<set> ip=192.168.4.1 tcp=3333' \
+      '[wifi_link] mem: t=110200 mode=Fallback ev=mode free_int=70000 low_int=61000 big_int=40000 stack_free=4800 mgr_stack_free=6000 psram_free=7900000' \
+      '[wifi_link] mem: t=120200 mode=Fallback ev=tick free_int=66000 low_int=58500 big_int=40000 stack_free=4800 mgr_stack_free=6000 psram_free=7900000' \
+      '[wifi_link] retry: t=140100 scan=ok ms=1480 found=0' '[wifi_link] retry: t=170100 scan=ok ms=1310 found=1' '[wifi_link] retry: t=170150 scan=fail ms=0 found=0' \
+      '[wifi_link] join: t=170200 id=3 origin=retry' '[wifi_link] creds: t=171000 committed id=9' '[wifi_link] evq: t=171500 dropped=0' \
+      '[wifi_link] link: t=173000 mode=Sta ap=on reason=None ip=192.168.1.57 sta=<set>' \
+      '[wifi_link] mem: t=173100 mode=Sta ev=mode free_int=80000 low_int=58500 big_int=50000 stack_free=4700 mgr_stack_free=5900 psram_free=7900000' \
+      '[boot] === ESP32-S3 Signal Generator ===' \
+      '[wifi_link] mem: t=1200 mode=Ap ev=mode free_int=99000 low_int=97000 big_int=70000 stack_free=6000 mgr_stack_free=6400 psram_free=7900000'
     n=$(bench_n "$t/cap.log" | tr '\n' ' ')
     eqv benchn.modes "$(key_of "$n" modes)" 'Connecting,Sta,Disconnected,Fallback,Sta'
     eqv benchn.first "$(key_of "$n" first_sta_ms)" 4200
-    eqv benchn.retry "$(key_of "$n" retry_lines)/$(key_of "$n" retry_found)/$(key_of "$n" join_starts)" '2/1/2'
-    eqv benchn.heap "$(key_of "$n" min_int_sta)/$(key_of "$n" min_int_fallback)/$(key_of "$n" min_int_ap)" '59000/61000/NONE'
-    eqv benchn.stack "$(key_of "$n" stack_free_min)" 4700
+    eqv benchn.retry "$(key_of "$n" retry_lines)/$(key_of "$n" retry_found)/$(key_of "$n" retry_scan_ok)/$(key_of "$n" retry_scan_fail)/$(key_of "$n" retry_ms_min)" '3/1/2/1/1310'
+    eqv benchn.joins "$(key_of "$n" join_starts):$(key_of "$n" join_boot)$(key_of "$n" join_rejoin)$(key_of "$n" join_retry)$(key_of "$n" join_lcd)$(key_of "$n" join_provision)$(key_of "$n" join_return)" '3:111000'
+    eqv benchn.commits "$(key_of "$n" creds_commits)/$(key_of "$n" evq_dropped)" '1/0'
+    eqv benchn.free "$(key_of "$n" free_int_min_sta)/$(key_of "$n" free_int_min_fallback)/$(key_of "$n" free_int_min_ap)" '80000/66000/99000'
+    # the boot-wide low-water mark: lowest over both boots, filed under the mode whose line first showed it
+    eqv benchn.low "$(key_of "$n" low_int_min)/$(key_of "$n" low_int_min_mode)" '58500/Fallback'
+    eqv benchn.lines "$(key_of "$n" mem_lines)/$(key_of "$n" mem_lines_sta)/$(key_of "$n" mem_lines_fallback)/$(key_of "$n" mem_lines_ap)" '6/3/2/1'
+    # the gap is measured inside a boot only: 14300 -> 110200; the reboot (t back to 1200) does not count
+    eqv benchn.gap "$(key_of "$n" mem_max_gap_ms)" 95900
+    eqv benchn.stack "$(key_of "$n" stack_free_min)/$(key_of "$n" mgr_stack_free_min)" '4700/5900'
     eqv benchn.names "$(key_of "$n" sta_name_prints)" 0
-    printf '%s\n' '[wifi_link] join: t=10 origin=lcd ssid="HomeNet"' >> "$t/cap.log"
+    printf '%s\n' '[wifi_link] join: t=10 id=4 origin=lcd ssid="HomeNet"' '[wifi_link] evq: t=20 dropped=3' >> "$t/cap.log"
     eqv benchn.names.leak "$(bench_n "$t/cap.log" | sed -n 's/^sta_name_prints=//p')" 1
+    eqv benchn.evq "$(bench_n "$t/cap.log" | sed -n 's/^evq_dropped=//p')" 3
+    src nomem.log '[wifi_link] link: t=900 mode=Ap ap=on reason=NoCredentials ip=192.168.4.1 sta=none'
+    eqv benchn.nomem "$(bench_n "$t/nomem.log" | grep -E '^(mem_lines|low_int_min|mem_max_gap_ms)=' | tr '\n' ' ')" 'mem_lines=0 mem_max_gap_ms=NONE low_int_min=NONE '
     eqv fs.fits "$(bash "$0" FS.1 "$t/cap.log" | tr '\n' ' ')" 'fs_total=1048576 fs_used=40960 fs_free=1007616 store_fits=1 '
     src full.log '[LittleFS] mounted: total=1048576 used=600000'
     eqv fs.full "$(bash "$0" FS.1 "$t/full.log" | tail -n 1)" 'store_fits=0'
