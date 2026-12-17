@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # tools/run_pipeline.sh - single entry point for the automated gates (plan 12, section 6.4).
 #   Loop C (--logic)    native tests listed in test/native_tests.manifest
-#   Loop D (--firmware) PlatformIO build; app size from the BUILT partition table
+#   Loop D (--firmware) PlatformIO build (S3) + ESP-IDF build (P4, idf/build_board.sh);
+#                       app size from the BUILT partition table; PARTIAL when SG_IDF_DIR has no export.sh
 #   Loop A (--sim)      sim/lvgl/run_sim.sh (plan 17 §5.10); exit 0 PASS, 1 FAIL, 3 NOT-RUN
 #   Loop B (--studio)   editor + device link (sim/device); PARTIAL only while the link scope is not built
 # Exit codes: 0 every requested loop PASS; 1 a loop FAILED; 3 nothing failed but a loop is
@@ -20,9 +21,15 @@ OUT=${PIPELINE_OUT:-.pipeline}
 CXX=${CXX:-g++}
 PY=python3
 
-# Board list. One entry today; Phase 2 appends the P4 env and its image path.
+# PlatformIO board list (S3). Image path is relative to the repository root.
 BOARD_ENVS=(esp32-s3-n4r8)
 BOARD_IMAGES=(.pio/build/esp32-s3-n4r8/firmware.bin)
+
+# ESP-IDF board list (plan 21 section 6.6). Each is built by idf/build_board.sh; the image it leaves
+# is idf/build/<board>/siggen.bin. The ESP-IDF directory is SG_IDF_DIR when set (an empty value counts
+# as set), else $HOME/esp/esp-idf-v6.0.2. A missing ${SG_IDF_DIR}/export.sh makes loop D PARTIAL
+# (D16/N5) and the builder is not run; a failing export.sh is FAIL (builder exit 1).
+IDF_BOARDS=(waveshare_p4_10in)
 
 # Lines of a PlatformIO log that name the failure (first match wins).
 D_RE='error:|Error|\*\*\* \[|CERTIFICATE_VERIFY_FAILED'
@@ -579,8 +586,42 @@ board_build() {  # env image dir
   B_STATUS=PASS; B_EXIT=0; B_MSG=""
 }
 
+# idf_board <board> <artifact-dir>: runs idf/build_board.sh and reads its last IDFBUILD line.
+# Sets I_STATUS (PASS|FAIL), I_MSG, I_IMG (image bytes), I_LIM (app partition bytes), I_RAM
+# (diram_used) and I_FLASH (app image bytes). The builder never prints NOT-RUN here: the caller
+# has already checked ${SG_IDF_DIR}/export.sh. Any other outcome is FAIL.
+idf_board() {
+  local b=$1 dir=$2 out rc=0 line st kv_app kv_part
+  out="$dir/idf-$1.out"
+  I_STATUS=FAIL; I_MSG=""; I_IMG=-; I_LIM=-; I_RAM=-; I_FLASH=-
+  bash "$ROOT/idf/build_board.sh" "$b" > "$out" 2> "$out.err" || rc=$?
+  line=$(grep '^IDFBUILD ' "$out" | tail -n 1)
+  if [ -z "$line" ]; then
+    I_MSG="idf/build_board.sh $b printed no IDFBUILD line (rc=$rc): $(last_nonempty "$out.err")"; return 0
+  fi
+  st=$(printf '%s\n' "$line" | awk '{print $3}')
+  kv() { printf '%s\n' "$line" | tr ' ' '\n' | sed -n "s/^$1=//p" | head -n 1; }
+  kv_app=$(kv app_bytes); kv_part=$(kv app_partition_bytes)
+  case $st in
+    PASS)
+      if [ "$rc" -ne 0 ]; then I_MSG="idf $b PASS line with exit $rc"; return 0; fi
+      case $kv_app in ''|*[!0-9]*) I_MSG="idf $b PASS line lacks app_bytes"; return 0 ;; esac
+      case $kv_part in ''|*[!0-9]*) I_MSG="idf $b PASS line lacks app_partition_bytes"; return 0 ;; esac
+      if [ "$kv_app" -gt "$kv_part" ]; then
+        I_MSG="idf $b image $kv_app B exceeds app partition $kv_part B"; return 0
+      fi
+      I_STATUS=PASS; I_IMG=$kv_app; I_LIM=$kv_part
+      I_RAM=$(kv diram_used); I_FLASH=$kv_app
+      ;;
+    *)
+      I_MSG="idf $b ${st:-unknown}: $(printf '%s\n' "$line" | sed -n 's/.* msg=//p')"
+      [ "$rc" -eq 0 ] && I_MSG="$I_MSG (exit 0 with non-PASS line)"
+      ;;
+  esac
+}
+
 run_loop_d() {
-  local dir="$OUT/firmware" i j_env="" j_img="" j_lim="" j_ram="" j_flash=""
+  local dir="$OUT/firmware" i b j_env="" j_img="" j_lim="" j_ram="" j_flash=""
   local first_msg="" first_exit=1
   local -a b_env=() b_img=() b_lim=() b_ram=() b_flash=()
 
@@ -609,6 +650,21 @@ run_loop_d() {
     fi
   done
 
+  # ESP-IDF boards (plan 21 section 6.6, D16/N5). Export absent -> PARTIAL, builder not run.
+  local idf_dir="${SG_IDF_DIR-$HOME/esp/esp-idf-v6.0.2}" idf_partial_msg=""
+  for b in "${IDF_BOARDS[@]}"; do
+    if [ ! -f "$idf_dir/export.sh" ]; then
+      idf_partial_msg="ESP-IDF not present: $idf_dir/export.sh absent (SG_IDF_DIR)"
+      continue
+    fi
+    idf_board "$b" "$dir"
+    b_env+=("$b"); b_img+=("$I_IMG"); b_lim+=("$I_LIM")
+    b_ram+=("$I_RAM"); b_flash+=("$I_FLASH")
+    if [ "$I_STATUS" != PASS ] && [ -z "$first_msg" ]; then
+      first_msg=$I_MSG; first_exit=1
+    fi
+  done
+
   for i in "${!b_env[@]}"; do
     j_env+="${j_env:+,}${b_env[$i]}"
     j_img+="${j_img:+,}${b_img[$i]}"
@@ -619,6 +675,8 @@ run_loop_d() {
   L_KEYS=" board=$j_env image=$j_img limit=$j_lim ram=$j_ram flash=$j_flash"
   if [ -n "$first_msg" ]; then
     L_STATUS=FAIL; L_EXIT=$first_exit; L_MSG=$(sanitize "$first_msg")
+  elif [ -n "$idf_partial_msg" ]; then
+    L_STATUS=PARTIAL; L_EXIT=0; L_MSG=$(sanitize "$idf_partial_msg")
   else
     L_STATUS=PASS; L_EXIT=0; L_MSG=""
   fi
