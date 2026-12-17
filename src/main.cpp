@@ -247,8 +247,17 @@ void setup() {
   // Must run AFTER the bus queue exists + the generator is started (above) so the
   // first inbound control frame has a live queue and the first telemetry
   // frame reads a valid snapshot.
+  // Ruling G9-R2 (plan 19 §4.2): with LVGL's pool in internal RAM (PSRAM missing or short) the
+  // internal heap left is at the level that aborted once WiFi started (F24), so the WiFi link is
+  // not started; display, touch, generator, serial CLI and storage run as usual. The two lines in
+  // the else branch keep their original indentation (no line of c19-base is removed, row U0.5).
+  if (sg_lv_pool_where() == 2) {
+    genLog(&gLog, "[boot] wifi:    skipped: LVGL pool is in internal RAM (PSRAM missing or short)\n");
+    ui_show_error("No PSRAM: WiFi off");
+  } else {
   gWifiHooks = app_exec::telHooks(wlOnLink);
   wifiLinkInit(&gWifiHooks);
+  }
 
   // The UI's first values: the executor's state after the boot block, and the engine's mask.
   ui_update_rpm(gExec.cfg_rpm);

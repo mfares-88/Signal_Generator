@@ -26,11 +26,17 @@ size_t s_bytes = 0;   // the size LVGL asked for
 
 extern "C" void* sg_lv_pool_alloc(size_t size) {
   s_bytes = size;
-  void* p = heap_caps_malloc(size, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+  void* p = nullptr;
+  // Test hook (ruling G9-R2, bench row B-U0b.6): defined only on the command line of a bench
+  // build (PLATFORMIO_BUILD_FLAGS=-DSG_LV_POOL_FORCE_INTERNAL=1), never in platformio.ini. It
+  // skips the PSRAM attempt so the internal-RAM fallback and main.cpp's no-WiFi path run.
+#ifndef SG_LV_POOL_FORCE_INTERNAL
+  p = heap_caps_malloc(size, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
   if (p != nullptr) {
     s_where = 1;
     return p;
   }
+#endif
   p = heap_caps_malloc(size, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
   if (p != nullptr) {
     s_where = 2;
