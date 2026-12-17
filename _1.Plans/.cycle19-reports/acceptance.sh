@@ -124,6 +124,22 @@ pp() { # <header> [cpp flags]: what the pool macros expand to in that configurat
 pool_in_bss() { # bytes of the LVGL pool that the device build keeps as a static array
   if [ "$(pp $CONF -DBOARD_HAS_PSRAM | awk -F= '$1=="POOL_ALLOC"{print $2}')" = sg_lv_pool_alloc ]; then echo 0
   else grep -E '^[[:space:]]*#define[[:space:]]+LV_MEM_SIZE' $CONF | grep -oE '[0-9]+ \* 1024' | awk '{print $1*1024}'; fi; }
+bench_u0b() { # <capture>: counts and heap figures of one boot capture; prints numbers only
+  echo "banners=$(grep -c '\[boot\] === ESP32-S3 Signal Generator ===' "$1")"
+  echo "crash_lines=$(grep -cE 'abort\(\)|Backtrace|Rebooting|Guru Meditation|lock_init' "$1")"
+  echo "softap_lines=$(grep -c 'SoftAP up' "$1")"
+  echo "stat_lines=$(grep -cE '^STAT run=' "$1")"
+  awk '
+    function val(k,   i, kv) { for (i = 1; i <= NF; i++) { split($i, kv, "="); if (kv[1] == k) return kv[2] } return "" }
+    /\[boot\] heap:/ && hi == "" { hi = val("free_internal"); hp = val("free_psram") }
+    /\[boot\] lvgl:/ && li == "" { li = val("free_internal"); lp = val("free_psram"); pool = val("pool"); pb = val("bytes") }
+    END {
+      print "heap_free_internal=" (hi == "" ? "MISSING" : hi); print "heap_free_psram=" (hp == "" ? "MISSING" : hp)
+      print "pool=" (pool == "" ? "MISSING" : pool); print "pool_bytes=" (pb == "" ? "MISSING" : pb)
+      print "lvgl_free_internal=" (li == "" ? "MISSING" : li); print "lvgl_free_psram=" (lp == "" ? "MISSING" : lp)
+      if (hi != "" && li != "") print "ui_internal_cost=" hi - li; else print "ui_internal_cost=MISSING"
+      if (hp != "" && lp != "") print "psram_drop=" hp - lp; else print "psram_drop=MISSING"
+    }' "$1"; }
 field() { printf '%s\n' "$1" | tr ' ' '\n' | awk -F= -v k="$2" '$1==k{print $2; exit}'; }
 
 id=${1:-list}
@@ -175,6 +191,10 @@ case "$id" in
         echo "allocator_users=$(grep -rlE 'sg_lv_pool_(alloc|where|bytes)' src lib boards core ports 2>/dev/null | grep -vE '^(src/lv_pool_alloc\.cpp|src/main\.cpp)$' | wc -l)" ;;
   U0.2) f="$OUT/sim/summary.txt"
         if [ -f "$f" ]; then echo "status=$(kv "$f" status)"; echo "pool_peak_pct=$(kv "$f" pool_peak_pct)"; else echo "NO-ARTIFACT $f"; fi ;;
+
+  B.U0b) # [capture]: the figures of bench rows B-U0b.1 to B-U0b.3b, read from a serial capture (rulings D1b-R1, D1b-R2)
+        f=${2:-captures/cycle19/C19-B-U0b.1-boot.log}
+        if [ -f "$f" ]; then bench_u0b "$f"; else echo "NO-ARTIFACT $f"; fi ;;
 
   # ---- whole cycle: things that must not change ----
   K.1) # locked areas (lv_conf.h is row U0.1)
@@ -387,6 +407,14 @@ case "$id" in
     eqv pp.device "$(cd "$d" && pp include/c.h -DBOARD_HAS_PSRAM | tr '\n' ' ')" 'POOL_ALLOC=sg_lv_pool_alloc MEM_SIZE=(96 * 1024U) MEM_ADR=0 '
     eqv pp.host   "$(cd "$d" && pp include/c.h | tr '\n' ' ')" 'POOL_ALLOC=LV_MEM_POOL_ALLOC MEM_SIZE=(96 * 1024U) MEM_ADR=0 '
     rm -rf "$d"
+    printf '%s\n' '[boot] === ESP32-S3 Signal Generator ===' '[boot] heap:    free_internal=281380 free_psram=8386096' \
+      '[boot] lvgl:    pool=psram bytes=98304 free_internal=171812 free_psram=8284572' '[wifi_link] SoftAP up : ssid="x"' 'STAT run=1 rpm=1000' > "$t"
+    eqv bench.good "$(bench_u0b "$t" | tr '\n' ' ')" 'banners=1 crash_lines=0 softap_lines=1 stat_lines=1 heap_free_internal=281380 heap_free_psram=8386096 pool=psram pool_bytes=98304 lvgl_free_internal=171812 lvgl_free_psram=8284572 ui_internal_cost=109568 psram_drop=101524 '
+    printf '%s\n' '[boot] === ESP32-S3 Signal Generator ===' '[boot] heap:    free_internal=181356 free_psram=8386096' 'abort() was called at PC 0x403775f3 on core 0' \
+      'Rebooting...' '[boot] === ESP32-S3 Signal Generator ===' '[boot] heap:    free_internal=181356 free_psram=8386096' > "$t"
+    eqv bench.loop "$(bench_u0b "$t" | grep -E '^(banners|crash_lines|pool|ui_internal_cost)=' | tr '\n' ' ')" 'banners=2 crash_lines=2 pool=MISSING ui_internal_cost=MISSING '
+    printf '%s\n' '[boot] heap:    free_internal=281380 free_psram=8386096' '[boot] lvgl:    pool=internal bytes=98304 free_internal=73508 free_psram=8382876' > "$t"
+    eqv bench.fallback "$(bench_u0b "$t" | grep -E '^(pool|ui_internal_cost|psram_drop)=' | tr '\n' ' ')" 'pool=internal ui_internal_cost=207872 psram_drop=3220 '
     rm -f "$t"
     echo "selftest pass=$pass fail=$fail"; [ "$fail" = 0 ] ;;
 

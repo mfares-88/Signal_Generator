@@ -10,3 +10,10 @@ B-S3.2 PASS (after RTS reset; opening USB-Serial-JTAG does not reset under IDF):
 B-S3.4 PASS: REGIONS nvs=same fs=same.
 B-S3.5 FAIL: main firmware c19-R3a (U0+R1+R3a) boot-loops: abort() in newlib lock_init_generic (mutex alloc failed) from wifi_link startMdns -> mdns_service_add, ~1.6 s after boot; free_internal at boot 181,356 (c17-G9: 214,172). Settings loaded intact every boot. Cause: U0 +32 KiB internal pool starves WiFi/mDNS (D1 risk). B-U0.2 threshold (>=176,000) was too loose. Per plan: D1b ruling triggered.
 Recovery: c17-G9 rebuilt in clean worktree and uploaded; one boot, NVS key four_minus_one_with_cam rpm=1000 inv=0x01 sweep=(600,6000,m=0,2000000), STAT run=1 stk=7052, SoftAP up.
+U0b bench (c19-U0b, image sha256 90e4dc94d21072a8..., flashed from worktree identical to the tag):
+B-U0b.1 PASS: 60 s capture, banners=1, 0 abort/Backtrace/Rebooting/Guru/lock_init, SoftAP up, STAT run=1 after 60 s (C19-B-U0b.1-boot.log).
+B-U0b.2 PASS: [boot] heap free_internal=281380 (>= 271,000).
+B-U0b.3 FAIL as written: [boot] lvgl pool=psram bytes=98304 free_internal=171812 (row asks >= boot-65,536 = 215,844; UI init uses 109,568 B internal). Ruling requested from architect; threshold not changed by orchestrator.
+B-U0b.4 PASS: bench_s01.sh vs C17-S1.log: live values only; 0 alloc/abort lines (C19-U0b-S1.log).
+B-U0b.5r PASS: restored; after reset [NVS] loaded key='four_minus_one_with_cam' rpm=1000 inv=0x01 sweep=(600,6000,m=0,2000000); STAT run=1 rpm=1000 stk=7044.
+Board left on c19-U0b (boots, WiFi up, settings exact) pending the B-U0b.3 ruling.
