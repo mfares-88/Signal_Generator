@@ -118,7 +118,19 @@ OK_REPORTS='^_1\.Plans/\.cycle20-reports/'
 # ---- helpers ----------------------------------------------------------------------------------
 count() { local n=0 l; while IFS= read -r l; do printf '%s\n' "$l"; n=$((n+1)); done; echo "count=$n"; }
 c19() { if [ -f "$C19" ]; then bash "$C19" "$@"; else echo "NO-FILE $C19"; fi; }
-kv() { [ -f "$1" ] && awk -F= -v k="$2" '$1==k{print $2; exit}' "$1"; }
+# <file> <key>: everything after the first "=" of the first line "key=...". (The value of "keys=" is itself a list of
+# key=value words, so splitting on every "=" lost all of it: G-M1 defect in rows B.1-B.3.)
+kv() { [ -f "$1" ] && awk -v k="$2" 'index($0, k "=") == 1 { print substr($0, length(k) + 2); exit }' "$1"; }
+# stdin: output of tools/run_pipeline.sh. The LOOP B line (status, scope, link, webserial) and the PIPELINE verdict.
+pipeline_keys() { awk '
+  /^LOOP B / { n++; st = $4; for (i = 5; i <= NF; i++) { split($i, kv, "="); if (kv[1] == "scope" || kv[1] == "link" || kv[1] == "webserial" || kv[1] == "exit") v[kv[1]] = kv[2] } }
+  /^PIPELINE / { p = $2 }
+  END { print "loop_b_lines=" n + 0; print "loop_b_status=" (st == "" ? "NONE" : st); print "loop_b_exit=" (v["exit"] == "" ? "NONE" : v["exit"])
+        print "scope=" v["scope"]; print "link=" v["link"]; print "webserial=" v["webserial"]; print "pipeline=" (p == "" ? "NONE" : p) }'; }
+# The 19 error codes of protocol 2, and where each is produced in a host test (plan 21.10 ruling R-L4).
+ERR_CODES="BAD_FRAME UNKNOWN_VERB BAD_ARGS BAD_BASE64 BAD_RECORD TOO_LARGE BAD_KEY NOT_FOUND STORE_FULL STORE_IO STORE_DAMAGED COMPILE PERIOD_TOO_SHORT NO_PROFILE UNSUPPORTED BUSY QUEUE_FULL TOO_MANY_EVENTS PLAYER_LIMIT"
+code_hits() { # <code> <files...>: files in which the code appears as a whole word
+  local c=$1; shift; [ $# -gt 0 ] || { echo 0; return; }; grep -lE "(^|[^A-Z_])$c([^A-Z_]|$)" "$@" 2>/dev/null | wc -l; }
 key_of() { printf '%s\n' "$1" | tr ' ' '\n' | awk -F= -v k="$2" '$1==k{print $2; exit}'; }   # <"a=1 b=2"> <key>
 nocomment() { sed -E 's@//.*$@@; s@/\*.*\*/@@g' "$@"; }            # C/C++ line comments and one-line blocks
 nostr() { sed -E 's/"([^"\\]|\\.)*"/""/g'; }                        # string literals emptied
@@ -251,7 +263,8 @@ for f in sorted(glob.glob(os.path.join(sys.argv[1], "*.ndjson"))):
         t = r.get("transports", ["tcp", "ws"]); rows += 1; ws += "ws" in t; tcp += "tcp" in t
         if r.get("board") is True: bws += "ws" in t; btcp += "tcp" in t
 print("rows=%d" % rows); print("rows_ws=%d" % ws); print("rows_tcp=%d" % tcp); print("bad_lines=%d" % bad)
-print("rows_board_ws=%d" % bws); print("rows_board_tcp=%d" % btcp)'
+print("rows_board_ws=%d" % bws); print("rows_board_tcp=%d" % btcp)
+print("sim_rows_ws=%d" % (ws - bws)); print("sim_rows_tcp=%d" % (tcp - btcp))'
 # The WiFi secrets of an NVS image, by key: namespace "wifi", string keys appw, ssid, pass. Written entries only (an erased
 # entry is an old value). Appends the values to the output file (mode 600); prints counts and key names, never a value.
 PY_NVS='
@@ -329,7 +342,7 @@ case "$id" in
        echo "mdns_ver1=$(hits $WLINK 'addServiceTxt\("siggen",[[:space:]]*"tcp",[[:space:]]*"ver",[[:space:]]*"1"\)')"
        echo "mdns_host_siggen=$(hits $WLINK 'kMdnsHost[[:space:]]*=[[:space:]]*"siggen"')" ;;
   K.4) # after --firmware: no Track L code in the image (plan I6)
-       if [ -f "$ELF" ]; then xtensa-esp-elf-nm -C "$ELF" 2>/dev/null | grep -cE '[[:space:]](link|rec|ws|sig|app_profile)::' | sed 's/^/core_syms=/'
+       if [ -f "$ELF" ]; then xtensa-esp-elf-nm -C "$ELF" 2>/dev/null | grep -cE '[[:space:]](link|linkp|rec|ws|sig|app_profile)::' | sed 's/^/core_syms=/'
        else echo "NO-ARTIFACT $ELF"; fi ;;
   K.5) # tools/run_pipeline.sh: only the loop B lines of plan 6.9
        git diff "$BASE" --numstat -- tools/run_pipeline.sh | awk '{a+=$1; d+=$2} END{print "added=" a+0; print "removed=" d+0}'
@@ -398,11 +411,13 @@ case "$id" in
   S.2) # the fixture runner starts the simulator itself; the totals must equal the rows that list the transport (refuter P2)
        b=$SIMDEV/build/sim_device; r=$SIMDEV/run_fixtures.mjs
        if [ ! -x $b ]; then echo "NO-ARTIFACT $b"; elif [ ! -f $r ]; then echo "NO-FILE $r"; else
-         python3 -I -c "$PY_ROWS" $FIX | grep -E '^rows_(ws|tcp)='
+         # ruling R-O3: the simulator runs the rows that are not marked board; its total must be exactly that number
+         rows=$(python3 -I -c "$PY_ROWS" $FIX | tr '\n' ' '); printf '%s\n' "$rows" | tr ' ' '\n' | grep -E '^sim_rows_(ws|tcp)='
          for tr_ in ws tcp; do
-           res=$(node $r "$tr_" --bin "$b" 2>&1 | tail -n 1)
+           res=$(node $r "$tr_" --bin "$b" 2>&1 | tail -n 1); want=$(key_of "$rows" "sim_rows_$tr_")
            if [ "$(key_of "$res" failures)" = 0 ] && [ "$(key_of "$res" transport)" = "$tr_" ]; then echo "$tr_=ok"; else echo "$tr_=FAIL"; fi
            echo "proto_$tr_=$(key_of "$res" ok)/$(key_of "$res" total)"
+           if [ "$(key_of "$res" ok)" = "$want" ] && [ "$(key_of "$res" total)" = "$want" ]; then echo "proto_${tr_}_complete=1"; else echo "proto_${tr_}_complete=0"; fi
          done; fi ;;
   S.3) # [ip port]: WebSocket handshake by Origin, against the built simulator, or against a board on the LAN (refuter P8)
        b=$SIMDEV/build/sim_device
@@ -437,8 +452,11 @@ case "$id" in
          for x in scope link webserial; do echo "$x=$(key_of "$k" $x)"; done
        else echo "NO-ARTIFACT $f"; fi ;;
   B.2) f="$OUT/studio/summary.txt"
-       if [ -f "$f" ]; then k=$(kv "$f" keys); for x in tests link_tests proto_ws proto_tcp; do echo "$x=$(key_of "$k" $x)"; done; else echo "NO-ARTIFACT $f"; fi
-       python3 -I -c "$PY_ROWS" $FIX | grep -E '^rows_(ws|tcp)='
+       rows=$(python3 -I -c "$PY_ROWS" $FIX | tr '\n' ' '); printf '%s\n' "$rows" | tr ' ' '\n' | grep -E '^sim_rows_(ws|tcp)='
+       if [ -f "$f" ]; then k=$(kv "$f" keys); for x in tests link_tests proto_ws proto_tcp; do echo "$x=$(key_of "$k" $x)"; done
+         for tr_ in ws tcp; do want=$(key_of "$rows" "sim_rows_$tr_")
+           if [ "$(key_of "$k" "proto_$tr_")" = "$want/$want" ]; then echo "proto_${tr_}_complete=1"; else echo "proto_${tr_}_complete=0"; fi; done
+       else echo "NO-ARTIFACT $f"; fi
        echo "min_tests=$(cat studio/tools/min_tests.txt 2>/dev/null | tr -d '[:space:]')"
        if [ -f studio/tools/min_link_tests.txt ]; then echo "min_link=$(tr -d '[:space:]' < studio/tools/min_link_tests.txt)"; else echo "min_link=NO-FILE"; fi ;;
   B.3) f="$OUT/studio/summary.txt"
@@ -446,6 +464,15 @@ case "$id" in
        echo "cov_files=$(ls "$OUT"/studio/coverage/cov.*.txt 2>/dev/null | wc -l)"
        echo "shot_names=$(grep -cE '^[A-Za-z0-9_.-]+$' studio/tools/link_shots.txt 2>/dev/null || echo 0)"
        python3 -I -c 'import json,sys; d=json.load(open(sys.argv[1])); print("npm_deps=%d" % (len(d.get("dependencies",{}))+len(d.get("devDependencies",{}))))' studio/package.json ;;
+  B.4) # <saved output of tools/run_pipeline.sh --studio>: the one LOOP B line and the pipeline verdict (plan 6.9)
+       f=${2:-}; if [ -f "$f" ]; then pipeline_keys < "$f"; else echo "NO-ARTIFACT ${f:-<pipeline output file>}"; fi ;;
+  L.4) # every error code is produced in at least one host test: a fixture row, a link spec, or a native link test (plan 21.10)
+       m=""; n=0
+       for c in $ERR_CODES; do
+         fx=$(code_hits "$c" $FIX/*.ndjson); sp=$(code_hits "$c" studio/tests/link_*.spec.mjs); nt=$(code_hits "$c" test/test_link_session.cpp test/test_app_profile.cpp)
+         echo "$c fixtures=$fx specs=$sp native=$nt"; if [ $((fx + sp + nt)) -eq 0 ]; then m="$m $c"; else n=$((n+1)); fi
+       done
+       echo "codes_tested=$n"; echo "codes_untested=${m:- -}" | tr -s ' ' ;;
   B.5) # link specs and their helper act through the page and the simulator's standard input only (refuter P7)
        n=0; u=0; for f in studio/tests/link_*.spec.mjs; do [ -f "$f" ] || continue; n=$((n+1)); c=$(sed -E 's@^[[:space:]]*//.*$@@' "$f" | grep -cE "$RE_RAWSOCK"); [ "$c" -gt 0 ] && echo "$f: $c"; u=$((u+c)); done
        echo "spec_files=$n"; echo "raw_socket_uses=$u"
@@ -855,7 +882,7 @@ open(sys.argv[1], "wb").write(bytes(pg) + b"\xff" * 4096)' "$t/nvs.bin"
     printf '%s\n' '{"section":"a","name":"1","steps":[]}' '{"section":"a","name":"2","transports":["tcp"],"steps":[]}' '' > "$t/fx/a.ndjson"
     printf '%s\n' '{"section":"b","name":"1","transports":["ws"],"steps":[]}' 'not json' '{"name":"no section"}' > "$t/fx/b.ndjson"
     printf '%s\n' '{"section":"c","name":"1","board":true,"steps":[]}' '{"section":"c","name":"2","board":true,"transports":["ws"],"steps":[]}' '{"section":"c","name":"3","board":"yes","steps":[]}' > "$t/fx/c.ndjson"
-    eqv rows.count "$(python3 -I -c "$PY_ROWS" "$t/fx" | tr '\n' ' ')" 'rows=6 rows_ws=5 rows_tcp=4 bad_lines=2 rows_board_ws=2 rows_board_tcp=1 '
+    eqv rows.count "$(python3 -I -c "$PY_ROWS" "$t/fx" | tr '\n' ' ')" 'rows=6 rows_ws=5 rows_tcp=4 bad_lines=2 rows_board_ws=2 rows_board_tcp=1 sim_rows_ws=3 sim_rows_tcp=3 '
     eqv rows.empty "$(python3 -I -c "$PY_ROWS" "$t/none" | head -n 1)" 'rows=0'
     # ---- rev 3: the station name in a log; the build file; captures of the board on the LAN
     src st1.cpp '  Serial.printf("[wifi_link] join: t=%lu ssid=%s\n", now, cfg.sta_ssid);'
@@ -935,6 +962,25 @@ open(sys.argv[1], "wb").write(bytes(pg) + b"\xff" * 4096)' "$t/nvs.bin"
     eqv fw1.own.sem "$(fn_body "$t/buslink.cpp" 'bool app_bus::callFromLink(' | grep -cE '\bs_call_done\b')" 0
     src busbad.cpp 'bool app_bus::callFromLink(const app::Command& c, app::CallResult* out) {' '  xSemaphoreTake(s_call_done, portMAX_DELAY);' '  return true;' '}'
     eqv fw1.shared.sem "$(fn_body "$t/busbad.cpp" 'bool app_bus::callFromLink(' | grep -cE '\bs_call_done\b')" 1
+    # ---- G-M1: the summary reader, with the real loop B result of the merge
+    printf '%s\n' 'status=PASS' 'exit=0' 'keys=scope=editor+link link=PASS webserial=hardware-deferred wasm=rebuilt fixtures=648/648 tests=86/86 min=86 sim_device=built proto_ws=195/195 proto_tcp=196/196 link_tests=51/51 min_link=51 verbs=9/9 shots=10' 'msg=' > "$t/summary.txt"
+    eqv kv.status "$(kv "$t/summary.txt" status)" PASS
+    k=$(kv "$t/summary.txt" keys)
+    eqv kv.keys.whole "$(printf '%s\n' "$k" | wc -w)" 14
+    eqv kv.scope "$(key_of "$k" scope)/$(key_of "$k" link)/$(key_of "$k" webserial)" 'editor+link/PASS/hardware-deferred'
+    eqv kv.tests "$(key_of "$k" tests) $(key_of "$k" link_tests) $(key_of "$k" verbs) $(key_of "$k" shots)" '86/86 51/51 9/9 10'
+    eqv kv.proto "$(key_of "$k" proto_ws) $(key_of "$k" proto_tcp)" '195/195 196/196'
+    eqv kv.empty.msg "$(kv "$t/summary.txt" msg)" ''
+    eqv kv.absent "$(kv "$t/summary.txt" nokey)" ''
+    eqv kv.prefix "$(printf '%s\n' 'keysx=1' 'keys=a=b' > "$t/kv2.txt"; kv "$t/kv2.txt" keys)" 'a=b'
+    printf '%s\n' 'some build noise' 'LOOP B studio PASS exit=0 scope=editor+link link=PASS webserial=hardware-deferred wasm=rebuilt fixtures=648/648 tests=86/86 min=86 sim_device=built proto_ws=195/195 proto_tcp=196/196 link_tests=51/51 min_link=51 verbs=9/9 shots=10 artifact=.pipeline/studio msg=' 'PIPELINE PASS pass=1 fail=0 not-run=0' > "$t/pipe.txt"
+    eqv b4.pass "$(pipeline_keys < "$t/pipe.txt" | tr '\n' ' ')" 'loop_b_lines=1 loop_b_status=PASS loop_b_exit=0 scope=editor+link link=PASS webserial=hardware-deferred pipeline=PASS '
+    printf '%s\n' 'LOOP B studio PARTIAL exit=0 scope=editor link=NOT-RUN wasm=committed tests=86/86 artifact=x msg=editor scope only' 'PIPELINE PARTIAL pass=0 fail=0 not-run=0' > "$t/pipe2.txt"
+    eqv b4.partial "$(pipeline_keys < "$t/pipe2.txt" | grep -E '^(loop_b_status|link|pipeline)=' | tr '\n' ' ')" 'loop_b_status=PARTIAL link=NOT-RUN pipeline=PARTIAL '
+    eqv b4.none "$(printf '%s\n' 'LOOP C logic PASS exit=0' | pipeline_keys | head -n 2 | tr '\n' ' ')" 'loop_b_lines=0 loop_b_status=NONE '
+    printf '%s\n' '{"expect":[{"t":"ack","code":"BUSY"}]}' > "$t/code1.txt"; printf '%s\n' 'expects STORE_BUSY_X and BUSYNESS' > "$t/code2.txt"
+    eqv code.hit "$(code_hits BUSY "$t/code1.txt" "$t/code2.txt")" 1
+    eqv code.none "$(code_hits QUEUE_FULL "$t/code1.txt")" 0
     # ---- helpers
     eqv keyof.hit "$(key_of 'wasm=committed tests=86/86 link=PASS' link)" PASS
     eqv keyof.miss "$(key_of 'wasm=committed tests=86/86' link)" ''
