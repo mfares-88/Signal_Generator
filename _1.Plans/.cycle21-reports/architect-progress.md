@@ -92,3 +92,11 @@ error path; app_main has no EdgePulseCapture; SG_IDF_DIR for the PARTIAL test; P
 - PicoScope ch3 = GPIO28 (pin 26), ch4 = GPIO29 (pin 22), GND pin 21/27; S3 on ch1/ch2; new gate CP1:
   pico_capture.py --channels (capture-analyst), since the tool is fixed to A,B today.
 - Open user questions: Q11, Q12.
+
+## Rulings after gate B1 (2026-12-17), plan §21
+
+- R21-2: D.1 = `warnings=0 shared_warnings=4`; allowlist `idf/shared_warnings.allow` (file|flag|count, 3 lines);
+  build FAILS on any difference in either direction; fix of the three sites scheduled for slice 2.
+- R21-3: console = ESP_CONSOLE_UART_CUSTOM + CUSTOM_NUM_0 + 921600 ratified; pins are Kconfig defaults
+  (GPIO37/38); bench image prints `[bench] reset reason=`.
+- R21-4: LV_USE_QRCODE is 1 in include/lv_conf.h:810 and in the sim; D.10 stays diff=0.
