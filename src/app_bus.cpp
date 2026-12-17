@@ -41,6 +41,16 @@ SemaphoreHandle_t s_call_done   = nullptr;  // given by the manager when a call 
 app::AppState     s_state;   // guarded by s_state_mutex
 app::AppNotes     s_notes;   // guarded by s_state_mutex
 app::SavedList    s_saved;   // guarded by s_state_mutex (cycle 16)
+// Guarded by s_state_mutex (cycle 17). Brought to the storedInit state (every byte zero,
+// active = -1) during static initialisation, so a read before begin() already sees an empty list
+// with no active row. A dynamic initialiser keeps the 1,032 bytes in .bss (a constant initialiser
+// with active = -1 would place them in .data, in the image).
+app::StoredList storedInitial() {
+  app::StoredList l;
+  app::storedInit(&l);
+  return l;
+}
+app::StoredList   s_stored = storedInitial();
 const uint8_t*    s_table = nullptr;   // guarded by s_state_mutex; with s_table_info
 app::TableInfo    s_table_info{};      // seq 0, valid 0 until the first setActiveTable
 void (*s_live_fn)(app::Live*) = nullptr;   // written once in setup() before the UI starts
@@ -72,6 +82,7 @@ bool app_bus_owner::begin(void* call_task) {
     app::stateInit(&s_state);
     app::notesInit(&s_notes);
     if (s_saved.seq == 0) app::savedInit(&s_saved);   // keeps a list published before begin()
+    if (s_stored.seq == 0) app::storedInit(&s_stored);   // the same rule for the stored list
     s_state_mutex = xSemaphoreCreateMutexStatic(&s_state_mutex_buf);
     s_call_done   = xSemaphoreCreateBinaryStatic(&s_call_done_buf);
   }
@@ -179,6 +190,25 @@ void app_bus_owner::mutateSaved(void (*fn)(app::SavedList*, void*), void* arg) {
 
 void app_bus_owner::setLiveSource(void (*fn)(app::Live*)) { s_live_fn = fn; }
 
+// ---- cycle 17 (plan 17 §5.7, G4) ----
+void app_bus_owner::setStored(const app::StoredList& l) {
+  if (s_state_mutex == nullptr) {   // before begin(): no reader reads the list yet
+    s_stored = l;
+    return;
+  }
+  xSemaphoreTake(s_state_mutex, portMAX_DELAY);
+  s_stored = l;
+  xSemaphoreGive(s_state_mutex);
+}
+
+uint32_t app_bus_owner::tableSeq() {
+  if (s_state_mutex == nullptr) return s_table_info.seq;   // before begin(): the owner only
+  xSemaphoreTake(s_state_mutex, portMAX_DELAY);
+  const uint32_t seq = s_table_info.seq;
+  xSemaphoreGive(s_state_mutex);
+  return seq;
+}
+
 // ---- adapter side (ports/AppBus.h) ------------------------------------------------------------
 
 // count_drop: a failure (no queue, or queue full) is added to the drop counter (the WiFi path
@@ -247,6 +277,19 @@ void app_bus::readSaved(app::SavedList* out) {
   }
   xSemaphoreTake(s_state_mutex, portMAX_DELAY);
   *out = s_saved;
+  xSemaphoreGive(s_state_mutex);
+}
+
+// Cycle 17 (plan 17 §5.3): before begin() the copy is made without the mutex (only setup()
+// runs then); the copy starts in the storedInit state.
+void app_bus::readStored(app::StoredList* out) {
+  if (out == nullptr) return;
+  if (s_state_mutex == nullptr) {
+    *out = s_stored;
+    return;
+  }
+  xSemaphoreTake(s_state_mutex, portMAX_DELAY);
+  *out = s_stored;
   xSemaphoreGive(s_state_mutex);
 }
 

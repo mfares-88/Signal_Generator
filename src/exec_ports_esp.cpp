@@ -6,6 +6,7 @@
 #include "exec_ports_esp.h"
 
 #include <Arduino.h>
+#include <string.h>
 
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
@@ -20,26 +21,55 @@
 #include "Sweep.h"
 #include "app_bus_owner.h"
 #include "board.h"
+#include "ui_lvgl.h"
 
 namespace exec_ports_esp {
 namespace {
+
+// The bus and the storage agree on the name buffer (cycle 17: StoredDirHooks::list passes
+// app::kKeyBufLen rows to PatternStorage::listPatternsBounded).
+static_assert(app::kKeyBufLen == PatternStorage::KEY_BUFLEN, "key buffer sizes differ");
+
+// Text of the last dslCompile (cycle 17, U16): copied whatever the result; read through
+// DslOps::lastError only after a compile that returned false. Manager task only.
+char s_compile_error[sizeof(DslResult::error)] = {};
+
+// The stored-source directory (cycle 17): written once in setup() before its first user.
+app_exec::StoredDir* s_stored_dir = nullptr;
 
 // ---- PatternDir hooks ----
 // Dsl.h: on failure the table is nullptr, so the directory has nothing to free (plan 16 §20.10).
 bool dirCompileHook(void*, const char* src, PatternRef* out) {
   const DslResult r = dslCompile(src);
   *out = r.pattern;
+  memcpy(s_compile_error, r.error, sizeof s_compile_error);
   return r.ok;
 }
+const char* dirLastErrorHook(void*) { return s_compile_error; }
 void dirFreeHook(void*, PatternRef* ref) { dslFree(*ref); }
 bool dirCaptureFetchHook(void*, PatternRef* out) { return captureFetchPattern(*out); }
 
-// ---- PatternStorage (DslOps) ----
-bool storeSave(void*, const char* name, const char* src) { return PatternStorage::saveDsl(name, src); }
+// ---- PatternStorage (DslOps); save and remove go through the stored directory (cycle 17) ----
+bool storeSave(void*, const char* name, const char* src) {
+  return app_exec::storedSave(s_stored_dir, name, src);
+}
 bool storeLoad(void*, const char* name, char* dst, uint16_t cap) {
   return PatternStorage::loadDsl(name, dst, cap);
 }
-bool storeRemove(void*, const char* name) { return PatternStorage::deletePattern(name); }
+bool storeRemove(void*, const char* name) { return app_exec::storedRemove(s_stored_dir, name); }
+void dslMarkStored(void*, const char* name) { app_exec::storedMarkLoaded(s_stored_dir, name); }
+
+// ---- StoredDir hooks (cycle 17) ----
+size_t sdList(void*, char names[][app::kKeyBufLen], size_t max, size_t visit_max, bool* more) {
+  return PatternStorage::listPatternsBounded(names, max, visit_max, more);
+}
+bool sdSave(void*, const char* name, const char* src) { return PatternStorage::saveDslSafe(name, src); }
+bool sdRemove(void*, const char* name) { return PatternStorage::deletePattern(name); }
+uint32_t sdTableSeq(void*) { return app_bus_owner::tableSeq(); }
+void sdPublish(void*, const app::StoredList& l) {
+  app_bus_owner::setStored(l);
+  ui_update_saved();
+}
 
 // ---- CaptureRecorder (CaptureOps) ----
 bool capStart(void*, uint16_t revs) { return captureStart(board::signalPins().capture_in, revs); }
@@ -83,6 +113,7 @@ void ownSetLoopbackError(void*, const char* text) {
   app_bus_owner::mutateNotes(notesLoopbackErrorFn, const_cast<char*>(text));
 }
 void ownTextFree(void*, const char* text) { app_bus::textFree(text); }
+char* ownTextAlloc(void*, size_t bytes) { return app_bus::textAlloc(bytes); }
 
 // ---- DiagOps ----
 // Busy-loop iterations counted for 200 ms (D16). n is volatile so the loop
@@ -106,12 +137,14 @@ ports::IPulseEngine* s_live_engine = nullptr;   // written once in setup(), befo
 }  // namespace
 
 app_exec::PatternDirHooks patternDirHooks() {
-  return app_exec::PatternDirHooks{nullptr, dirCompileHook, dirFreeHook, dirCaptureFetchHook};
+  return app_exec::PatternDirHooks{nullptr, dirCompileHook, dirFreeHook, dirCaptureFetchHook,
+                                   dirLastErrorHook};
 }
 
 app::DslOps dslOps(app_exec::PatternDir* dir) {
   return app::DslOps{dir, app_exec::dirCompile, app_exec::dirDiscard, app_exec::dirAdopt,
-                     app_exec::dirDropPrevious, storeSave, storeLoad, storeRemove};
+                     app_exec::dirDropPrevious, storeSave, storeLoad, storeRemove,
+                     app_exec::dirLastError, dslMarkStored};
 }
 
 app::CaptureOps captureOps(app_exec::PatternDir* dir) {
@@ -127,13 +160,19 @@ app::SweepOps sweepOps() { return app::SweepOps{nullptr, swSet, swSetBaseRpm}; }
 
 app::OwnerOps ownerOps() {
   return app::OwnerOps{nullptr, ownCommitState, ownSetActiveTable, ownRepublishSaved,
-                       ownSetLoopbackError, ownTextFree};
+                       ownSetLoopbackError, ownTextFree, ownTextAlloc};
 }
 
 app::DiagOps diagOps() {
   return app::DiagOps{nullptr, diagBusy, diagTimerHz, diagStoredSchema, diagMigratedFrom,
                       diagStackFree};
 }
+
+app_exec::StoredDirHooks storedDirHooks() {
+  return app_exec::StoredDirHooks{nullptr, sdList, sdSave, sdRemove, sdTableSeq, sdPublish};
+}
+
+void setStoredDir(app_exec::StoredDir* dir) { s_stored_dir = dir; }
 
 void setLiveEngine(ports::IPulseEngine* engine) { s_live_engine = engine; }
 

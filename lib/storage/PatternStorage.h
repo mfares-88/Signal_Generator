@@ -82,4 +82,18 @@ bool   deletePattern(const char* key);
 // the number actually written.
 size_t listPatterns(char keys[][KEY_BUFLEN], size_t max);
 
+// ---- cycle 17 (plan 17 §5.7, D21): additions; saveDsl and listPatterns are unchanged ----
+
+// Like saveDsl, but never leaves a cut .dsl: writes /patterns/<key>.tmp, compares the written
+// length (returned by write and seen by the file system after a flush), closes it, then renames
+// it over /patterns/<key>.dsl. A short write removes the .tmp and leaves the .dsl untouched. If
+// the rename fails while the .dsl exists, the .dsl is removed and the rename is tried once more;
+// still failing: the .tmp is removed, false. On success the stale .bin cache is removed.
+bool   saveDslSafe(const char* key, const char* dsl_source);
+
+// listPatterns with a bound on the directory walk: opens at most `visit_max` directory entries
+// and writes at most `max` keys. `*more` (may be nullptr) is true when the walk stopped with
+// entries left unread (the next entry name is read without opening it).
+size_t listPatternsBounded(char keys[][KEY_BUFLEN], size_t max, size_t visit_max, bool* more);
+
 }  // namespace PatternStorage

@@ -9,6 +9,7 @@
 
 #include "IPulseEngine.h"
 #include "PatternDir.h"
+#include "StoredDir.h"
 #include "app_core/AppState.h"
 #include "app_core/Executor.h"
 
@@ -25,6 +26,13 @@ app::SettingsOps settingsOps();   // NvsStore
 app::SweepOps    sweepOps();      // lib/sweep
 app::OwnerOps    ownerOps();      // app_bus_owner, app_bus::textFree
 app::DiagOps     diagOps();       // ISRCOST busy loop, kTimerHz, NvsStore read-back, stack mark
+
+// Cycle 17 (plan 17 §5.7): the stored-source directory's hooks (list: listPatternsBounded, save:
+// saveDslSafe, remove: deletePattern, tableSeq: app_bus_owner::tableSeq, publish:
+// app_bus_owner::setStored then ui_update_saved; ctx unused). setStoredDir is called once in
+// setup(), before the first storedSync, and binds DslOps save/remove/markStored to that directory.
+app_exec::StoredDirHooks storedDirHooks();
+void setStoredDir(app_exec::StoredDir* dir);
 
 // The live source of app_bus::readLive (app_exec::liveFrom with sweepCurrentRpm). setLiveEngine
 // is called once in setup(), before app_bus_owner::setLiveSource(liveSource).

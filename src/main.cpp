@@ -49,6 +49,8 @@ static EdgePulseCapture   capRX;
 // The pattern directory (scratch DSL table, capture key ring): one instance, static storage, never
 // copied (the registry keeps pointers to its key ring).
 static app_exec::PatternDir gDir;
+// The stored DSL sources the UI lists (cycle 17, plan 17 D3): setup() and the manager task only.
+static app_exec::StoredDir gStored;
 // Written by setup() (execInit, execLoad, execBoot) while the manager task waits for setup()'s
 // notification, and afterwards by the manager task only; setup() reads five fields once at its
 // end (E8.9).
@@ -96,6 +98,7 @@ static void managerTask(void*) {
   for (;;) {
     if (app_bus_owner::receive(&it, tickIntervalMs)) {
       app::execCommand(&gExec, gPorts, it.cmd, it.result);
+      (void)app_exec::storedSync(&gStored);   // rescan after a save or delete; marker upkeep
       app_bus_owner::complete(it);
     }
     app::execTick(&gExec, gPorts);
@@ -205,6 +208,10 @@ void setup() {
   // The first commit gives readers the loaded settings at once (plan 16 §20.4).
   const bool busOk = app_bus_owner::begin(xTaskGetCurrentTaskHandle());
   app::execLoad(&gExec, gPorts, loaded);
+  // The stored-source list (cycle 17): first scan, with the file system and the bus up.
+  app_exec::storedDirInit(&gStored, exec_ports_esp::storedDirHooks());
+  exec_ports_esp::setStoredDir(&gStored);
+  (void)app_exec::storedSync(&gStored);
   TaskHandle_t manager = nullptr;
   if (!busOk) {
     ui_show_error("Queue alloc failed");

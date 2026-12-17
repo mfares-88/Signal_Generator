@@ -48,4 +48,12 @@ void  mutateSaved(void (*fn)(app::SavedList*, void*), void* arg);
 // task-safe (each value it reads is one aligned word) and must not block.
 void  setLiveSource(void (*fn)(app::Live*));
 
+// ---- cycle 17 (plan 17 §5.7, G4) ----
+// The stored-source list app_bus::readStored returns: lock; copy l; unlock. Before begin() the
+// copy is made without the mutex (no reader runs yet), as mutateSaved does.
+void  setStored(const app::StoredList& l);
+// seq of the published table record (app::TableInfo::seq): lock; read; unlock. Before begin()
+// read without the mutex.
+uint32_t tableSeq();
+
 }  // namespace app_bus_owner

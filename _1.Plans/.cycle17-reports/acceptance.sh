@@ -241,7 +241,7 @@ case "$id" in
          for k in "$RE_STOREDSYNC" 'execBoot\(' 'execCommand\('; do
            echo "$(code_hits "$k" src/main.cpp | wc -l) $(code_hits "$k" src/main.cpp | cut -d: -f2 | tr '\n' ',' | sed 's/,$//')"
          done | awk '{c=c $1 " "; l=l ($2==""?0:$2) " "} END{print "calls=" c; print "lines=" l}' ;;
-  R14.6) code_hits 'lastError|markStored|textAlloc|storedSave|storedRemove|saveDslSafe|listPatternsBounded' src/exec_ports_esp.cpp | count ;;
+  R14.6) code_hits 'lastError|LastError|markStored|MarkStored|textAlloc|TextAlloc|storedSave|storedRemove|saveDslSafe|listPatternsBounded' src/exec_ports_esp.cpp | count ;;
 
   # ---- B5: Loop A (G5, G5b) ----
   A.1) absent_count $HOSTB/board_host_sim.cpp $HOSTB/host_sim.h $SIM/CMakeLists.txt $SIM/lv_conf_sim.h $SIM/run_sim.sh \

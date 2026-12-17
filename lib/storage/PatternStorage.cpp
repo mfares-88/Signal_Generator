@@ -300,6 +300,92 @@ size_t listPatterns(char keys[][KEY_BUFLEN], size_t max) {
     return count;
 }
 
+// ---- cycle 17 (plan 17 §5.7, D21): additions only ----
+
+bool saveDslSafe(const char* key, const char* dsl_source) {
+    if (!key || !dsl_source) return false;
+    if (!ensurePatternsDir())  return false;
+
+    char path[MAX_PATH_LEN];
+    char tmp_path[MAX_PATH_LEN];
+    if (!buildPath(path, sizeof(path), key, "dsl"))         return false;
+    if (!buildPath(tmp_path, sizeof(tmp_path), key, "tmp")) return false;
+
+    File f = LittleFS.open(tmp_path, "w");
+    if (!f) return false;
+    const size_t src_len = strlen(dsl_source);
+    const size_t n = f.write(reinterpret_cast<const uint8_t*>(dsl_source),
+                             src_len);
+    f.flush();   // fflush + fsync: the size below is what the file system holds
+    const bool whole = (n == src_len) && (src_len == 0 || f.size() == src_len);
+    f.close();
+    if (!whole) {
+        LittleFS.remove(tmp_path);   // the .dsl is untouched
+        return false;
+    }
+
+    if (!LittleFS.rename(tmp_path, path)) {
+        if (LittleFS.exists(path)) LittleFS.remove(path);
+        if (!LittleFS.rename(tmp_path, path)) {
+            LittleFS.remove(tmp_path);
+            return false;
+        }
+    }
+
+    // Invalidate any stale .bin cache, as saveDsl does.
+    char bin_path[MAX_PATH_LEN];
+    if (buildPath(bin_path, sizeof(bin_path), key, "bin")) {
+        if (LittleFS.exists(bin_path)) LittleFS.remove(bin_path);
+    }
+    return true;
+}
+
+size_t listPatternsBounded(char keys[][KEY_BUFLEN], size_t max, size_t visit_max, bool* more) {
+    if (more) *more = false;
+    if (!keys || max == 0 || visit_max == 0) return 0;
+    if (!ensurePatternsDir()) return 0;
+
+    File dir = LittleFS.open(kPatternsDir);
+    if (!dir || !dir.isDirectory()) {
+        if (dir) dir.close();
+        return 0;
+    }
+
+    size_t count   = 0;
+    size_t visited = 0;
+    bool   stopped = false;   // left the walk with the budget or the key array used up
+    File entry = dir.openNextFile();
+    while (entry) {
+        ++visited;
+        if (!entry.isDirectory()) {
+            const char* full = entry.name();
+            // Same name handling as listPatterns.
+            const char* slash = strrchr(full, '/');
+            const char* base  = slash ? slash + 1 : full;
+            const size_t blen = strlen(base);
+            if (blen > 4 && strcmp(base + blen - 4, ".dsl") == 0) {
+                const size_t key_len = blen - 4;
+                if (key_len > 0 && key_len <= MAX_KEY_LEN) {
+                    memcpy(keys[count], base, key_len);
+                    keys[count][key_len] = '\0';
+                    ++count;
+                }
+            }
+        }
+        entry.close();
+        if (count >= max || visited >= visit_max) {
+            stopped = true;
+            break;
+        }
+        entry = dir.openNextFile();
+    }
+    if (entry) entry.close();
+    // Entries left: the next name is read from the directory without opening a file.
+    if (stopped && more) *more = dir.getNextFileName().length() > 0;
+    dir.close();
+    return count;
+}
+
 }  // namespace PatternStorage
 
 #else  // !SIGGEN_USE_LITTLEFS — WROOM build, no filesystem.
@@ -314,6 +400,11 @@ bool   loadCompiledCache(const char*, uint8_t**, uint16_t*,
                          uint16_t*, float*)                        { return false; }
 bool   deletePattern(const char*)                                  { return false; }
 size_t listPatterns(char[][KEY_BUFLEN], size_t)                    { return 0; }
+bool   saveDslSafe(const char*, const char*)                       { return false; }
+size_t listPatternsBounded(char[][KEY_BUFLEN], size_t, size_t, bool* more) {
+    if (more) *more = false;
+    return 0;
+}
 
 }  // namespace PatternStorage
 
