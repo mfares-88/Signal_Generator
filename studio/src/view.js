@@ -18,11 +18,29 @@ export function toleranceOf(width) {
   return Math.round((6 * 65536) / width);
 }
 
-// Typed decimal degrees to whole milli-degrees (the module converts them to units). Not a number: 0.
+// Input parsing only (no profile rule): a typed string is a number or it is refused (null).
+// Number() on the trimmed text, no prefix acceptance (12abc, empty and hex are refused).
+const DECIMAL = /^[+-]?(\d+\.?\d*|\.\d+)(e[+-]?\d+)?$/i;
+function typedNumber(text) {
+  const t = String(text).trim().replace(",", ".");
+  if (!DECIMAL.test(t)) return null;
+  const v = Number(t);
+  return Number.isFinite(v) ? v : null;
+}
+
+// Typed decimal degrees to whole milli-degrees (the module converts them to units).
+// Refused (null): not a number, negative, or beyond 32 bits. Range rules are the module's.
 export function mdegOfTyped(text) {
-  const v = Number.parseFloat(String(text).trim().replace(",", "."));
-  if (!Number.isFinite(v) || v < 0) return 0;
-  return Math.min(4294967295, Math.round(v * 1000));
+  const v = typedNumber(text);
+  if (v === null || v < 0) return null;
+  const m = Math.round(v * 1000);
+  return Number.isInteger(m) && m <= 4294967295 ? m : null;
+}
+
+// Typed whole number for an operation argument. Refused (null): not an integer, negative, or beyond 32 bits.
+export function wholeOfTyped(text) {
+  const v = typedNumber(text);
+  return v !== null && Number.isInteger(v) && v >= 0 && v <= 4294967295 ? v : null;
 }
 
 // Milli-degrees to a decimal text without trailing zeros.

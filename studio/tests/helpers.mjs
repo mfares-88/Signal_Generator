@@ -10,25 +10,78 @@ export async function saveBytes(page) {
   return { name: dl.suggestedFilename(), bytes: fs.readFileSync(await dl.path()) };
 }
 
-async function setSelect(page, id, value) {
-  const el = page.getByTestId(id);
-  if ((await el.inputValue()) !== String(value)) await el.selectOption(String(value));
+// Every sg_op the page sends is recorded, so a helper can prove one control action is one operation.
+async function opCalls(page) {
+  return page.evaluate(() => {
+    const core = window.studioCore;
+    if (!window.__opCalls) {
+      window.__opCalls = [];
+      const orig = core.op.bind(core);
+      core.op = (...a) => { window.__opCalls.push(a); return orig(...a); };
+      const origText = core.opText.bind(core);
+      core.opText = (...a) => { window.__opCalls.push(a); return origText(...a); };
+    }
+    return window.__opCalls.length;
+  });
 }
-async function setText(page, id, text) {
+
+// One control action is exactly one sg_op, as the page sends it. An action whose value equals the
+// control's current value gets no change event from the browser; when the row needs that action
+// (`force`), the change event is dispatched so the page still sends its operation. Without `force`
+// an equal-valued control is the unchanged half of a two-argument row (the page carries the other
+// half from the profile) and is not acted on.
+async function act(page, kind, id, value, force) {
   const el = page.getByTestId(id);
-  if ((await el.inputValue()) !== text) {
-    await el.fill(text);
+  const same = kind === "check" ? (await el.isChecked()) === value : (await el.inputValue()) === String(value);
+  if (same && !force) return;
+  const before = await opCalls(page);
+  if (same) {
+    await el.dispatchEvent("change");
+  } else if (kind === "select") {
+    await el.selectOption(String(value));
+  } else if (kind === "check") {
+    await el.setChecked(value);
+  } else {
+    await el.fill(String(value));
     await el.press("Enter");
   }
+  const sent = (await opCalls(page)) - before;
+  if (sent !== 1) throw new Error(`${id}: one control action sent ${sent} sg_op calls, expected exactly 1`);
 }
-async function setCheck(page, id, on) {
-  const el = page.getByTestId(id);
-  if ((await el.isChecked()) !== on) await el.setChecked(on);
+const setSelect = (page, id, v, force = true) => act(page, "select", id, v, force);
+const setText = (page, id, v, force = true) => act(page, "text", id, v, force);
+const setCheck = (page, id, v) => act(page, "check", id, v, true);
+
+// Two-argument row: act on each control whose value differs; if neither differs, act on the first.
+async function pair(page, kind, [idA, a], [idB, b]) {
+  const cur = async (id) => (await page.getByTestId(id).inputValue());
+  const diffA = (await cur(idA)) !== String(a);
+  const diffB = (await cur(idB)) !== String(b);
+  await act(page, kind, idA, a, !diffA && !diffB);
+  await act(page, kind, idB, b, false);
+}
+
+// Run row: a select and a text control.
+async function pair2(page, idT, t, idC, n) {
+  const diffT = (await page.getByTestId(idT).inputValue()) !== String(t);
+  const diffC = (await page.getByTestId(idC).inputValue()) !== String(n);
+  await act(page, "select", idT, t, !diffT && !diffC);
+  await act(page, "text", idC, n, false);
+}
+
+async function clickOne(page, id) {
+  const before = await opCalls(page);
+  await page.getByTestId(id).click();
+  if ((await opCalls(page)) - before !== 1) throw new Error(`${id}: click did not send exactly one sg_op`);
 }
 
 // Drive one fixture operation row through the real controls. `row` has code, ch, index, a, b, c,
 // text_hex and typed (decimal degrees typed for each degree argument).
 export async function driveOp(page, row) {
+  await driveControls(page, row);
+}
+
+async function driveControls(page, row) {
   const c = row.ch;
   const typed = row.typed || [];
   switch (row.code) {
@@ -36,32 +89,29 @@ export async function driveOp(page, row) {
     case 1: await setSelect(page, `ch${c}-mode`, row.a); break;
     case 2: await setText(page, `ch${c}-teeth`, String(row.a)); break;
     case 3:
-      await setText(page, `ch${c}-duty-num`, String(row.a));
-      await setText(page, `ch${c}-duty-den`, String(row.b));
+      await pair(page, "text", [`ch${c}-duty-num`, row.a], [`ch${c}-duty-den`, row.b]);
       break;
     case 4: await setText(page, `ch${c}-phase`, typed[0]); break;
     case 5: await setCheck(page, `ch${c}-invert`, row.a === 1); break;
     case 7:
-      await setSelect(page, `ch${c}-sensor`, row.a);
-      await setSelect(page, `ch${c}-polarity`, row.b);
+      await pair(page, "select", [`ch${c}-sensor`, row.a], [`ch${c}-polarity`, row.b]);
       break;
-    case 8: await page.getByTestId(`ch${c}-run-add`).click(); break;
+    case 8: await clickOne(page, `ch${c}-run-add`); break;
     case 9:
-      await setSelect(page, `ch${c}-run-${row.index}-type`, row.a);
-      await setText(page, `ch${c}-run-${row.index}-count`, String(row.b));
+      await pair2(page, `ch${c}-run-${row.index}-type`, row.a, `ch${c}-run-${row.index}-count`, row.b);
       break;
-    case 10: await page.getByTestId(`ch${c}-run-${row.index}-del`).click(); break;
+    case 10: await clickOne(page, `ch${c}-run-${row.index}-del`); break;
     case 12:
       await page.getByTestId(`ch${c}-paint-from`).fill(typed[0]);
       await page.getByTestId(`ch${c}-paint-to`).fill(typed[1]);
+      const before = await opCalls(page);
       await page.getByTestId(row.c === 1 ? `ch${c}-paint-high` : `ch${c}-paint-low`).click();
+      if ((await opCalls(page)) - before !== 1) throw new Error("paint click did not send exactly one sg_op");
       break;
     case 16:
     case 17: {
       const id = row.code === 16 ? "key" : "name";
-      const el = page.getByTestId(id);
-      await el.fill(Buffer.from(row.text_hex, "hex").toString("utf8"));
-      await el.press("Enter");
+      await act(page, "text", id, Buffer.from(row.text_hex, "hex").toString("utf8"), true);
       break;
     }
     default: throw new Error(`no control for operation code ${row.code}`);

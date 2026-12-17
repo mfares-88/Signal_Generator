@@ -65,20 +65,34 @@ fi
 rc=0
 ( cd studio && PLAYWRIGHT_JSON_OUTPUT_NAME="$dir/report.json" \
     npx playwright test --reporter=line,json --output "$dir/playwright" ) > "$dir/playwright.log" 2>&1 || rc=$?
-if [ ! -s "$dir/report.json" ]; then
-  status=FAIL; code=${rc:-1}; [ "$code" -eq 0 ] && code=1; msg="no Playwright report: $(last_line "$dir/playwright.log")"; finish
+if [ "$rc" -ne 0 ] && [ ! -s "$dir/report.json" ]; then
+  status=FAIL; code=$rc; msg="no Playwright report (exit $rc): $(last_line "$dir/playwright.log")"; finish
 fi
-read -r expected unexpected skipped flaky < <(node -e '
+if [ ! -s "$dir/report.json" ]; then
+  status=FAIL; code=1; msg="no Playwright report: $(last_line "$dir/playwright.log")"; finish
+fi
+# The suite size is pinned in one file; fewer tests than that (test.only, a dropped spec) is FAIL.
+min_tests=$(tr -d '[:space:]' < studio/tools/min_tests.txt 2>/dev/null)
+case $min_tests in ''|*[!0-9]*) status=FAIL; code=1; msg="studio/tools/min_tests.txt missing or not a number"; finish ;; esac
+stats=$(node -e '
   const s = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).stats;
-  console.log(s.expected, s.unexpected, s.skipped, s.flaky);' "$dir/report.json")
+  const f = ["expected", "unexpected", "skipped", "flaky"];
+  if (!s || !f.every((k) => Number.isInteger(s[k]) && s[k] >= 0)) process.exit(1);
+  console.log(f.map((k) => s[k]).join(" "));' "$dir/report.json" 2>/dev/null) || stats=""
+if [ -z "$stats" ]; then
+  status=FAIL; code=1; msg="Playwright report.json is truncated or has no stats"; finish
+fi
+read -r expected unexpected skipped flaky <<< "$stats"
 total=$(( expected + unexpected + skipped + flaky ))
-keys="$keys tests=$expected/$total"
-if [ "$unexpected" -gt 0 ]; then
+keys="$keys tests=$expected/$total min=$min_tests"
+if [ "$rc" -ne 0 ]; then
+  status=FAIL; code=$rc; msg="Playwright exited $rc"
+elif [ "$unexpected" -gt 0 ]; then
   status=FAIL; code=1; msg="$unexpected test(s) failed"
 elif [ "$skipped" -gt 0 ] || [ "$flaky" -gt 0 ]; then
   status=FAIL; code=1; msg="skipped or flaky tests are not allowed"
-elif [ "$expected" -eq 0 ]; then
-  status=FAIL; code=1; msg="no test ran"
+elif [ "$total" -lt "$min_tests" ] || [ "$expected" -lt "$min_tests" ]; then
+  status=FAIL; code=1; msg="only $expected of the pinned $min_tests tests ran"
 else
   status=PARTIAL; code=0; msg="editor scope only"
 fi

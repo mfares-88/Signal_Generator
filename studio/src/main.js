@@ -1,5 +1,5 @@
 import { loadModule, OP, FIELD } from "./core.js";
-import { PLOT_W, xOfUnits, rawOfClient, toleranceOf, mdegOfTyped, degText } from "./view.js";
+import { PLOT_W, xOfUnits, rawOfClient, toleranceOf, mdegOfTyped, wholeOfTyped, degText } from "./view.js";
 
 const $ = (id) => document.querySelector(`[data-testid="${id}"]`);
 const statusEl = $("status");
@@ -103,10 +103,11 @@ function button(testid, text) {
 function checkbox(testid) {
   return el("input", { "data-testid": testid, type: "checkbox" });
 }
-// A typed whole number; anything else is 0 and the module decides.
-function wholeOf(text) {
-  const v = Number.parseInt(String(text).trim(), 10);
-  return Number.isFinite(v) && v > 0 ? Math.min(v, 4294967295) : 0;
+// A control whose text does not parse sends nothing: the status says so, the field shows the
+// profile's value again, and neither the profile nor the history changes.
+function refuse(what) {
+  setStatus(`Refused: ${what} is not a valid number`, true);
+  syncPanels();
 }
 
 function doOp(code, ch, index, a, b, c) {
@@ -160,21 +161,36 @@ function wirePanel(p) {
   const c = p.c;
   p.enabled.addEventListener("change", () => doOp(OP.SetEnabled, c, 0, p.enabled.checked ? 1 : 0, 0, 0));
   p.mode.addEventListener("change", () => doOp(OP.SetMode, c, 0, Number(p.mode.value), 0, 0));
-  p.teeth.addEventListener("change", () => doOp(OP.SetTeeth, c, 0, wholeOf(p.teeth.value), 0, 0));
-  p.dutyNum.addEventListener("change", () =>
-    doOp(OP.SetDuty, c, 0, wholeOf(p.dutyNum.value), Math.max(0, core.chGet(c, FIELD.dutyDen)), 0));
-  p.dutyDen.addEventListener("change", () =>
-    doOp(OP.SetDuty, c, 0, Math.max(0, core.chGet(c, FIELD.dutyNum)), wholeOf(p.dutyDen.value), 0));
-  p.phase.addEventListener("change", () =>
-    doOp(OP.SetPhase, c, 0, core.unitsFromMdeg(c, mdegOfTyped(p.phase.value)), 0, 0));
+  p.teeth.addEventListener("change", () => {
+    const v = wholeOfTyped(p.teeth.value);
+    if (v === null) refuse("teeth"); else doOp(OP.SetTeeth, c, 0, v, 0, 0);
+  });
+  p.dutyNum.addEventListener("change", () => {
+    const v = wholeOfTyped(p.dutyNum.value);
+    if (v === null) refuse("duty numerator");
+    else doOp(OP.SetDuty, c, 0, v, Math.max(0, core.chGet(c, FIELD.dutyDen)), 0);
+  });
+  p.dutyDen.addEventListener("change", () => {
+    const v = wholeOfTyped(p.dutyDen.value);
+    if (v === null) refuse("duty denominator");
+    else doOp(OP.SetDuty, c, 0, Math.max(0, core.chGet(c, FIELD.dutyNum)), v, 0);
+  });
+  p.phase.addEventListener("change", () => {
+    const v = mdegOfTyped(p.phase.value);
+    if (v === null) refuse("phase"); else doOp(OP.SetPhase, c, 0, core.unitsFromMdeg(c, v), 0, 0);
+  });
   p.invert.addEventListener("change", () => doOp(OP.SetInvert, c, 0, p.invert.checked ? 1 : 0, 0, 0));
   p.sensor.addEventListener("change", () =>
     doOp(OP.SetSensor, c, 0, Number(p.sensor.value), Math.max(0, core.chGet(c, FIELD.polarity)), 0));
   p.polarity.addEventListener("change", () =>
     doOp(OP.SetSensor, c, 0, Math.max(0, core.chGet(c, FIELD.sensor)), Number(p.polarity.value), 0));
   p.runAdd.addEventListener("click", () => doOp(OP.RunInsert, c, Math.max(0, core.chGet(c, FIELD.words)), 0, 1, 0));
-  const paint = (level) => doOp(OP.PaintLevel, c, 0,
-    core.unitsFromMdeg(c, mdegOfTyped(p.paintFrom.value)), core.unitsFromMdeg(c, mdegOfTyped(p.paintTo.value)), level);
+  const paint = (level) => {
+    const f = mdegOfTyped(p.paintFrom.value);
+    const t = mdegOfTyped(p.paintTo.value);
+    if (f === null || t === null) { refuse("paint range"); return; }
+    doOp(OP.PaintLevel, c, 0, core.unitsFromMdeg(c, f), core.unitsFromMdeg(c, t), level);
+  };
   p.paintHigh.addEventListener("click", () => paint(1));
   p.paintLow.addEventListener("click", () => paint(0));
 }
@@ -191,8 +207,10 @@ function rebuildRuns(p) {
     count.value = String(core.runCount(c, i));
     type.addEventListener("change", () =>
       doOp(OP.RunSet, c, i, Number(type.value), Math.max(0, core.runCount(c, i)), 0));
-    count.addEventListener("change", () =>
-      doOp(OP.RunSet, c, i, Math.max(0, core.runType(c, i)), wholeOf(count.value), 0));
+    count.addEventListener("change", () => {
+      const v = wholeOfTyped(count.value);
+      if (v === null) refuse("run count"); else doOp(OP.RunSet, c, i, Math.max(0, core.runType(c, i)), v, 0);
+    });
     del.addEventListener("click", () => doOp(OP.RunDelete, c, i, 0, 0, 0));
     p.runs.append(el("span", { class: "run" }, type, count, del));
   }

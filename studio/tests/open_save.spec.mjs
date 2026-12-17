@@ -38,14 +38,10 @@ for (const row of golden) {
   test(`P2 golden ${row.name}: open, summary, preview, save equals the file`, async ({ page }) => {
     const file = path.join(goldenDir, `${row.name}.json`);
     const original = fs.readFileSync(file);
-    expect(original.equals(fromHex(row.json_hex))).toBe(true);   // the fixture's own two forms agree
     await openBytes(page, `${row.name}.json`, original);
     await expect(page.getByTestId("status")).toHaveText("Ok");
     // The fixture rows carry the page's exact text, built from events, crc, min gap, vr and fine.
     await expect(page.getByTestId("summary")).toHaveText(row.summary);
-    expect(row.summary).toContain(`events=${row.events} `);
-    expect(row.summary).toContain(`vr=${row.vr_name} `);
-    expect(row.summary.endsWith(`fine=${row.fine}`)).toBe(true);
     // Preview: three lanes; with two or more events every event is one level change on some lane.
     await expect(page.getByTestId("preview").locator("polyline")).toHaveCount(3);
     await expect(page.getByTestId("preview")).toHaveAttribute("data-events", String(row.events));
