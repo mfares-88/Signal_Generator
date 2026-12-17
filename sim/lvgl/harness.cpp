@@ -6,6 +6,8 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <time.h>
+#include <unistd.h>
 
 #include <set>
 
@@ -27,6 +29,11 @@ std::set<std::string> g_findings, g_screens, g_seen, g_pressed;
 std::vector<std::string> g_consumed_cmds;
 size_t g_cmd_pos = 0;
 int g_cp_n = 0;
+// Wall-clock limit of one scenario (plan 19 §4.6): a scenario that runs longer is a FAIL line with
+// the id `timeout` and ends there, so one stuck scenario cannot hold the loop.
+constexpr double kScenarioLimitS = 90.0;
+double g_t0 = 0;
+double nowS() { timespec ts; clock_gettime(CLOCK_MONOTONIC, &ts); return (double)ts.tv_sec + (double)ts.tv_nsec * 1e-9; }
 int g_pool_pct = 0;
 Rect g_snap_rect{0, 0, -1, -1};
 std::vector<uint16_t> g_snap;
@@ -65,6 +72,7 @@ bool boot(int w, int h, int diag_mm) {
 
 void beginScenario(const char* name, const char* out_dir) {
   g_scenario = name; g_dir = out_dir;
+  g_t0 = nowS();
   mkdir(out_dir, 0755);
 }
 
@@ -75,6 +83,22 @@ void wait(uint32_t ms) {
     hostsim::advance(5);
     ui_task_handler();
   }
+  if (g_t0 > 0 && nowS() - g_t0 > kScenarioLimitS) {
+    record("timeout", false, "the scenario ran longer than its wall-clock limit");
+    endScenario();
+    _exit(0);
+  }
+}
+
+uint64_t flushedPerTickMax(uint32_t ticks, void (*before)(uint32_t tick)) {
+  uint64_t worst = 0;
+  for (uint32_t i = 0; i < ticks; ++i) {
+    if (before) before(i);
+    hostsim::resetFlushed();
+    wait(50);
+    if (hostsim::flushedPixels() > worst) worst = hostsim::flushedPixels();
+  }
+  return worst;
 }
 
 static void press(int x, int y, bool p) { hostsim::pointer(x, y, p); }

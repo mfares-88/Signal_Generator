@@ -1,471 +1,707 @@
-// WAVE page (plan 16 §6.7): 3-lane live scope on a PSRAM canvas, full-screen overlay opened from
-// the ADVANCED list. Moved from the single-file UI.
+// WAVE page (plan 16 §6.7, redesigned in plan 19 R3b / addendum 17.a §5): full-screen overlay
+// opened from the ADVANCED list. A live scope on a PSRAM canvas with two measurement cursors A
+// and B. The lanes are drawn by ui::WaveRaster, the window, snap and A/B arithmetic come from
+// ui::WaveMeasure; this file owns only the widgets and the view state. The readout is the
+// pattern as the table and the RPM compute it, not a measurement of the pins.
+//
+// One grid: header (Back and five tools), canvas, handle strip, two readout lines. No pixel size
+// is written here: rows come from Metrics, the canvas fills its cell and its height is a multiple
+// of every possible lane count.
 #include "ui_lvgl.h"
 #include "ui_internal.h"
 
+#include <stdio.h>
+#include <string.h>
+
 #include "AppBus.h"
 #include "PatternLibrary.h"
+#include "WaveMeasure.h"
+#include "WaveRaster.h"
 #include "board.h"
 
 namespace uiint {
 
-// Page-local live RPM arc for WAVE (Decision 14).
-static lv_obj_t* arc_wave_live = nullptr;
-static lv_timer_t* tmr_wave_live = nullptr;
-// M7: waveform canvas.
-static lv_obj_t*   overlay_wave   = nullptr;
-static lv_obj_t*   canvas_wave    = nullptr;
-static lv_color_t* canvas_wave_buf = nullptr;
-static lv_timer_t* tmr_wave        = nullptr;
+namespace {
 
-// Q24.8 continuous view model (E-wave-1, Decision 9b). All slot-space
-// quantities are in 1/256-slot fixed point; 256 == 1.0 slot.
-//   s_wave_zoom_x256 : 256 == 1.0x == full-fit; clamp [256, 256*32].
-//   s_wave_panL_x256 : left edge in 1/256-slot units; clamp [0, full-visible].
-static int      s_wave_zoom_x256    = 256;       // 256 == 1.0x (full-fit)
-static long     s_wave_panL_x256    = 0;         // left edge, 1/256-slot units
-static bool     s_wave_paused       = false;     // PAUSE freezes cursor only
-static uint16_t s_wave_frozen_cursor = 0;        // cursor slot captured on pause
-static bool     s_wave_dirty        = true;      // input cbs set; timer renders
-static uint8_t  s_wave_lane_mask    = 0x07;      // bit0..2: lane visibility
+enum Row : uint8_t {
+  kRowHead, kRowGapA, kRowCanvas, kRowGapB, kRowStrip, kRowGapC, kRowRead1, kRowRead2, kRowCount
+};
 
-static void on_wave_back(lv_event_t* e);
-static void on_wave_live_tick(lv_timer_t* t);
-static void close_wave_panel(lv_event_t* e);
-static void on_wave_tick(lv_timer_t* t);
+// Largest common multiple of the lane counts 1..kWaveLanesMax: a canvas this high splits into
+// any lane count without a remainder, so a table change never changes the canvas.
+constexpr uint16_t kLaneLcm = 12;
+static_assert(ui::kWaveLanesMax == 4, "kLaneLcm is the common multiple of 1..kWaveLanesMax");
+constexpr size_t kTableCap = 4096;
+constexpr uint8_t kNoLane = 0xFF;
+const char* const kLaneName[ui::kWaveLanesMax] = {"CKP", "CAM1", "CAM2", "CH4"};
 
-// =====================================================
-// M7 — Waveform canvas
-// =====================================================
+enum Cursor : uint8_t { kNone = 0, kCurA = 1, kCurB = 2 };
 
-// Active table access (D11): the WAVE view draws from its own copy of the
-// table the engine plays, fetched through app_bus::readActiveTable() when the
-// published sequence differs from the one the copy was taken at. The copy
-// buffer lives with the canvas (PSRAM); s_wave_table_seq is reset to 0 at the
-// allocation and at the free, so a reopened view always copies. No table
-// published yet -> built-in 0, constant data.
-static constexpr size_t kWaveTableCap = 4096;
-static uint8_t* s_wave_table_buf = nullptr;
-static uint32_t s_wave_table_seq = 0;
-static uint16_t s_wave_copy_slots = 0;
+lv_obj_t*   overlay_wave = nullptr;
+lv_obj_t*   cont_canvas = nullptr;
+lv_obj_t*   canvas_wave = nullptr;
+lv_obj_t*   strip = nullptr;
+lv_obj_t*   handle[2] = {nullptr, nullptr};          // A, B
+lv_obj_t*   handle_lbl[2] = {nullptr, nullptr};
+lv_obj_t*   lbl_read1 = nullptr;
+lv_obj_t*   lbl_read2 = nullptr;
+lv_obj_t*   lbl_pause = nullptr;
+lv_obj_t*   btn_pause = nullptr;
+lv_obj_t*   btn_cursors = nullptr;
+lv_obj_t*   btn_snap = nullptr;
+lv_color_t* canvas_buf = nullptr;
+lv_timer_t* tmr_wave = nullptr;
 
-struct WaveSrc { const uint8_t* table; uint16_t slot_count; };
+// The table the engine plays: this view draws from its own copy, fetched through
+// app_bus::readActiveTable() when the published sequence differs (D11). The copy lives with the
+// canvas (PSRAM). No table published yet -> built-in 0, constant data.
+uint8_t*  table_buf = nullptr;
+uint32_t  table_seq = 0;
+uint32_t  table_gen = 0;        // counts copies: a new table is a view change
+uint16_t  table_slots = 0;
+uint16_t  table_degrees = 0;
+uint8_t   table_mask = 0;
 
-static WaveSrc wave_source() {
+// Q24.8 view model (slot space in 1/256 slot): zoom 256 == full fit, pan = left edge.
+int32_t   s_zoom = 256;
+int64_t   s_left = 0;
+bool      s_paused = false;
+uint16_t  s_frozen = 0;         // play cursor slot captured on pause
+bool      s_dirty = true;       // view change pending: the next tick renders all lanes
+
+// Measurement cursors: slot positions, so they move with the waveform.
+bool      s_cur_on = false;
+bool      s_snap_on = true;
+int64_t   s_pos[2] = {0, 0};
+uint8_t   s_active = kNone;     // the cursor a finger is dragging
+bool      s_cur_ready = false;  // positions belong to the table below
+uint32_t  s_ready_gen = 0;
+uint16_t  s_ready_slots = 0;
+uint8_t   s_snap_lane = kNoLane;
+bool      s_snap_rising = false;
+
+// Columns the overlay lines occupy in the canvas now (-1: none).
+int32_t   s_col_play = -1, s_col_a = -1, s_col_b = -1;
+int32_t   s_handle_x[2] = {-1, -1};
+char      s_text1[96] = "";
+char      s_text2[96] = "";
+
+int32_t col_dsc[] = {LV_GRID_FR(1), LV_GRID_TEMPLATE_LAST};
+int32_t row_dsc[kRowCount + 1];
+
+struct WaveSrc { const uint8_t* table; uint16_t slot_count; uint16_t degrees; uint8_t mask; };
+
+WaveSrc wave_source() {
   app::TableInfo info{};
-  if (s_wave_table_buf) {
-    if (app_bus::readActiveTable(s_wave_table_seq, &info, s_wave_table_buf, kWaveTableCap)) {
-      s_wave_table_seq = info.seq;
-      s_wave_copy_slots = info.slot_count > kWaveTableCap ? (uint16_t)kWaveTableCap : info.slot_count;
+  if (table_buf) {
+    if (app_bus::readActiveTable(table_seq, &info, table_buf, kTableCap)) {
+      table_seq = info.seq;
+      table_slots = info.slot_count > kTableCap ? (uint16_t)kTableCap : info.slot_count;
+      table_degrees = info.degrees;
+      table_mask = info.channel_mask;
+      ++table_gen;
     }
-    if (info.valid && s_wave_table_seq == info.seq) return WaveSrc{s_wave_table_buf, s_wave_copy_slots};
+    if (info.valid && table_seq == info.seq) return WaveSrc{table_buf, table_slots, table_degrees, table_mask};
   }
   const PatternRef* b0 = PatternLibrary::builtinByIndex(0);
-  if (!b0) return WaveSrc{nullptr, 0};
-  return WaveSrc{b0->table, b0->slot_count};
+  if (!b0) return WaveSrc{nullptr, 0, 0, 0};
+  return WaveSrc{b0->table, b0->slot_count, b0->degrees, b0->channel_mask};
 }
 
-static uint16_t wave_edge() {
+uint16_t wave_edge() {
   app::Live lv_live{};
   app_bus::readLive(&lv_live);
   return lv_live.edge;
 }
 
-// ---- Bounded direct-to-canvas pixel helpers (R4) ----
-//
-// These write RGB565 (LV_COLOR_FORMAT_NATIVE at LV_COLOR_DEPTH 16) straight
-// into the canvas draw buffer — ZERO lv_draw_* task allocation, so nothing
-// can exhaust the 64 KB LVGL pool the way the old lv_draw_line path did.
-//
-// CRITICAL: all clamps are against the draw-buf header (db->header.w/h) and
-// the row stride is db->header.stride which is in BYTES — never lv_obj
-// geometry, never a hardcoded w*2. lv_canvas_set_buffer() sizes data to
-// exactly stride*h with no slack, so out-of-range clamping is mandatory.
-
-static inline uint16_t* wave_row(lv_draw_buf_t* db, int y) {
-  return (uint16_t*)(db->data + (uint32_t)y * db->header.stride);
+// Lanes drawn: the highest channel the table uses, at most the board's outputs and the raster's
+// limit (D25).
+uint8_t lane_count_of(uint8_t mask) {
+  uint8_t n = 1;
+  for (uint8_t i = 0; i < ui::kWaveLanesMax; ++i)
+    if (mask & (uint8_t)(1u << i)) n = (uint8_t)(i + 1);
+  const uint8_t outs = board::caps().signal_outputs;
+  if (outs >= 1 && n > outs) n = outs;
+  return n;
 }
 
-// Horizontal run [x0..x1] on row y, color c.
-static void wave_hfill(lv_draw_buf_t* db, int y, int x0, int x1, uint16_t c) {
-  const int W = (int)db->header.w, H = (int)db->header.h;
-  if (y < 0 || y >= H) return;
-  if (x0 > x1) { int t = x0; x0 = x1; x1 = t; }
-  if (x0 < 0) x0 = 0;
-  if (x1 >= W) x1 = W - 1;
-  uint16_t* row = wave_row(db, y);
-  for (int x = x0; x <= x1; ++x) row[x] = c;
+uint16_t u16_of(uint32_t rgb) { return lv_color_to_u16(lv_color_hex(rgb)); }
+
+// Everything a render needs, from the canvas buffer and the table.
+struct Frame {
+  ui::WaveCanvas canvas;
+  ui::WaveLanes  lanes;
+  ui::WaveView   view;
+  bool           ok;
+};
+
+Frame make_frame(const WaveSrc& p) {
+  Frame f{};
+  f.ok = false;
+  if (!canvas_wave) return f;
+  lv_draw_buf_t* db = lv_canvas_get_draw_buf(canvas_wave);
+  if (!db || !db->data || db->header.w == 0 || db->header.h == 0) return f;
+  if (db->header.cf != LV_COLOR_FORMAT_NATIVE) return f;   // RGB565 only
+  if (!p.table || p.slot_count == 0) return f;
+  f.canvas = ui::WaveCanvas{(uint16_t*)db->data, (uint16_t)db->header.w, (uint16_t)db->header.h,
+                            (uint16_t)(db->header.stride / sizeof(uint16_t))};
+  f.view = ui::WaveView{p.slot_count, (uint16_t)db->header.w, s_zoom, s_left};
+  ui::waveClamp(&f.view);
+  s_zoom = f.view.zoom_x256;
+  s_left = f.view.left_x256;
+  const uint8_t n = lane_count_of(p.mask);
+  f.lanes.table = p.table;
+  f.lanes.slot_count = f.view.slot_count;
+  f.lanes.lane_count = n;
+  f.lanes.lane_mask = (uint8_t)((1u << n) - 1u);
+  f.lanes.lane_color[0] = u16_of(0x00E5FF);
+  f.lanes.lane_color[1] = u16_of(0xFFB020);
+  f.lanes.lane_color[2] = u16_of(0x7CFFB0);
+  f.lanes.lane_color[3] = u16_of(0xC792EA);
+  f.lanes.bg = u16_of(COL_BG);
+  f.lanes.grid = u16_of(COL_SUNKEN);
+  f.ok = true;
+  return f;
 }
 
-// Vertical run [y0..y1] on column x, color c.
-static void wave_vfill(lv_draw_buf_t* db, int x, int y0, int y1, uint16_t c) {
-  const int W = (int)db->header.w, H = (int)db->header.h;
-  if (x < 0 || x >= W) return;
-  if (y0 > y1) { int t = y0; y0 = y1; y1 = t; }
-  if (y0 < 0) y0 = 0;
-  if (y1 >= H) y1 = H - 1;
-  for (int y = y0; y <= y1; ++y) wave_row(db, y)[x] = c;
+int64_t full_x256(const Frame& f) { return (int64_t)f.view.slot_count << 8; }
+
+// A column in the window, else -1 (outside, or no cursor).
+int32_t visible_col(const Frame& f, int64_t pos, bool present) {
+  if (!present) return -1;
+  const int32_t c = ui::waveColOf(f.view, pos);
+  return (c >= 0 && c < (int32_t)f.view.width_px) ? c : -1;
 }
 
-// Fill the whole buffer with color c.
-static void wave_clear(lv_draw_buf_t* db, uint16_t c) {
-  const int W = (int)db->header.w, H = (int)db->header.h;
-  for (int y = 0; y < H; ++y) {
-    uint16_t* row = wave_row(db, y);
-    for (int x = 0; x < W; ++x) row[x] = c;
+int32_t play_col_of(const Frame& f) {
+  const uint16_t cur = s_paused ? s_frozen : wave_edge();
+  if (cur >= f.view.slot_count) return -1;
+  return visible_col(f, (int64_t)cur << 8, true);
+}
+
+uint8_t dash_len() { return (uint8_t)(ui_metrics().gap / 2); }
+
+// The overlay lines, in their drawing order: A solid, B dashed, the play cursor on top.
+void draw_lines(const Frame& f) {
+  if (s_col_a >= 0) ui::waveDrawVLine(f.canvas, s_col_a, u16_of(COL_TEXT), 0);
+  if (s_col_b >= 0) ui::waveDrawVLine(f.canvas, s_col_b, u16_of(COL_TEXT), dash_len());
+  if (s_col_play >= 0) ui::waveDrawVLine(f.canvas, s_col_play, u16_of(0xFF4060), 0);
+}
+
+void compute_cols(const Frame& f, int32_t* play, int32_t* a, int32_t* b) {
+  *play = play_col_of(f);
+  *a = visible_col(f, s_pos[0], s_cur_on);
+  *b = visible_col(f, s_pos[1], s_cur_on);
+}
+
+// ---- Readout ----
+
+// 1/100 degree -> text with one decimal, half away from zero.
+void fmt_deg(char* out, size_t n, int32_t cdeg) {
+  const int32_t t = cdeg >= 0 ? (cdeg + 5) / 10 : -((-cdeg + 5) / 10);
+  const uint32_t a = (uint32_t)(t < 0 ? -t : t);
+  snprintf(out, n, "%s%lu.%lu\xC2\xB0", (t < 0) ? "-" : "", (unsigned long)(a / 10), (unsigned long)(a % 10));
+}
+
+void fmt_time(char* out, size_t n, uint32_t us) {
+  if (us == 0) snprintf(out, n, "--");
+  else if (us < 1000) snprintf(out, n, "%lu us", (unsigned long)us);
+  else snprintf(out, n, "%lu.%03lu ms", (unsigned long)(us / 1000), (unsigned long)(us % 1000));
+}
+
+void fmt_freq(char* out, size_t n, uint32_t mhz) {
+  if (mhz == 0) { snprintf(out, n, "--"); return; }
+  const uint64_t t = ((uint64_t)mhz + 50u) / 100u;   // tenths of Hz
+  snprintf(out, n, "%lu.%lu Hz", (unsigned long)(t / 10u), (unsigned long)(t % 10u));
+}
+
+uint32_t readout_rpm() {
+  if (s_running) {
+    app::Live lv_live{};
+    app_bus::readLive(&lv_live);
+    return lv_live.rpm_now;
+  }
+  app::AppState st{};
+  app_bus::readState(&st);
+  return st.base_rpm;
+}
+
+void set_text_if_changed(lv_obj_t* lbl, char* cache, size_t cache_n, const char* text) {
+  if (!lbl || !strcmp(cache, text)) return;
+  snprintf(cache, cache_n, "%s", text);
+  lv_label_set_text(lbl, text);
+}
+
+void update_readout(const WaveSrc& p) {
+  char l1[96], l2[96];
+  if (!s_cur_on) {
+    snprintf(l1, sizeof l1, "Cursors off");
+    l2[0] = 0;
+  } else {
+    const uint16_t slots = p.slot_count > kTableCap ? (uint16_t)kTableCap : p.slot_count;
+    const uint32_t rpm = readout_rpm();
+    char da[24], db[24], dd[24], dt[24], df[24];
+    fmt_deg(da, sizeof da, ui::waveDelta(0, s_pos[0], slots, p.degrees, 0).angle_cdeg);
+    fmt_deg(db, sizeof db, ui::waveDelta(0, s_pos[1], slots, p.degrees, 0).angle_cdeg);
+    const ui::WaveDelta d = ui::waveDelta(s_pos[0], s_pos[1], slots, p.degrees, rpm);
+    fmt_deg(dd, sizeof dd, d.angle_cdeg);
+    fmt_time(dt, sizeof dt, d.time_us);
+    fmt_freq(df, sizeof df, d.freq_mhz);
+    if (s_snap_lane != kNoLane && s_snap_lane < ui::kWaveLanesMax)
+      snprintf(l1, sizeof l1, "A %s  B %s  %s%s", da, db, kLaneName[s_snap_lane],
+               s_snap_rising ? LV_SYMBOL_UP : LV_SYMBOL_DOWN);
+    else
+      snprintf(l1, sizeof l1, "A %s  B %s", da, db);
+    snprintf(l2, sizeof l2, "B-A %s  %s  %s  @%lu", dd, dt, df, (unsigned long)rpm);
+  }
+  set_text_if_changed(lbl_read1, s_text1, sizeof s_text1, l1);
+  set_text_if_changed(lbl_read2, s_text2, sizeof s_text2, l2);
+}
+
+// ---- Handles ----
+
+// Place one handle on its cursor, or pinned at the strip end with an arrow when the cursor is
+// outside the window.
+void place_handle(const Frame& f, uint8_t i) {
+  if (!handle[i] || !strip) return;
+  const ui::Metrics& m = ui_metrics();
+  const int32_t half = m.handle / 2;
+  const int32_t room = lv_obj_get_width(strip) - (int32_t)m.handle;
+  const int32_t c = ui::waveColOf(f.view, s_pos[i]);
+  const bool left_of = c < 0;
+  const bool right_of = c >= (int32_t)f.view.width_px;
+  int32_t x = left_of ? 0 : (right_of ? room : c - half);
+  if (x < 0) x = 0;
+  if (x > room) x = room;
+  if (x != s_handle_x[i]) {
+    s_handle_x[i] = x;
+    lv_obj_set_x(handle[i], x);
+  }
+  const char* tag = i == 0 ? "A" : "B";
+  char t[16];
+  if (left_of) snprintf(t, sizeof t, LV_SYMBOL_LEFT "%s", tag);
+  else if (right_of) snprintf(t, sizeof t, "%s" LV_SYMBOL_RIGHT, tag);
+  else snprintf(t, sizeof t, "%s", tag);
+  if (strcmp(lv_label_get_text(handle_lbl[i]), t)) lv_label_set_text(handle_lbl[i], t);
+}
+
+void set_cursor_widgets_shown(bool on) {
+  if (strip) {
+    if (on) lv_obj_remove_flag(strip, LV_OBJ_FLAG_HIDDEN);
+    else lv_obj_add_flag(strip, LV_OBJ_FLAG_HIDDEN);
   }
 }
 
-static void on_wave_tick(lv_timer_t* t) {
+// ---- Rendering ----
+
+// Rendering is one path: a view change (open, zoom, pan, table) renders all lanes and
+// invalidates the canvas once; an overlay change (play cursor, A, B) restores the columns the
+// lines leave and enter from the lanes and invalidates those column bands only.
+void invalidate_cols(int32_t x0, int32_t x1) {
+  lv_area_t a;
+  lv_obj_get_coords(canvas_wave, &a);
+  lv_area_t r{a.x1 + x0, a.y1, a.x1 + x1, a.y2};
+  lv_obj_invalidate_area(canvas_wave, &r);
+}
+
+void reset_cursors(const Frame& f) {
+  const int64_t full = full_x256(f);
+  s_pos[0] = full / 4;
+  s_pos[1] = full / 4 * 3;
+  s_snap_lane = kNoLane;
+  s_cur_ready = true;
+  s_ready_gen = table_gen;
+  s_ready_slots = f.view.slot_count;
+  s_dirty = true;
+}
+
+void wave_update() {
+  if (!canvas_wave) return;
+  const WaveSrc p = wave_source();
+  Frame f = make_frame(p);
+  if (!f.ok) return;
+  if (!s_cur_ready || s_ready_gen != table_gen || s_ready_slots != f.view.slot_count) reset_cursors(f);
+
+  if (s_dirty) {
+    s_dirty = false;
+    compute_cols(f, &s_col_play, &s_col_a, &s_col_b);
+    ui::waveRenderAll(f.canvas, f.lanes, f.view);
+    draw_lines(f);
+    lv_obj_invalidate(canvas_wave);
+  } else {
+    int32_t np, na, nb;
+    compute_cols(f, &np, &na, &nb);
+    if (np != s_col_play || na != s_col_a || nb != s_col_b) {
+      // Only the lines that moved leave and enter columns; an unchanged line is redrawn over the
+      // restored columns it may share, but its own columns are not repainted or flushed.
+      const int32_t olds[3] = {s_col_play, s_col_a, s_col_b};
+      const int32_t news[3] = {np, na, nb};
+      int32_t cols[6];
+      uint8_t n = 0;
+      for (uint8_t k = 0; k < 3; ++k) {
+        if (olds[k] == news[k]) continue;
+        if (olds[k] >= 0) cols[n++] = olds[k];
+        if (news[k] >= 0) cols[n++] = news[k];
+      }
+      s_col_play = np; s_col_a = na; s_col_b = nb;
+      for (uint8_t i = 0; i < n; ++i) {
+        bool seen = false;
+        for (uint8_t j = 0; j < i; ++j) if (cols[j] == cols[i]) seen = true;
+        if (seen) continue;
+        ui::waveRenderCols(f.canvas, f.lanes, f.view, cols[i], cols[i] + 1);
+      }
+      draw_lines(f);
+      for (uint8_t i = 0; i < n; ++i) {
+        bool seen = false;
+        for (uint8_t j = 0; j < i; ++j) if (cols[j] == cols[i]) seen = true;
+        if (seen) continue;
+        const int32_t x0 = cols[i] > 0 ? cols[i] - 1 : 0;
+        const int32_t x1 = cols[i] + 1 < (int32_t)f.view.width_px ? cols[i] + 1 : (int32_t)f.view.width_px - 1;
+        invalidate_cols(x0, x1);
+      }
+    }
+  }
+  if (s_cur_on) {
+    place_handle(f, 0);
+    place_handle(f, 1);
+  }
+  update_readout(p);
+}
+
+void on_wave_tick(lv_timer_t* t) {
   LV_UNUSED(t);
-  if (!canvas_wave) return;
-  // Single render path (E-wave-8): input cbs (zoom/pan/pause) set s_wave_dirty.
-  // When paused the image is static, so only redraw on an explicit dirty;
-  // when running the cursor advances every tick, so always redraw and clear
-  // the flag. Bounded cost either way (w cols x 3 lanes, all clamped).
-  if (s_wave_paused && !s_wave_dirty) return;
-  s_wave_dirty = false;
-  lv_draw_buf_t* db = lv_canvas_get_draw_buf(canvas_wave);
-  if (!db || !db->data) return;
+  wave_update();
+}
+
+// ---- View: zoom, pan, pause ----
+
+void wave_zoom_by(int32_t new_zoom_x256) {
   const WaveSrc p = wave_source();
-  if (!p.table || p.slot_count == 0) return;
-
-  const int w = (int)db->header.w;
-  const int h = (int)db->header.h;
-  if (w <= 0 || h <= 0) return;
-  if (db->header.cf != LV_COLOR_FORMAT_NATIVE) return;  // RGB565 only
-
-  // Pre-pack colors once (lv_color_to_u16 takes an lv_color_t struct, so the
-  // hex literals must go through lv_color_hex first).
-  const uint16_t bg_c = lv_color_to_u16(lv_color_hex(0x0B1020));
-  const uint16_t lane_c[3] = {
-    lv_color_to_u16(lv_color_hex(0x00E5FF)),
-    lv_color_to_u16(lv_color_hex(0xFFB020)),
-    lv_color_to_u16(lv_color_hex(0x7CFFB0)),
-  };
-  const uint16_t cursor_c = lv_color_to_u16(lv_color_hex(0xFF4060));
-  const uint8_t lane_bits[3] = { 0x01, 0x02, 0x04 };
-
-  wave_clear(db, bg_c);
-
-  const int lane_h = h / 3;
-  // Clamp slot_count to the DSL cap (4096). slot_count is uint16_t so it can
-  // legally exceed the cap; the int64_t products below are sized for the cap.
-  int slot_count = (int)p.slot_count;
-  if (slot_count > 4096) slot_count = 4096;
-  if (slot_count <= 0) { lv_obj_invalidate(canvas_wave); return; }
-
-  // Unified column->slot map (E-wave-3). All slot-space math in 1/256-slot
-  // fixed point; int64_t guards slot_count*256*256 and x*visible products
-  // (ESP32 int==long==32-bit). At zoom=256 (1.0x) visible==slot_count<<8 so
-  // the full wheel fills the full width for all 3 lanes (Ref5a).
-  const int zoom = (s_wave_zoom_x256 >= 256 ? s_wave_zoom_x256 : 256);
-  const long long full     = (long long)slot_count << 8;       // total span, x256
-  long long visible        = (long long)slot_count * 256 * 256 / zoom;  // x256
-  if (visible < 1) visible = 1;
-  if (visible > full) visible = full;
-  long long left = s_wave_panL_x256;
-  const long long max_left = full - visible;
-  if (left < 0) left = 0;
-  if (left > max_left) left = max_left;
-  if (visible >= full) left = 0;
-  // Persist the clamped pan so input cbs and the cursor share one window.
-  s_wave_panL_x256 = (long)left;
-
-  for (int lane = 0; lane < 3; ++lane) {
-    if (!(s_wave_lane_mask & lane_bits[lane])) continue;
-    const uint16_t c = lane_c[lane];
-    const int y_lo = lane * lane_h + lane_h - 4;   // logic LOW row
-    const int y_hi = lane * lane_h + 4;            // logic HIGH row
-    int prev_y = y_lo;
-
-    for (int x = 0; x < w; ++x) {
-      // Map this column to a slot range [s0..s1] via the unified window.
-      int s0 = (int)((left + (long long)x       * visible / w) >> 8);
-      int s1 = (int)((left + (long long)(x + 1) * visible / w) >> 8) - 1;
-      if (s1 < s0) s1 = s0;
-      if (s0 < 0) s0 = 0;
-      if (s0 >= slot_count) break;
-      if (s1 >= slot_count) s1 = slot_count - 1;
-
-      // Envelope over the slot range: any HIGH / any LOW.
-      bool any_hi = false, any_lo = false;
-      for (int s = s0; s <= s1; ++s) {
-        if (p.table[s] & lane_bits[lane]) any_hi = true;
-        else any_lo = true;
-        if (any_hi && any_lo) break;
-      }
-      const int y = any_hi ? y_hi : y_lo;
-
-      // 2 px vertical edge on level change.
-      if (x > 0 && y != prev_y) {
-        wave_vfill(db, x,     prev_y, y, c);
-        wave_vfill(db, x + 1, prev_y, y, c);
-      }
-      // 2 px horizontal level for this column.
-      wave_hfill(db, y,     x, x, c);
-      wave_hfill(db, y + 1, x, x, c);
-      // Sub-pixel toggling within the range: draw the full envelope.
-      if (any_hi && any_lo) {
-        wave_vfill(db, x, y_hi, y_lo, c);
-      }
-      prev_y = y;
-    }
-  }
-
-  // Cursor — 1 px, through the same window (E-wave-4). When paused it sticks at
-  // the frozen slot; lanes are always static-from-table.
-  const uint16_t cur = s_wave_paused ? s_wave_frozen_cursor : wave_edge();
-  if (cur < slot_count) {
-    const long long cur_x256 = (long long)cur << 8;
-    if (cur_x256 >= left && cur_x256 < left + visible) {
-      int cx = (int)(((cur_x256 - left) * w) / visible);
-      if (cx < 0) cx = 0;
-      if (cx > w - 1) cx = w - 1;
-      wave_vfill(db, cx, 0, h - 1, cursor_c);
-    }
-  }
-
-  lv_obj_invalidate(canvas_wave);
+  Frame f = make_frame(p);
+  if (!f.ok) return;
+  if (new_zoom_x256 < 256) new_zoom_x256 = 256;
+  const int64_t center = f.view.left_x256 + ui::waveVisibleX256(f.view) / 2;
+  f.view.zoom_x256 = new_zoom_x256;
+  f.view.left_x256 = center - ui::waveVisibleX256(f.view) / 2;
+  ui::waveClamp(&f.view);
+  s_zoom = f.view.zoom_x256;
+  s_left = f.view.left_x256;
+  s_dirty = true;
 }
 
-// Container that hosts the full-width canvas (NO h-padding so the canvas
-// can anchor at x=0 with width == full page content width — Decision 9).
-// E-core builds this chrome; E-wave fills the renderer/zoom/pan/pause.
-static lv_obj_t* wave_canvas_cont = nullptr;
+void on_wave_zoom_in(lv_event_t* e) {
+  LV_UNUSED(e);
+  wave_zoom_by(s_zoom * 2);       // waveClamp caps the zoom
+}
+void on_wave_zoom_out(lv_event_t* e) {
+  LV_UNUSED(e);
+  wave_zoom_by(s_zoom / 2);       // and floors it at full fit
+}
 
-// ZOOM+/ZOOM-/PAUSE + drag-pan handlers (E-wave-5/6/7). All of these ONLY
-// mutate the view-model state and set s_wave_dirty; the 50 ms wave timer is the
-// sole render path (E-wave-8) so cost stays bounded and allocation-free.
-static lv_obj_t* btn_wave_pause_lbl = nullptr;  // PAUSE/PLAY relabel target
+void set_tool_on(lv_obj_t* b, bool on) {
+  if (!b) return;
+  lv_obj_remove_style(b, &style_btn, 0);
+  lv_obj_remove_style(b, &style_btn_outline, 0);
+  lv_obj_add_style(b, on ? &style_btn : &style_btn_outline, 0);
+}
 
-// Helper: current visible span (x256) for the active pattern at the current
-// zoom. Returns 0 when no pattern (callers treat that as "no-op").
-static long long wave_visible_x256() {
+// PAUSE freezes the play cursor only; the lanes stay static from the table.
+void on_wave_pause(lv_event_t* e) {
+  LV_UNUSED(e);
+  s_paused = !s_paused;
+  if (s_paused) s_frozen = wave_edge();
+  if (lbl_pause) lv_label_set_text(lbl_pause, s_paused ? "PLAY" : "PAUSE");
+  set_tool_on(btn_pause, s_paused);
+}
+
+void on_wave_cursors(lv_event_t* e) {
+  LV_UNUSED(e);
+  s_cur_on = !s_cur_on;
+  s_active = kNone;
+  set_tool_on(btn_cursors, s_cur_on);
+  set_cursor_widgets_shown(s_cur_on);
+  s_handle_x[0] = s_handle_x[1] = -1;
+  wave_update();
+}
+
+void on_wave_snap(lv_event_t* e) {
+  LV_UNUSED(e);
+  s_snap_on = !s_snap_on;
+  set_tool_on(btn_snap, s_snap_on);
+}
+
+// Drag-to-pan on the canvas (one finger, horizontal). No pan at full fit.
+void on_wave_drag(lv_event_t* e) {
+  LV_UNUSED(e);
   const WaveSrc p = wave_source();
-  if (!p.table || p.slot_count == 0) return 0;
-  int slot_count = (int)p.slot_count;
-  if (slot_count > 4096) slot_count = 4096;
-  const int zoom = (s_wave_zoom_x256 >= 256 ? s_wave_zoom_x256 : 256);
-  const long long full = (long long)slot_count << 8;
-  long long visible = (long long)slot_count * 256 * 256 / zoom;
-  if (visible < 1) visible = 1;
-  if (visible > full) visible = full;
-  return visible;
-}
-
-// Center-anchored zoom (E-wave-5): keep the view center fixed, clamp pan.
-static void wave_zoom_by(int new_zoom_x256) {
-  const WaveSrc p = wave_source();
-  if (!p.table || p.slot_count == 0) return;
-  int slot_count = (int)p.slot_count;
-  if (slot_count > 4096) slot_count = 4096;
-  if (new_zoom_x256 < 256)        new_zoom_x256 = 256;
-  if (new_zoom_x256 > 256 * 32)   new_zoom_x256 = 256 * 32;
-
-  const long long full = (long long)slot_count << 8;
-  // Center of the CURRENT window.
-  long long vis_old = (long long)slot_count * 256 * 256 / s_wave_zoom_x256;
-  if (vis_old < 1) vis_old = 1;
-  if (vis_old > full) vis_old = full;
-  const long long center = (long long)s_wave_panL_x256 + vis_old / 2;
-
-  // New window centered on that point.
-  long long vis_new = (long long)slot_count * 256 * 256 / new_zoom_x256;
-  if (vis_new < 1) vis_new = 1;
-  if (vis_new > full) vis_new = full;
-  long long left = center - vis_new / 2;
-  const long long max_left = full - vis_new;
-  if (left < 0) left = 0;
-  if (left > max_left) left = max_left;
-  if (vis_new >= full) left = 0;   // snapped to full-fit
-
-  s_wave_zoom_x256 = new_zoom_x256;
-  s_wave_panL_x256 = (long)left;
-  s_wave_dirty = true;
-}
-
-static void on_wave_zoom_in(lv_event_t* e) {
-  LV_UNUSED(e);
-  wave_zoom_by(s_wave_zoom_x256 * 2);   // wave_zoom_by caps at 256*32
-}
-static void on_wave_zoom_out(lv_event_t* e) {
-  LV_UNUSED(e);
-  wave_zoom_by(s_wave_zoom_x256 / 2);   // wave_zoom_by floors at 256 (full-fit)
-}
-
-// PAUSE/PLAY (E-wave-7): freezes ONLY the cursor; lanes stay static-from-table,
-// backend keeps running. Relabel the button and request a redraw.
-static void on_wave_pause(lv_event_t* e) {
-  LV_UNUSED(e);
-  s_wave_paused = !s_wave_paused;
-  if (s_wave_paused) s_wave_frozen_cursor = wave_edge();
-  if (btn_wave_pause_lbl) lv_label_set_text(btn_wave_pause_lbl, s_wave_paused ? "PLAY" : "PAUSE");
-  s_wave_dirty = true;
-}
-
-// Drag-to-pan (E-wave-6): single-finger horizontal drag on the canvas. No-op at
-// full-fit (visible >= full). Hard-clamp pan (no rubber-band).
-static void on_wave_drag(lv_event_t* e) {
-  LV_UNUSED(e);
-  if (!canvas_wave) return;
-  lv_draw_buf_t* db = lv_canvas_get_draw_buf(canvas_wave);
-  if (!db || !db->data) return;
-  const int w = (int)db->header.w;
-  if (w <= 0) return;
-
-  const WaveSrc p = wave_source();
-  if (!p.table || p.slot_count == 0) return;
-  int slot_count = (int)p.slot_count;
-  if (slot_count > 4096) slot_count = 4096;
-
-  const long long full    = (long long)slot_count << 8;
-  const long long visible = wave_visible_x256();
-  if (visible <= 0 || visible >= full) return;   // no pan at full-fit
-
-  lv_indev_t* d = lv_indev_active();   // lv_event_get_indev(e) is equally valid
+  Frame f = make_frame(p);
+  if (!f.ok) return;
+  const int64_t visible = ui::waveVisibleX256(f.view);
+  if (visible >= full_x256(f)) return;
+  lv_indev_t* d = lv_indev_active();
   if (!d) return;
   lv_point_t v;
   lv_indev_get_vect(d, &v);
   if (v.x == 0) return;
-
-  const long long delta = -(long long)v.x * visible / w;  // drag right -> view left
-  long long left = (long long)s_wave_panL_x256 + delta;
-  const long long max_left = full - visible;
-  if (left < 0) left = 0;
-  if (left > max_left) left = max_left;
-  s_wave_panL_x256 = (long)left;
-  s_wave_dirty = true;
+  f.view.left_x256 += -(int64_t)v.x * visible / f.view.width_px;   // drag right -> view left
+  ui::waveClamp(&f.view);
+  s_left = f.view.left_x256;
+  s_dirty = true;
 }
 
-static void on_wave_live_tick(lv_timer_t* t) {
-  LV_UNUSED(t);
-  update_live_arc(arc_wave_live);
+// ---- Handle strip ----
+
+// Move cursor `which` to the finger's column; with snap on, to the nearest level change of any
+// drawn lane within the snap radius at the present zoom.
+void move_cursor(uint8_t which, int32_t col) {
+  const WaveSrc p = wave_source();
+  const Frame f = make_frame(p);
+  if (!f.ok || which == kNone) return;
+  if (col < 0) col = 0;
+  if (col > (int32_t)f.view.width_px - 1) col = (int32_t)f.view.width_px - 1;
+  int64_t pos = ui::wavePosOf(f.view, col);
+  uint8_t lane = kNoLane;
+  bool rising = false;
+  if (s_snap_on) {
+    int64_t radius = (int64_t)ui_metrics().snap_px * ui::waveVisibleX256(f.view) / f.view.width_px;
+    if (radius < 1) radius = 1;
+    pos = ui::waveSnap(f.lanes.table, f.view.slot_count, f.lanes.lane_mask, pos, radius, &lane, &rising);
+  }
+  if (pos < 0) pos = 0;
+  if (pos > full_x256(f)) pos = full_x256(f);
+  s_pos[which - 1] = pos;
+  s_snap_lane = lane;
+  s_snap_rising = rising;
+  wave_update();
 }
 
-static void close_wave_panel(lv_event_t* e) {
-  LV_UNUSED(e);
-  // Restore normal touch coalescing (slow-pan fix is WAVE-page-only, E-wave-6).
+int32_t strip_finger_col() {
+  lv_indev_t* d = lv_indev_active();
+  if (!d || !strip) return 0;
+  lv_point_t pt;
+  lv_indev_get_point(d, &pt);
+  lv_area_t a;
+  lv_obj_get_coords(strip, &a);
+  return (int32_t)pt.x - a.x1;
+}
+
+// A press picks the nearer handle (a tap moves it there); a drag moves it on.
+void on_strip_event(lv_event_t* e) {
+  const lv_event_code_t code = lv_event_get_code(e);
+  if (code == LV_EVENT_PRESSED) {
+    const WaveSrc p = wave_source();
+    const Frame f = make_frame(p);
+    if (!f.ok) return;
+    const int32_t x = strip_finger_col();
+    int32_t best = 0;
+    s_active = kNone;
+    for (uint8_t i = 0; i < 2; ++i) {
+      int32_t c = ui::waveColOf(f.view, s_pos[i]);
+      if (c < 0) c = 0;
+      if (c > (int32_t)f.view.width_px - 1) c = (int32_t)f.view.width_px - 1;
+      const int32_t dist = x > c ? x - c : c - x;
+      if (s_active == kNone || dist < best) { best = dist; s_active = (uint8_t)(i + 1); }
+    }
+    move_cursor(s_active, x);
+  } else if (code == LV_EVENT_PRESSING) {
+    if (s_active != kNone) move_cursor(s_active, strip_finger_col());
+  } else if (code == LV_EVENT_RELEASED || code == LV_EVENT_PRESS_LOST) {
+    s_active = kNone;
+  }
+}
+
+// ---- Page ----
+
+void close_wave_panel() {
+  // Restore normal touch coalescing (slow-pan fix is WAVE-page-only).
   board::touchFineMoves(false);
   if (tmr_wave) { lv_timer_del(tmr_wave); tmr_wave = nullptr; }
-  if (tmr_wave_live) { lv_timer_del(tmr_wave_live); tmr_wave_live = nullptr; }
-  if (canvas_wave_buf) { board::pixelFree(canvas_wave_buf); canvas_wave_buf = nullptr; }
-  if (s_wave_table_buf) { board::pixelFree(s_wave_table_buf); s_wave_table_buf = nullptr; }
-  s_wave_table_seq = 0;
+  if (canvas_buf) { board::pixelFree(canvas_buf); canvas_buf = nullptr; }
+  if (table_buf) { board::pixelFree(table_buf); table_buf = nullptr; }
+  table_seq = 0;
   if (overlay_wave) { lv_obj_del(overlay_wave); overlay_wave = nullptr; }
-  canvas_wave = nullptr;
-  wave_canvas_cont = nullptr;
-  arc_wave_live = nullptr;
-  btn_wave_pause_lbl = nullptr;
-  s_wave_paused = false;
+  canvas_wave = cont_canvas = strip = nullptr;
+  handle[0] = handle[1] = handle_lbl[0] = handle_lbl[1] = nullptr;
+  lbl_read1 = lbl_read2 = lbl_pause = nullptr;
+  btn_pause = btn_cursors = btn_snap = nullptr;
+  s_paused = false;
+  s_active = kNone;
 }
 
-static void on_wave_back(lv_event_t* e) {
+void on_wave_back(lv_event_t* e) {
   LV_UNUSED(e);
   ui_force_output_off();
-  close_wave_panel(nullptr);
+  close_wave_panel();
 }
 
-static void open_wave_panel(lv_event_t* e) {
-  LV_UNUSED(e);
-  if (!screen_main || overlay_wave) return;
-  lv_obj_t* page = make_page_overlay(&overlay_wave, LV_OPA_COVER);
-  make_back_header(page, "WAVEFORM", on_wave_back);
+lv_obj_t* cell(lv_obj_t* o, uint8_t col, uint8_t row) {
+  lv_obj_set_grid_cell(o, LV_GRID_ALIGN_STRETCH, col, 1, LV_GRID_ALIGN_STRETCH, row, 1);
+  return o;
+}
 
-  // Reset the Q24.8 view model on open (E-wave-2): full-fit, no pan, playing.
-  s_wave_zoom_x256 = 256;
-  s_wave_panL_x256 = 0;
-  s_wave_paused = false;
-  s_wave_frozen_cursor = 0;
-  s_wave_dirty = true;
-  // Disable my_touchpad_read's <3px/50ms move coalescing while WAVE is open so
-  // slow fine drags report a real vector and pan (E-wave-6).
+lv_obj_t* plain_cell(lv_obj_t* parent) {
+  lv_obj_t* o = lv_obj_create(parent);
+  lv_obj_set_style_bg_opa(o, LV_OPA_TRANSP, 0);
+  lv_obj_set_style_border_width(o, 0, 0);
+  lv_obj_set_style_pad_all(o, 0, 0);
+  lv_obj_clear_flag(o, LV_OBJ_FLAG_SCROLLABLE);
+  return o;
+}
+
+// A header tool: shares the row with its neighbours, `min_target` high, filled when on.
+lv_obj_t* make_tool(lv_obj_t* parent, const char* text, bool on, lv_event_cb_t cb, lv_obj_t** label_out) {
+  const ui::Metrics& m = ui_metrics();
+  lv_obj_t* b = lv_button_create(parent);
+  lv_obj_set_height(b, m.min_target);
+  lv_obj_set_flex_grow(b, (uint8_t)strlen(text));   // a tool's share of the row follows its text length
+  lv_obj_add_style(b, on ? &style_btn : &style_btn_outline, 0);
+  lv_obj_set_style_radius(b, m.radius, 0);
+  lv_obj_set_style_shadow_width(b, 0, 0);
+  lv_obj_set_style_pad_all(b, 0, 0);
+  lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, NULL);
+  lv_obj_t* l = lv_label_create(b);
+  lv_label_set_text(l, text);
+  lv_obj_set_style_text_font(l, font_px(m.font_label), 0);
+  lv_obj_center(l);
+  if (label_out) *label_out = l;
+  return b;
+}
+
+lv_obj_t* make_handle(lv_obj_t* parent, const char* tag, uint32_t color) {
+  const ui::Metrics& m = ui_metrics();
+  lv_obj_t* h = lv_obj_create(parent);
+  lv_obj_set_size(h, m.handle, m.handle);
+  lv_obj_set_style_bg_color(h, lv_color_hex(color), 0);
+  lv_obj_set_style_bg_opa(h, LV_OPA_COVER, 0);
+  lv_obj_set_style_border_width(h, 0, 0);
+  lv_obj_set_style_radius(h, m.radius, 0);
+  lv_obj_set_style_pad_all(h, 0, 0);
+  lv_obj_clear_flag(h, LV_OBJ_FLAG_SCROLLABLE);
+  lv_obj_remove_flag(h, LV_OBJ_FLAG_CLICKABLE);       // presses reach the strip
+  lv_obj_t* l = lv_label_create(h);
+  lv_label_set_text(l, tag);
+  lv_obj_set_style_text_font(l, font_px(m.font_label), 0);
+  lv_obj_set_style_text_color(l, lv_color_hex(COL_BG), 0);
+  lv_obj_center(l);
+  return h;
+}
+
+lv_obj_t* make_readout(lv_obj_t* parent, uint8_t row, uint32_t color) {
+  const ui::Metrics& m = ui_metrics();
+  lv_obj_t* l = lv_label_create(parent);
+  lv_label_set_text(l, "");
+  lv_obj_set_style_text_font(l, font_px(m.font_label), 0);
+  lv_obj_set_style_text_color(l, lv_color_hex(color), 0);
+  cell(l, 0, row);
+  return l;
+}
+
+void open_wave_panel() {
+  if (!screen_main || overlay_wave) return;
+  const ui::Metrics& m = ui_metrics();
+  lv_obj_t* page = make_page_overlay(&overlay_wave, LV_OPA_COVER);
+
+  // Reset the view and the cursors on open: full fit, no pan, playing, cursors off, snap on.
+  s_zoom = 256;
+  s_left = 0;
+  s_paused = false;
+  s_frozen = 0;
+  s_dirty = true;
+  s_cur_on = false;
+  s_snap_on = true;
+  s_cur_ready = false;
+  s_active = kNone;
+  s_snap_lane = kNoLane;
+  s_col_play = s_col_a = s_col_b = -1;
+  s_handle_x[0] = s_handle_x[1] = -1;
+  s_text1[0] = s_text2[0] = 0;
+  table_gen = 0;
+  // Disable my_touchpad_read's <3px/50ms move coalescing while WAVE is open so slow fine drags
+  // report a real vector and pan.
   board::touchFineMoves(true);
 
-  // Lazy live RPM arc (Decision 14) — top-right, small (chrome only).
-  arc_wave_live = make_page_live_arc(page);
-  lv_obj_set_size(arc_wave_live, 56, 56);
-  lv_obj_align(arc_wave_live, LV_ALIGN_TOP_RIGHT, 0, 0);
+  row_dsc[kRowHead] = m.header_h;
+  row_dsc[kRowGapA] = m.gap;
+  row_dsc[kRowCanvas] = LV_GRID_FR(1);
+  row_dsc[kRowGapB] = m.gap;
+  row_dsc[kRowStrip] = m.handle;
+  row_dsc[kRowGapC] = m.gap;
+  row_dsc[kRowRead1] = LV_GRID_CONTENT;
+  row_dsc[kRowRead2] = LV_GRID_CONTENT;
+  row_dsc[kRowCount] = LV_GRID_TEMPLATE_LAST;
+  lv_obj_set_style_pad_all(page, m.pad, 0);
+  lv_obj_set_style_pad_row(page, 0, 0);
+  lv_obj_set_style_pad_column(page, 0, 0);
+  lv_obj_set_grid_dsc_array(page, col_dsc, row_dsc);
 
-  // Button row: ZOOM+ / ZOOM- / PAUSE (>=40px Back already in header).
-  lv_obj_t* btnZoomIn = lv_btn_create(page);
-  lv_obj_set_size(btnZoomIn, 80, 36);
-  lv_obj_align(btnZoomIn, LV_ALIGN_BOTTOM_LEFT, 0, 0);
-  lv_obj_add_style(btnZoomIn, &style_btn, 0);
-  lv_obj_add_event_cb(btnZoomIn, on_wave_zoom_in, LV_EVENT_CLICKED, NULL);
-  lv_obj_t* lz1 = lv_label_create(btnZoomIn); lv_label_set_text(lz1, "ZOOM+"); lv_obj_center(lz1);
+  // Row 0: Back, then the five tools.
+  lv_obj_t* head = cell(plain_cell(page), 0, kRowHead);
+  lv_obj_set_flex_flow(head, LV_FLEX_FLOW_ROW);
+  lv_obj_set_flex_align(head, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+  lv_obj_set_style_pad_column(head, m.gap, 0);
+  make_back_button(head, on_wave_back);
+  make_tool(head, "ZOOM-", false, on_wave_zoom_out, nullptr);
+  make_tool(head, "ZOOM+", false, on_wave_zoom_in, nullptr);
+  btn_pause = make_tool(head, "PAUSE", false, on_wave_pause, &lbl_pause);
+  btn_cursors = make_tool(head, "CURSORS", false, on_wave_cursors, nullptr);
+  btn_snap = make_tool(head, "SNAP", true, on_wave_snap, nullptr);
 
-  lv_obj_t* btnZoomOut = lv_btn_create(page);
-  lv_obj_set_size(btnZoomOut, 80, 36);
-  lv_obj_align(btnZoomOut, LV_ALIGN_BOTTOM_LEFT, 88, 0);
-  lv_obj_add_style(btnZoomOut, &style_btn, 0);
-  lv_obj_add_event_cb(btnZoomOut, on_wave_zoom_out, LV_EVENT_CLICKED, NULL);
-  lv_obj_t* lz2 = lv_label_create(btnZoomOut); lv_label_set_text(lz2, "ZOOM-"); lv_obj_center(lz2);
+  // Row 2: the canvas cell. The canvas fills its width; its height is the cell's, rounded down
+  // to a multiple of every lane count.
+  cont_canvas = cell(plain_cell(page), 0, kRowCanvas);
+  lv_obj_set_style_bg_color(cont_canvas, lv_color_hex(COL_SUNKEN), 0);
+  lv_obj_set_style_bg_opa(cont_canvas, LV_OPA_COVER, 0);
 
-  lv_obj_t* btnPause = lv_btn_create(page);
-  lv_obj_set_size(btnPause, 80, 36);
-  lv_obj_align(btnPause, LV_ALIGN_BOTTOM_LEFT, 176, 0);
-  lv_obj_add_style(btnPause, &style_btn, 0);
-  lv_obj_add_event_cb(btnPause, on_wave_pause, LV_EVENT_CLICKED, NULL);
-  btn_wave_pause_lbl = lv_label_create(btnPause);
-  lv_label_set_text(btn_wave_pause_lbl, "PAUSE"); lv_obj_center(btn_wave_pause_lbl);
+  // Row 4: the handle strip, with the two handles inside. Hidden while the cursors are off.
+  strip = cell(plain_cell(page), 0, kRowStrip);
+  lv_obj_set_style_bg_color(strip, lv_color_hex(COL_SUNKEN), 0);
+  lv_obj_set_style_bg_opa(strip, LV_OPA_COVER, 0);
+  lv_obj_set_style_radius(strip, m.radius, 0);
+  lv_obj_add_flag(strip, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_add_event_cb(strip, on_strip_event, LV_EVENT_ALL, NULL);
+  handle[0] = make_handle(strip, "A", COL_ACCENT);
+  handle[1] = make_handle(strip, "B", COL_WARN);
+  handle_lbl[0] = lv_obj_get_child(handle[0], 0);
+  handle_lbl[1] = lv_obj_get_child(handle[1], 0);
+  set_cursor_widgets_shown(false);
 
-  // FULL-WIDTH canvas container: NO horizontal padding so the canvas anchors
-  // at x=0 with width == full page content width (Decision 9 / E-wave-2).
-  // E-wave sizes the buffer from db->header.w, NOT a hardcoded constant.
-  wave_canvas_cont = lv_obj_create(page);
-  lv_obj_set_size(wave_canvas_cont, lv_pct(100), 144);
-  lv_obj_align(wave_canvas_cont, LV_ALIGN_TOP_LEFT, 0, 58);
-  lv_obj_set_style_bg_color(wave_canvas_cont, lv_color_hex(COL_SUNKEN), 0);
-  lv_obj_set_style_bg_opa(wave_canvas_cont, LV_OPA_COVER, 0);
-  lv_obj_set_style_border_color(wave_canvas_cont, lv_color_hex(COL_ACCENT), 0);
-  lv_obj_set_style_border_width(wave_canvas_cont, 1, 0);
-  lv_obj_set_style_border_opa(wave_canvas_cont, LV_OPA_40, 0);
-  lv_obj_set_style_pad_all(wave_canvas_cont, 0, 0);
-  lv_obj_set_style_radius(wave_canvas_cont, 0, 0);
-  lv_obj_clear_flag(wave_canvas_cont, LV_OBJ_FLAG_SCROLLABLE);
+  // Rows 6 and 7: the two readout lines.
+  lbl_read1 = make_readout(page, kRowRead1, COL_TEXT);
+  lbl_read2 = make_readout(page, kRowRead2, COL_ACCENT);
 
-  // Full-width canvas at x=0 (Decision 9 / E-wave-2). cw == full page content
-  // width (480 minus the overlay's 2*8 pad == 464); the renderer reads
-  // db->header.w so the exact pixel width drives the column->slot map. ch is
-  // divisible by 3 (lane_h 48). Buffer at RGB565 (2 B/px): ~464*2 = 928 B/row
-  // aligned, *144 + align ~= 135 KB in PSRAM.
-  const int cw = (int)s_screen_w - 2 * 8;   // 464 on the compact panel
-  const int ch = 144;                // lane_h = 48
+  lv_obj_update_layout(page);
+  const int32_t cw = lv_obj_get_content_width(cont_canvas);
+  int32_t ch = lv_obj_get_content_height(cont_canvas);
+  ch -= ch % kLaneLcm;
+
   const size_t buf_bytes = LV_CANVAS_BUF_SIZE(cw, ch, LV_COLOR_DEPTH, LV_DRAW_BUF_STRIDE_ALIGN);
-  // PSRAM-first; on PSRAM-alloc failure do NOT fall back to internal heap
-  // (~135 KB would risk internal OOM) — show a "PSRAM required" label instead.
-  canvas_wave_buf = (lv_color_t*)board::pixelAlloc(buf_bytes, board::PixelMem::External);
-  s_wave_table_seq = 0;
-  s_wave_copy_slots = 0;
-  s_wave_table_buf = (uint8_t*)board::pixelAlloc(kWaveTableCap, board::PixelMem::External);
-  if (canvas_wave_buf) {
-    canvas_wave = lv_canvas_create(wave_canvas_cont);
-    lv_canvas_set_buffer(canvas_wave, canvas_wave_buf, cw, ch, LV_COLOR_FORMAT_NATIVE);
+  // PSRAM-first; on PSRAM-alloc failure do NOT fall back to the internal heap (the buffer would
+  // risk internal OOM): show a "PSRAM required" label instead.
+  canvas_buf = (lv_color_t*)board::pixelAlloc(buf_bytes, board::PixelMem::External);
+  table_seq = 0;
+  table_slots = 0;
+  table_buf = (uint8_t*)board::pixelAlloc(kTableCap, board::PixelMem::External);
+  if (canvas_buf && table_buf && cw > 0 && ch > 0) {
+    canvas_wave = lv_canvas_create(cont_canvas);
+    lv_canvas_set_buffer(canvas_wave, canvas_buf, cw, ch, LV_COLOR_FORMAT_NATIVE);
     lv_obj_set_size(canvas_wave, cw, ch);
-    lv_obj_align(canvas_wave, LV_ALIGN_TOP_LEFT, 0, 0);
-    // The image base class removes CLICKABLE; re-add it or PRESSING never fires
-    // (E-wave-2/6). Clear SCROLLABLE on the canvas AND its actual parent
-    // container (wave_canvas_cont) so drags pan instead of scrolling.
+    // The image base class removes CLICKABLE; re-add it or PRESSING never fires. Clear
+    // SCROLLABLE on the canvas and its container so drags pan instead of scrolling.
     lv_obj_add_flag(canvas_wave, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_clear_flag(canvas_wave, LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_clear_flag(wave_canvas_cont, LV_OBJ_FLAG_SCROLLABLE);
-    // Drag-to-pan: PRESSING fires continuously while held (E-wave-6).
     lv_obj_add_event_cb(canvas_wave, on_wave_drag, LV_EVENT_PRESSING, NULL);
+    tmr_wave = lv_timer_create(on_wave_tick, 50, NULL);
   } else {
-    lv_obj_t* lbl = lv_label_create(wave_canvas_cont);
+    lv_obj_t* lbl = lv_label_create(cont_canvas);
     lv_label_set_text(lbl, "PSRAM required");
     lv_obj_add_style(lbl, &style_caption, 0);
     lv_obj_center(lbl);
   }
-
-  // 50 ms (20 Hz) render timer (E-wave rewrites on_wave_tick body).
-  if (canvas_wave) tmr_wave = lv_timer_create(on_wave_tick, 50, NULL);
-  // Lazy live RPM arc timer (Decision 14).
-  tmr_wave_live = lv_timer_create(on_wave_live_tick, 100, NULL);
+  wave_update();
 }
 
+}  // namespace
 
-void wave_open() { open_wave_panel(nullptr); }
+void wave_open() { open_wave_panel(); }
 
 }  // namespace uiint

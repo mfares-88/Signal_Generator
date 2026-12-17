@@ -11,6 +11,8 @@
 #include "Metrics.h"
 #include "PatternLibrary.h"
 #include "PickerModel.h"
+#include "WaveMeasure.h"
+#include "WaveRaster.h"
 #include "Stepper.h"
 #include "app_core/UiPolicy.h"
 #include "fake_bus.h"
@@ -142,6 +144,9 @@ void audit_all_screens() {
   wait(200);
   setPageName("wave");
   checkpoint("wave");
+  tapText("CURSORS");
+  wait(150);
+  checkpoint("wave_cursors_on");
   closePage();
   tapText("HOME");
   wait(100);
@@ -689,6 +694,286 @@ void stored_refused() {
   expectCmd("refused_retry_sent", "LoadStored charlie_dsl");
   expectNoCmd("retry_only");
 }
+
+// ---- WAVE measurement cursors (plan 19 R3b, plan 17.a §5) ----
+
+uint16_t c16(uint32_t rgb) { return lv_color_to_u16(lv_color_hex(rgb)); }
+
+const ui::Metrics& curMetrics() {
+  return ui::metricsFor(app::uiClassFor((uint16_t)g_w, (uint16_t)g_h, (uint16_t)g_diag));
+}
+
+lv_obj_t* waveCanvas() { return findObj("canvas", 0); }
+
+// The handle strip: the one plain clickable object of the page.
+lv_obj_t* waveStrip() {
+  for (const Target& t : collectTargets(findRoot()))
+    if (t.cls == "obj") return t.obj;
+  return nullptr;
+}
+
+// A table of three lanes with edges of different spacing.
+void fillWaveTable(uint16_t slots, uint16_t degrees, uint32_t seq, int p0, int p1, int p2) {
+  fakebus::World& w = fakebus::world();
+  w.table_info.valid = 1; w.table_info.seq = seq; w.table_info.slot_count = slots;
+  w.table_info.degrees = degrees; w.table_info.channel_mask = 7;
+  for (int i = 0; i < slots; ++i)
+    w.table[i] = (uint8_t)(((i / p0) % 2 ? 1 : 0) | (((i / p1) % 2) ? 2 : 0) | (((i / p2) % 2) ? 4 : 0));
+}
+
+// What the screen must have drawn into the canvas: all lanes of the table at the given view, the
+// A line (solid) and the B line (dashed) when the cursors are on, the play cursor on top.
+bool waveFrameMatches(lv_obj_t* cv, uint16_t slots, int32_t zoom, int64_t left, bool cur_on, int64_t pa, int64_t pb,
+                      uint16_t play_slot, std::string* why) {
+  lv_draw_buf_t* db = cv ? lv_canvas_get_draw_buf(cv) : nullptr;
+  if (!db) { *why = "no canvas buffer"; return false; }
+  const int w = (int)db->header.w, h = (int)db->header.h, stride = (int)(db->header.stride / 2);
+  std::vector<uint16_t> g((size_t)w * h, 0);
+  ui::WaveCanvas c{g.data(), (uint16_t)w, (uint16_t)h, (uint16_t)w};
+  ui::WaveLanes l{};
+  l.table = fakebus::world().table; l.slot_count = slots; l.lane_mask = 7; l.lane_count = 3;
+  l.lane_color[0] = c16(0x00E5FF); l.lane_color[1] = c16(0xFFB020); l.lane_color[2] = c16(0x7CFFB0);
+  l.bg = c16(0x0B1020); l.grid = c16(0x0F1628);
+  ui::WaveView v{slots, (uint16_t)w, zoom, left};
+  ui::waveClamp(&v);
+  ui::waveRenderAll(c, l, v);
+  auto col = [&](int64_t pos) { const int32_t x = ui::waveColOf(v, pos); return (x >= 0 && x < w) ? x : -1; };
+  if (cur_on) {
+    if (col(pa) >= 0) ui::waveDrawVLine(c, col(pa), c16(0xD7E9FF), 0);
+    if (col(pb) >= 0) ui::waveDrawVLine(c, col(pb), c16(0xD7E9FF), (uint8_t)(curMetrics().gap / 2));
+  }
+  if (play_slot < slots && col((int64_t)play_slot << 8) >= 0) ui::waveDrawVLine(c, col((int64_t)play_slot << 8), c16(0xFF4060), 0);
+  const uint16_t* px = (const uint16_t*)db->data;
+  int bad = 0, first_x = -1, first_y = -1;
+  for (int y = 0; y < h; ++y)
+    for (int x = 0; x < w; ++x)
+      if (px[(size_t)y * stride + x] != g[(size_t)y * w + x]) { if (!bad) { first_x = x; first_y = y; } ++bad; }
+  if (bad) *why = std::to_string(bad) + " pixels differ, first at " + std::to_string(first_x) + "," + std::to_string(first_y);
+  return bad == 0;
+}
+
+std::string degText(int32_t cdeg) {
+  const int t = cdeg >= 0 ? (cdeg + 5) / 10 : -((-cdeg + 5) / 10);
+  const unsigned a = (unsigned)(t < 0 ? -t : t);
+  char b[32]; snprintf(b, sizeof b, "%s%u.%u\xC2\xB0", t < 0 ? "-" : "", a / 10, a % 10);
+  return b;
+}
+
+// The two readout lines for cursors at pa and pb. lane 0xFF: no snapped edge to name.
+void readoutText(uint16_t slots, uint16_t degrees, int64_t pa, int64_t pb, uint32_t rpm, uint8_t lane, bool rising,
+                 std::string* l1, std::string* l2) {
+  static const char* const names[] = {"CKP", "CAM1", "CAM2", "CH4"};
+  *l1 = "A " + degText(ui::waveDelta(0, pa, slots, degrees, 0).angle_cdeg) + "  B " +
+        degText(ui::waveDelta(0, pb, slots, degrees, 0).angle_cdeg);
+  if (lane != 0xFF) *l1 += std::string("  ") + names[lane] + (rising ? LV_SYMBOL_UP : LV_SYMBOL_DOWN);
+  const ui::WaveDelta d = ui::waveDelta(pa, pb, slots, degrees, rpm);
+  char t[32], f[32], b[160];
+  if (d.time_us == 0) snprintf(t, sizeof t, "--");
+  else if (d.time_us < 1000) snprintf(t, sizeof t, "%u us", (unsigned)d.time_us);
+  else snprintf(t, sizeof t, "%u.%03u ms", (unsigned)(d.time_us / 1000), (unsigned)(d.time_us % 1000));
+  if (d.freq_mhz == 0) snprintf(f, sizeof f, "--");
+  else { const unsigned tn = (unsigned)(((uint64_t)d.freq_mhz + 50) / 100); snprintf(f, sizeof f, "%u.%u Hz", tn / 10, tn % 10); }
+  snprintf(b, sizeof b, "B-A %s  %s  %s  @%u", degText(d.angle_cdeg).c_str(), t, f, (unsigned)rpm);
+  *l2 = b;
+}
+
+// Where the snap rule puts a finger at `col` on a view.
+int64_t snapAt(const ui::WaveView& v, int col, uint8_t* lane, bool* rising) {
+  int64_t radius = (int64_t)curMetrics().snap_px * ui::waveVisibleX256(v) / v.width_px;
+  if (radius < 1) radius = 1;
+  return ui::waveSnap(fakebus::world().table, v.slot_count, 7, ui::wavePosOf(v, col), radius, lane, rising);
+}
+
+// A drag in the strip: press at col x1, walk to x2 in steps the pointer filter passes, release.
+void stripDrag(lv_obj_t* strip, int x1, int x2) {
+  const Rect r = rectOf(strip);
+  const int y = (r.y1 + r.y2) / 2;
+  const int n = 8;
+  hostsim::pointer(r.x1 + x1, y, true); wait(80);
+  for (int i = 1; i <= n; ++i) { hostsim::pointer(r.x1 + x1 + (x2 - x1) * i / n, y, true); wait(80); }
+  hostsim::pointer(r.x1 + x2, y, false); wait(80);
+}
+
+bool haveText(const std::string& s) { return findLabel(s.c_str()) != nullptr; }
+
+void waveTableChangeCase();
+
+void wave_cursors() {
+  fillTable();
+  fakebus::World& w = fakebus::world();
+  const uint16_t slots = 360, degrees = 720;
+  w.live.edge = 100;
+  const bool running = findLabel("STOP") != nullptr;   // HOME shows STOP while the output runs
+  w.live.rpm_now = 3000;
+  w.state.base_rpm = 1200;
+  const uint32_t rpm = running ? 3000u : 1200u;
+
+  openPage("wave", "WAVEFORM");
+  wait(300);
+  lv_obj_t* cv = waveCanvas();
+  expectTrue("wave_canvas", cv != nullptr, "the WAVE page has no canvas");
+  if (!cv) return;
+  const int cw = rw(rectOf(cv));
+  const ui::WaveView v{slots, (uint16_t)cw, 256, 0};
+  auto at = [cw](int col464) { return cw * col464 / 464; };   // a column as a fraction of the canvas width
+  checkpoint("wave_open");
+
+  // Cursors off: the frame is the lanes and the play cursor, nothing else.
+  std::string why;
+  expectTrue("cursors_off_golden", waveFrameMatches(cv, slots, 256, 0, false, 0, 0, 100, &why), why.c_str());
+  expectText("readout_off", "Cursors off");
+  expectTrue("strip_hidden_off", waveStrip() == nullptr, "the handle strip is shown with the cursors off");
+
+  // On: the opening positions are a quarter and three quarters of the table.
+  tapText("CURSORS");
+  wait(150);
+  lv_obj_t* strip = waveStrip();
+  expectTrue("strip_shown_on", strip != nullptr, "no handle strip with the cursors on");
+  if (!strip) return;
+  expectTrue("strip_over_canvas", rectOf(strip).x1 == rectOf(cv).x1 && rw(rectOf(strip)) == cw && rh(rectOf(strip)) == (int)curMetrics().handle,
+             "the strip does not sit under the canvas at the handle size");
+  int64_t pa = (int64_t)slots * 256 / 4, pb = (int64_t)slots * 256 / 4 * 3;
+  std::string l1, l2;
+  readoutText(slots, degrees, pa, pb, rpm, 0xFF, false, &l1, &l2);
+  expectTrue("open_readout", haveText(l1) && haveText(l2), ("expected '" + l1 + "' / '" + l2 + "'").c_str());
+  expectTrue("cursors_on_golden", waveFrameMatches(cv, slots, 256, 0, true, pa, pb, 100, &why), why.c_str());
+  checkpoint("wave_cursors_open");
+
+  // Drag A with snap on: it takes the nearest edge within the snap radius.
+  uint8_t lane = 0xFF; bool rising = false;
+  stripDrag(strip, at(100), at(140));
+  pa = snapAt(v, at(140), &lane, &rising);
+  expectTrue("snap_lands_on_edge", lane != 0xFF && pa % 256 == 0, "A did not snap to a level change");
+  readoutText(slots, degrees, pa, pb, rpm, lane, rising, &l1, &l2);
+  expectTrue("drag_a_snap_readout", haveText(l1) && haveText(l2), ("expected '" + l1 + "' / '" + l2 + "'").c_str());
+  expectTrue("drag_a_golden", waveFrameMatches(cv, slots, 256, 0, true, pa, pb, 100, &why), why.c_str());
+  expectNoCmd("cursors_send_nothing");
+  checkpoint("wave_cursor_a_snapped");
+
+  // Drag B (the nearer handle to the press).
+  stripDrag(strip, at(340), at(300));
+  pb = snapAt(v, at(300), &lane, &rising);
+  readoutText(slots, degrees, pa, pb, rpm, lane, rising, &l1, &l2);
+  expectTrue("drag_b_snap_readout", haveText(l1) && haveText(l2), ("expected '" + l1 + "' / '" + l2 + "'").c_str());
+  expectTrue("drag_b_golden", waveFrameMatches(cv, slots, 256, 0, true, pa, pb, 100, &why), why.c_str());
+
+  // Snap off: the cursor goes to the slot under the finger, no edge is named.
+  tapText("SNAP");
+  wait(100);
+  stripDrag(strip, at(140), at(200));
+  pa = ui::wavePosOf(v, at(200));
+  readoutText(slots, degrees, pa, pb, rpm, 0xFF, false, &l1, &l2);
+  expectTrue("snap_off_readout", haveText(l1) && haveText(l2), ("expected '" + l1 + "' / '" + l2 + "'").c_str());
+  checkpoint("wave_cursors_snap_off");
+
+  // A tap in the strip moves the nearer handle there.
+  tap(rectOf(strip).x1 + at(60), (rectOf(strip).y1 + rectOf(strip).y2) / 2);
+  wait(100);
+  pa = ui::wavePosOf(v, at(60));
+  readoutText(slots, degrees, pa, pb, rpm, 0xFF, false, &l1, &l2);
+  expectTrue("strip_tap_moves_nearer", haveText(l1) && haveText(l2), ("expected '" + l1 + "' / '" + l2 + "'").c_str());
+
+  // Zoom and pan keep the slot positions; a cursor out of the window pins at the strip end.
+  tapText("ZOOM+"); wait(100);
+  tapText("ZOOM+"); wait(100);
+  expectTrue("zoom_keeps_positions", haveText(l1) && haveText(l2), "the readout changed with the zoom");
+  ui::WaveView z{slots, (uint16_t)cw, 256, 0};
+  for (int k = 0; k < 2; ++k) {   // the screen's centre-anchored zoom, twice
+    const int64_t centre = z.left_x256 + ui::waveVisibleX256(z) / 2;
+    z.zoom_x256 *= 2;
+    z.left_x256 = centre - ui::waveVisibleX256(z) / 2;
+    ui::waveClamp(&z);
+  }
+  expectTrue("zoom_golden", waveFrameMatches(cv, slots, z.zoom_x256, z.left_x256, true, pa, pb, 100, &why), why.c_str());
+  const bool b_out = ui::waveColOf(z, pb) >= cw;
+  expectTrue("test_has_pinned_handle", b_out, "the scenario's zoom did not push B out of the window");
+  lv_obj_t* tagB = findLabel("B" LV_SYMBOL_RIGHT);
+  expectTrue("offwindow_handle_pinned", tagB && rectOf(lv_obj_get_parent(tagB)).x2 == rectOf(strip).x2,
+             "B is out of the window but its handle is not pinned at the strip end with an arrow");
+  checkpoint("wave_cursors_zoomed");
+  drag(rectOf(cv).x1 + cw / 2, (rectOf(cv).y1 + rectOf(cv).y2) / 2, rectOf(cv).x1 + cw / 2 + cw / 4, (rectOf(cv).y1 + rectOf(cv).y2) / 2, 400);
+  wait(100);
+  expectTrue("pan_keeps_positions", haveText(l1) && haveText(l2), "the readout changed with the pan");
+  checkpoint("wave_cursors_panned");
+
+  // Reopen: cursors are off again, and on they are back at their opening positions.
+  closePage();
+  tapText("WAVEFORM");
+  wait(300);
+  setPageName("wave");
+  expectText("reopen_cursors_off", "Cursors off");
+  tapText("CURSORS");
+  wait(150);
+  pa = (int64_t)slots * 256 / 4; pb = (int64_t)slots * 256 / 4 * 3;
+  readoutText(slots, degrees, pa, pb, 1200, 0xFF, false, &l1, &l2);   // Back stopped the output: the set RPM
+  expectTrue("reopen_resets", haveText(l1) && haveText(l2), ("expected '" + l1 + "' / '" + l2 + "'").c_str());
+  checkpoint("wave_cursors_reopened");
+  closePage();
+  waveTableChangeCase();
+}
+
+// A different table while WAVE is open is a view change: a full repaint, both cursors back at
+// their opening positions on the new table, the readout recomputed.
+void waveTableChangeCase() {
+  fillTable();
+  fakebus::World& w = fakebus::world();
+  w.live.edge = 100;
+  w.state.base_rpm = 1200;
+  openPage("wave", "WAVEFORM");
+  wait(300);
+  lv_obj_t* cv = waveCanvas();
+  if (!cv) { expectTrue("wave_canvas", false, "the WAVE page has no canvas"); return; }
+  const int cw = rw(rectOf(cv));
+  tapText("CURSORS");
+  wait(150);
+  lv_obj_t* strip = waveStrip();
+  if (!strip) { expectTrue("strip_shown_on", false, "no handle strip with the cursors on"); return; }
+  tapText("SNAP");                      // off: the cursor goes exactly where it is put
+  wait(100);
+  stripDrag(strip, cw * 3 / 4, cw - 4);   // B (the nearer handle) -> beyond slot 240
+  checkpoint("wave_before_table_change");
+
+  fillWaveTable(240, 360, 2, 4, 10, 20);
+  wait(200);
+  const uint16_t slots = 240, degrees = 360;
+  const int64_t pa = (int64_t)slots * 256 / 4, pb = (int64_t)slots * 256 / 4 * 3;
+  std::string why, l1, l2;
+  expectTrue("wave_table_change_repaint", waveFrameMatches(cv, slots, 256, 0, true, pa, pb, 100, &why), why.c_str());
+  readoutText(slots, degrees, pa, pb, 1200, 0xFF, false, &l1, &l2);   // the output is stopped: the set RPM
+  const ui::WaveDelta d = ui::waveDelta(pa, pb, slots, degrees, 1200);
+  expectTrue("table_change_angle_in_range", d.angle_cdeg >= 0 && d.angle_cdeg <= (int)degrees * 100, "B-A exceeds the table's degrees");
+  expectTrue("table_change_readout", haveText(l1) && findLabel(l2.c_str()) != nullptr, ("expected '" + l1 + "' / '" + l2 + "'").c_str());
+  checkpoint("wave_after_table_change");
+  closePage();
+}
+
+// With the output running and nothing touched, a tick flushes only the columns the play cursor
+// leaves and enters; a view change flushes the canvas once.
+void wave_flush_area() {
+  fillTable();
+  fakebus::World& w = fakebus::world();
+  openPage("wave", "WAVEFORM");
+  wait(300);
+  lv_obj_t* cv = waveCanvas();
+  if (!cv) { expectTrue("wave_canvas", false, "the WAVE page has no canvas"); return; }
+  const int cw = rw(rectOf(cv)), ch = rh(rectOf(cv));
+  tapText("CURSORS");
+  wait(150);
+  wait(100);
+  const uint64_t worst = flushedPerTickMax(24, [](uint32_t i) { fakebus::world().live.edge = (uint16_t)((i * 7u) % 360u); });
+  expectTrue("wave_flush_band", worst > 0 && worst <= (uint64_t)4 * 3 * (uint64_t)ch,
+             ("a tick flushed " + std::to_string((unsigned long long)worst) + " px, the band limit is " + std::to_string(12 * ch)).c_str());
+  w.live.edge = 100;
+  wait(150);
+  hostsim::resetFlushed();
+  tapText("ZOOM+");
+  wait(100);
+  const uint64_t once = hostsim::flushedPixels();
+  expectTrue("view_change_flushes_canvas_once", once >= (uint64_t)cw * (uint64_t)ch && once <= (uint64_t)2 * cw * ch,
+             ("a view change flushed " + std::to_string((unsigned long long)once) + " px; the canvas is " + std::to_string((unsigned long long)cw * ch)).c_str());
+  checkpoint("wave_flush_zoomed");
+  closePage();
+}
 }  // namespace
 
 const std::vector<Scenario>& scenarios() {
@@ -696,7 +981,8 @@ const std::vector<Scenario>& scenarios() {
     {"audit_all_screens", audit_all_screens}, {"sweep_roundtrip", sweep_roundtrip},
     {"wave_smoke", wave_smoke}, {"home_closed_text", home_closed_text},
     {"keypad_readout", keypad_readout}, {"keypad_edges", keypad_edges}, {"saved_stored", saved_stored},
-    {"picker_select", picker_select}, {"home_rpm_entry", home_rpm_entry}, {"stored_refused", stored_refused}};
+    {"picker_select", picker_select}, {"home_rpm_entry", home_rpm_entry}, {"stored_refused", stored_refused},
+    {"wave_cursors", wave_cursors}, {"wave_flush_area", wave_flush_area}};
   return v;
 }
 }  // namespace sim

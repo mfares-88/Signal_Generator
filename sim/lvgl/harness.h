@@ -36,6 +36,8 @@ void setPageName(const char* id);                // the page the scenario opened
 
 // ---- Scenario API (plan 17 §5.10) ----
 void wait(uint32_t ms);                          // 5 ms steps, ui_task_handler() each
+// Waits `ticks` x 50 ms and returns the most pixels flushed in one 50 ms step; `before(i)` runs ahead of tick i.
+uint64_t flushedPerTickMax(uint32_t ticks, void (*before)(uint32_t tick));
 void tap(int x, int y);
 bool tapText(const char* text);                  // centre of the shown label, button or key
 bool tapObj(const char* cls, int n);
