@@ -21,6 +21,7 @@
 #include "Sweep.h"
 #include "app_bus_owner.h"
 #include "board.h"
+#include "store_fw.h"
 #include "ui_lvgl.h"
 
 namespace exec_ports_esp {
@@ -125,6 +126,9 @@ bool netRequest(void* ctx, const app::NetRequest& r) {
   return static_cast<ports::INetControl*>(ctx)->request(r);
 }
 
+// ---- the profile library (ProfileOps); ctx unused. Cycle 20, gate FW1 (plan 20 §20.3.5).
+void profExec(void*, app::CmdType type, app::ProfileCall* call) { link_fw::storeFwExec(type, call); }
+
 // ---- DiagOps ----
 // Busy-loop iterations counted for 200 ms (D16). n is volatile so the loop
 // is not folded.
@@ -175,6 +179,8 @@ app::OwnerOps ownerOps() {
 }
 
 app::NetOps netOps(ports::INetControl* control) { return app::NetOps{control, netRequest}; }
+
+app::ProfileOps profileOps() { return app::ProfileOps{nullptr, profExec}; }
 
 app::DiagOps diagOps() {
   return app::DiagOps{nullptr, diagBusy, diagTimerHz, diagStoredSchema, diagMigratedFrom,

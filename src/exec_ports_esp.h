@@ -28,6 +28,9 @@ app::SweepOps    sweepOps();      // lib/sweep
 app::OwnerOps    ownerOps();      // app_bus_owner, app_bus::textFree; cycle 20: the report path
 // Cycle 20 (plan 20 §6.2): request forwards to control->request (ctx = control; never blocks).
 app::NetOps      netOps(ports::INetControl* control);
+// Cycle 20, gate FW1 (plan 20 §20.3.5): always bound; forwards to link_fw::storeFwExec, which answers
+// Unsupported while the store is off (ctx unused).
+app::ProfileOps  profileOps();
 app::DiagOps     diagOps();       // ISRCOST busy loop, kTimerHz, NvsStore read-back, stack mark
 
 // Cycle 17 (plan 17 §5.7): the stored-source directory's hooks (list: listPatternsBounded, save:

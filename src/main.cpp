@@ -37,6 +37,7 @@
 #include "exec_ports_esp.h"
 #include "lv_pool_alloc.h"     // where lv_init() put LVGL's pool (plan 19 D1b)
 #include "serial_cli.h"
+#include "store_fw.h"          // the profile store and library (lib/link_fw, cycle 20 FW1)
 #include "ui_lvgl.h"
 #include "wifi_link.h"
 
@@ -86,7 +87,15 @@ static const app::ExecPorts gPorts = {
   app_exec::execLogOps(&gLog),
   exec_ports_esp::diagOps(),
   exec_ports_esp::netOps(wifiLinkNetControl()),   // cycle 20: always bound (plan 20 §6.10 item 6)
+  exec_ports_esp::profileOps(),   // cycle 20 FW1: always bound; Unsupported while the store is off
 };
+
+// ---- profile store (cycle 20, plan 20 §20.3.5, gate FW1) -------------------------------------------
+// The player of the profile library. app_profile calls it from the manager task only, while the
+// owner runs a profile command, so gExec is read by the task that writes it. `running` refuses
+// put and delete while the output runs (D-L22). No player yet: apply and phase.set answer
+// Unsupported until gate FW3 binds the table player (cut C-FW2 describes the same state).
+static bool profRunning(void*) { return gExec.running; }
 
 // ---- manager task (core 1) --------------------------------------------------------------------
 // Block up to one tick interval for a command; run it, release a waiting caller once every commit
@@ -235,12 +244,22 @@ void setup() {
   app_exec::storedDirInit(&gStored, exec_ports_esp::storedDirHooks());
   exec_ports_esp::setStoredDir(&gStored);
   (void)app_exec::storedSync(&gStored);
+  // The profile store opens before the manager task starts (plan 20 §20.3.5): file-system room,
+  // PSRAM buffers, the probe of the four file operations, then the pack. Off: the [store] off: line,
+  // and every profile command answers Unsupported.
+  {
+    link_fw::StoreFwConfig sc{};
+    sc.log = &gLog;
+    sc.player.running = profRunning;
+    (void)link_fw::storeFwBegin(sc);
+  }
   TaskHandle_t manager = nullptr;
   if (!busOk) {
     ui_show_error("Queue alloc failed");
   } else {
+    // 12,288 B from cycle 20 FW1 (plan 21.7): the owner now runs store, codec and compile.
     const BaseType_t ok = xTaskCreatePinnedToCore(managerTask, "managerTask",
-                                                   8192, nullptr, 3, &manager, 1);
+                                                   12288, nullptr, 3, &manager, 1);
     if (ok != pdPASS) {
       manager = nullptr;
       ui_show_error("Task create failed");
