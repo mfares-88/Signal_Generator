@@ -1,6 +1,7 @@
 // platform/esp/sg_platform/capture_none.cpp - lib/ckp_capture/CaptureRecorder.h without a capture
-// input (plan 21 §6.4, D15). In the P4 build from gate B3 until gate B4 (capture through the
-// compatibility GPIO names), and for good under cut C-CAP. Every function reports "nothing": no
+// input (plan 21 §6.4, D15). Was in the P4 build from gate B3 until gate B4; since B4 the build
+// compiles lib/ckp_capture/CaptureRecorder.cpp instead. Kept for cut C-CAP (listed in sg_platform's
+// CMakeLists.txt only when that cut is applied). Every function reports "nothing": no
 // capture starts, no pattern is fetched, the loop-back validator is off and has no error.
 #include "CaptureRecorder.h"
 

@@ -18,7 +18,7 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO="$(cd "$HERE/../.." && pwd)"
 BD="${1:-$REPO/idf/build/waveshare_p4_10in}"
 
-# Plan 21 §6.2 / D.11: nine files, plus CaptureRecorder.cpp until gate B4.
+# Plan 21 §6.2 / D.11: nine files (CaptureRecorder.cpp is compiled from gate B4).
 NOT_COMPILED=(
   src/main.cpp
   boards/jc4827w543/board_jc4827w543.cpp
@@ -29,11 +29,10 @@ NOT_COMPILED=(
   lib/ui_lvgl/serial_cli.cpp
   lib/storage/LittleFSInit.cpp
   lib/ckp_capture/EdgePulseCapture.cpp
-  lib/ckp_capture/CaptureRecorder.cpp      # until gate B4 (capture_none.cpp stands in)
 )
 # Stub files of the P4 build and why they are there.
 STUBS=(
-  "platform/esp/sg_platform/capture_none.cpp|awaiting B4"
+  "platform/esp/sg_platform/capture_none.cpp|cut C-CAP"
   "platform/esp/sg_platform/fs_none.cpp|cut C-FS"
 )
 

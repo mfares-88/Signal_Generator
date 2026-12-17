@@ -11,5 +11,7 @@
 // commits (the return is the NVS result). Never call it from a task that holds the port lock, from
 // an esp_timer callback or from uiRuntimePump(). In this slice its one caller is the bench task.
 bool p4RotationSet(uint16_t deg);
+// The applied landscape direction (90 or 270); 0 before step 7 of uiRuntimeStart().
+uint16_t p4RotationGet();
 // The display after a true uiRuntimeStart(), else nullptr.
 lv_display_t* p4Display();

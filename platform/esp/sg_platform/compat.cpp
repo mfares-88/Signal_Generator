@@ -13,6 +13,7 @@
 #include <stdio.h>
 
 #include "console_uart.h"
+#include "driver/gpio.h"
 #include "esp_attr.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
@@ -80,3 +81,48 @@ SgCompatLittleFS LittleFS;
 const char* SgCompatLittleFS::mountpoint() { return fsMountpoint(); }
 size_t SgCompatLittleFS::totalBytes() { return fsTotalBytes(); }
 size_t SgCompatLittleFS::usedBytes() { return fsUsedBytes(); }
+
+// ---- GPIO (gate B4: lib/ckp_capture/CaptureRecorder.cpp) -----------------------------------------
+// APIs checked against ESP-IDF v6.0.2 components/esp_driver_gpio/include/driver/gpio.h: gpio_config
+// (:60), gpio_set_intr_type (:84), gpio_get_level (:144; in IRAM with CONFIG_GPIO_CTRL_FUNC_IN_IRAM,
+// esp_driver_gpio/linker.lf), gpio_isr_handler_add / remove (:377, :389; the handler's interrupt is
+// enabled on the core of the ISR service, gpio.c:572), gpio_isr_t (:30). The ISR service itself is
+// installed by platformBegin() on core 0, without the IRAM flag (D15: diagnostic input).
+// BEGIN SgCompatGpioConst
+constexpr uint8_t INPUT = 0x01;
+constexpr int CHANGE = 0x03;
+// END SgCompatGpioConst
+
+namespace {
+// The Arduino handler takes no argument; the service's handler takes one: the Arduino handler is
+// that argument. IRAM: it runs in the GPIO interrupt.
+IRAM_ATTR void sgGpioTrampoline(void* arg) { reinterpret_cast<void (*)(void)>(arg)(); }
+}  // namespace
+
+void pinMode(uint8_t pin, uint8_t mode) {
+  const uint64_t mask = 1ULL << pin;   // the pin argument as a gpio_config bit mask
+  gpio_config_t c = {};
+  c.pin_bit_mask = mask;
+  c.mode = (mode == INPUT) ? GPIO_MODE_INPUT : GPIO_MODE_DISABLE;
+  c.pull_up_en = GPIO_PULLUP_DISABLE;
+  c.pull_down_en = GPIO_PULLDOWN_DISABLE;
+  c.intr_type = GPIO_INTR_DISABLE;
+  (void)gpio_config(&c);
+}
+
+IRAM_ATTR int digitalRead(uint8_t pin) { return gpio_get_level(static_cast<gpio_num_t>(pin)); }
+
+int digitalPinToInterrupt(uint8_t pin) { return pin; }
+
+void attachInterrupt(uint8_t pin, void (*handler)(void), int mode) {
+  if (handler == nullptr || mode != CHANGE) return;
+  const gpio_num_t g = static_cast<gpio_num_t>(pin);
+  if (gpio_set_intr_type(g, GPIO_INTR_ANYEDGE) != ESP_OK) return;
+  (void)gpio_isr_handler_add(g, sgGpioTrampoline, reinterpret_cast<void*>(handler));
+}
+
+void detachInterrupt(uint8_t pin) {
+  const gpio_num_t g = static_cast<gpio_num_t>(pin);
+  (void)gpio_isr_handler_remove(g);
+  (void)gpio_set_intr_type(g, GPIO_INTR_DISABLE);
+}

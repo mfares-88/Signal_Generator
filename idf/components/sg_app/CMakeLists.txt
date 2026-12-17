@@ -6,7 +6,7 @@
 # Not compiled for the P4 (row D.11): src/main.cpp (twin: idf/main/app_main.cpp);
 # lib/ui_lvgl/serial_cli.cpp (twin: platform/esp/sg_platform/serial_cli_uart.cpp);
 # lib/storage/LittleFSInit.cpp (twin: sg_platform/fs_littlefs.cpp); lib/wifi_link/*.cpp (D10);
-# lib/ckp_capture/EdgePulseCapture.cpp (D15); lib/ckp_capture/CaptureRecorder.cpp until gate B4;
+# lib/ckp_capture/EdgePulseCapture.cpp (D15);
 # the two files of boards/jc4827w543.
 idf_build_get_property(SG_REPO SG_REPO)
 idf_build_get_property(SG_BOARD SG_BOARD)
@@ -18,6 +18,7 @@ set(SG_APP_LIB_SRCS
     "${SG_REPO}/lib/app_exec/StoredDir.cpp"
     "${SG_REPO}/lib/app_exec/TelHooks.cpp"
     "${SG_REPO}/lib/app_host/AppHost.cpp"
+    "${SG_REPO}/lib/ckp_capture/CaptureRecorder.cpp"
     "${SG_REPO}/lib/ckp_gen/GenLog.cpp"
     "${SG_REPO}/lib/ckp_gen/TableCkpGenerator.cpp"
     "${SG_REPO}/lib/dsl/Compiler.cpp"

@@ -1,0 +1,3 @@
+# idf/sdkconfig.fault - fault build of row B-P4.F (plan 21 §6.3 step 4): with the bench image,
+# 400 draw-buffer lines so that the display pre-flight cannot fit (bufs_fit=0). Never handed over.
+CONFIG_SG_FAULT_DRAW_LINES=400

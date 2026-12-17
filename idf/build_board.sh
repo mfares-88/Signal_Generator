@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
-# idf/build_board.sh <board> [bench] - build one ESP-IDF board image (plan 21 §6.2, D16).
+# idf/build_board.sh <board> [bench|fault] - build one ESP-IDF board image (plan 21 §6.2, D16).
+# bench = the bench image (D18, build dir <board>-bench); fault = the bench image with the display
+# pre-flight made to fail (row B-P4.F, build dir <board>-fault).
 #
 # Never flashes. Prints exactly one result line, last:
 #   IDFBUILD <board> PASS|FAIL app_bytes=<n> app_partition_bytes=<n> bootloader_bytes=<n> diram_used=<n> diram_total=<n> warnings=<n> shared_warnings=<n> idf=<describe> [msg=<reason>]
@@ -29,11 +31,11 @@ REPO="$(cd "$HERE/.." && pwd)"
 board="${1:-}"
 variant="${2:-}"
 if [[ -z "$board" ]]; then
-  echo "usage: idf/build_board.sh <board> [bench]" >&2
+  echo "usage: idf/build_board.sh <board> [bench|fault]" >&2
   echo "IDFBUILD - FAIL msg=usage"
   exit 1
 fi
-if [[ -n "$variant" && "$variant" != "bench" ]]; then
+if [[ -n "$variant" && "$variant" != "bench" && "$variant" != "fault" ]]; then
   echo "IDFBUILD $board FAIL msg=unknown-variant($variant)"
   exit 1
 fi
@@ -49,6 +51,9 @@ extra_defs=()
 if [[ "$variant" == "bench" ]]; then
   bdir_name="$board-bench"
   extra_defs=(-D SG_BENCH=1)
+elif [[ "$variant" == "fault" ]]; then
+  bdir_name="$board-fault"
+  extra_defs=(-D SG_BENCH=1 -D SG_FAULT=1)
 fi
 BD="$HERE/build/$bdir_name"
 mkdir -p "$BD"

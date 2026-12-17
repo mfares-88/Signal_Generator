@@ -2,7 +2,7 @@
 #
 # One project for every IDF board. The board is chosen with -D SG_BOARD=<board>: that selects
 # boards/<board>/ as a component and its sdkconfig.defaults.board. -D SG_BENCH=1 adds
-# sdkconfig.bench (CONFIG_SG_BENCH=y). Build directory and generated sdkconfig are per board
+# sdkconfig.bench (CONFIG_SG_BENCH=y); -D SG_FAULT=1 (with SG_BENCH) adds sdkconfig.fault. Build directory and generated sdkconfig are per board
 # (idf/build/<board>[-bench]/sdkconfig); idf/build_board.sh is the one supported entry point.
 #
 # Checked against ESP-IDF v6.0.2: SDKCONFIG / SDKCONFIG_DEFAULTS are read by
@@ -26,6 +26,10 @@ set(SDKCONFIG "${CMAKE_BINARY_DIR}/sdkconfig")
 set(SDKCONFIG_DEFAULTS "${CMAKE_CURRENT_LIST_DIR}/sdkconfig.defaults;${SG_BOARD_DIR}/sdkconfig.defaults.board")
 if(SG_BENCH)
     list(APPEND SDKCONFIG_DEFAULTS "${CMAKE_CURRENT_LIST_DIR}/sdkconfig.bench")
+endif()
+# Fault build of row B-P4.F (bench image whose display pre-flight cannot fit).
+if(SG_FAULT)
+    list(APPEND SDKCONFIG_DEFAULTS "${CMAKE_CURRENT_LIST_DIR}/sdkconfig.fault")
 endif()
 # idf/components is scanned by IDF itself (the project's own components directory).
 set(EXTRA_COMPONENT_DIRS "${SG_REPO}/platform/esp" "${SG_BOARD_DIR}")

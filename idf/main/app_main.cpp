@@ -19,6 +19,9 @@
 // heap_caps_get_free_size (heap/include/esp_heap_caps.h), xTaskCreatePinnedToCore,
 // xTaskGetCurrentTaskHandle, ulTaskNotifyTake, xTaskNotifyGive, portMUX_TYPE /
 // portENTER_CRITICAL (freertos).
+//
+// Bench image (CONFIG_SG_BENCH, D18): the bench:: calls below add the [bench] lines of §6.5; they
+// are the only conditional code here, and the condition is the build variant, not a board or chip.
 #include <stdint.h>
 #include <string.h>
 
@@ -51,6 +54,11 @@
 #include "serial_cli.h"
 #include "store_fw.h"          // the profile store and library (lib/link_fw, cycle 20 FW1)
 #include "ui_lvgl.h"
+#include "sdkconfig.h"
+#if CONFIG_SG_BENCH
+#include "bench.h"             // bench image only (D18); compiled only then (CMakeLists.txt)
+#include "esp_timer.h"
+#endif
 
 // ---- objects ----------------------------------------------------------------------------------
 static TableCkpGenerator  gGen;
@@ -153,6 +161,9 @@ static void setup() {
          (int)esp_psram_is_initialized(), (unsigned)esp_psram_get_size());
   genLog(&gLog, "[boot] heap:    free_internal=%u free_psram=%u\n",
          (unsigned)freeInternal(), (unsigned)freePsram());
+#if CONFIG_SG_BENCH
+  bench::resetReason(&gLog);
+#endif
 
   // ---- LittleFS (the pack store's file system, D20) ----
   if (!initLittleFS()) {
@@ -171,7 +182,14 @@ static void setup() {
 
   // ---- Generator init (from this task: home core = timer ISR core = 1) ----
   const board::SignalPins& pins = board::signalPins();
+#if CONFIG_SG_BENCH
+  bench::pinTest(&gLog);
+  const bench::BeginMark benchMark = bench::beforeBegin();
+#endif
   const bool genOk = gGen.begin(pins.ckp_out, pins.cam1_out, pins.cam2_out);
+#if CONFIG_SG_BENCH
+  bench::afterBegin(&gLog, benchMark, &gGen);
+#endif
   genLog(&gLog, "[boot] generator init: %s (crank pin=%d cam1 pin=%d cam2 pin=%d)\n",
          genOk ? "OK" : "FAILED",
          (int)pins.ckp_out, (int)pins.cam1_out, (int)pins.cam2_out);
@@ -252,11 +270,20 @@ static void setup() {
   ui_update_inverted(gExec.inverted);
   ui_update_channels(gExec.has_active ? gExec.active.channel_mask : 0x01,
                      gEngine.invert());
+#if CONFIG_SG_BENCH
+  bench::start(&gLog, &gEngine, manager);
+#endif
 }
 
 static void loop() {
+#if CONFIG_SG_BENCH
+  const int64_t t0 = esp_timer_get_time();
+#endif
   ui_task_handler();
   serialCliPoll();
+#if CONFIG_SG_BENCH
+  bench::loopTick(static_cast<uint32_t>((esp_timer_get_time() - t0) / 1000));
+#endif
   vTaskDelay(pdMS_TO_TICKS(10));
 }
 

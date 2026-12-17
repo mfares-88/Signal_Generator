@@ -35,4 +35,16 @@ class SgCompatSerial {
 };
 // END SgCompatSerial
 extern SgCompatSerial Serial;
+
+// Gate B4 (plan 21 §6.4): the GPIO names of lib/ckp_capture/CaptureRecorder.cpp. Values of the two
+// constants as arduino-esp32 3.3.13 (esp32-hal-gpio.h); compat.cpp repeats the block.
+// BEGIN SgCompatGpioConst
+constexpr uint8_t INPUT = 0x01;  // COMPAT:lib/ckp_capture/CaptureRecorder.cpp
+constexpr int CHANGE = 0x03;  // COMPAT:lib/ckp_capture/CaptureRecorder.cpp
+// END SgCompatGpioConst
+void pinMode(uint8_t pin, uint8_t mode);  // COMPAT:lib/ckp_capture/CaptureRecorder.cpp
+int digitalRead(uint8_t pin);  // COMPAT:lib/ckp_capture/CaptureRecorder.cpp
+int digitalPinToInterrupt(uint8_t pin);  // COMPAT:lib/ckp_capture/CaptureRecorder.cpp
+void attachInterrupt(uint8_t pin, void (*handler)(void), int mode);  // COMPAT:lib/ckp_capture/CaptureRecorder.cpp
+void detachInterrupt(uint8_t pin);  // COMPAT:lib/ckp_capture/CaptureRecorder.cpp
 #endif

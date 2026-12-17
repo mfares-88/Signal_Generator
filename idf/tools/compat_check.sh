@@ -11,7 +11,7 @@
 #     outside_sg_app  compile_commands.json entries naming arduino_compat whose file is not an sg_app file
 #     direct          #include of Arduino.h / LittleFS.h (either form) in idf/main, idf/components,
 #                     platform/esp/sg_platform, boards/waveshare_p4_10in
-# It also checks that compat.cpp repeats each compatibility class token for token (comments and
+# It also checks that compat.cpp repeats each compatibility class (and the GPIO constants) token for token (comments and
 # blank space removed); a difference is printed on stderr.
 # Exit 0 when names == expected, unknown 0, every include allowed, outside_sg_app 0, direct 0 and
 # the classes match; otherwise 1.
@@ -22,10 +22,11 @@ BD="${1:-$REPO/idf/build/waveshare_p4_10in}"
 COMPAT="$REPO/platform/esp/arduino_compat"
 BODIES="$REPO/platform/esp/sg_platform/compat.cpp"
 
-# The table of plan 21 §6.4. Gate B4 adds: pinMode INPUT digitalRead attachInterrupt CHANGE
-# detachInterrupt digitalPinToInterrupt (a name is added only by a ruling that adds a table row).
+# The table of plan 21 §6.4: nine names, sixteen from gate B4 (a name is added only by a ruling that
+# adds a table row).
 TABLE=(micros millis delay Serial.write Serial.printf Serial.flush
-       LittleFS.mountpoint LittleFS.totalBytes LittleFS.usedBytes)
+       LittleFS.mountpoint LittleFS.totalBytes LittleFS.usedBytes
+       pinMode INPUT digitalRead attachInterrupt CHANGE detachInterrupt digitalPinToInterrupt)
 ALLOWED_INCLUDES=("<stddef.h>" "<stdint.h>" '"esp_attr.h"' '"esp_timer.h"'
                   '"freertos/FreeRTOS.h"' '"freertos/task.h"')
 
@@ -106,7 +107,7 @@ block() {   # block <file> <class>
   awk -v c="$2" '$0 ~ "// BEGIN " c {f=1; next} $0 ~ "// END " c {f=0} f' "$1" \
     | sed -E 's|//.*$||' | tr -s ' \t\n' ' ' | sed -E 's/^ //; s/ $//'
 }
-for pair in "Arduino.h:SgCompatSerial" "LittleFS.h:SgCompatLittleFS"; do
+for pair in "Arduino.h:SgCompatSerial" "Arduino.h:SgCompatGpioConst" "LittleFS.h:SgCompatLittleFS"; do
   h="${pair%%:*}"; c="${pair##*:}"
   a="$(block "$COMPAT/$h" "$c")"; b="$(block "$BODIES" "$c")"
   if [[ -z "$a" || "$a" != "$b" ]]; then

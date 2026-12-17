@@ -41,6 +41,7 @@
 #include "freertos/task.h"
 #include "lvgl.h"
 #include "nvs.h"
+#include "p4_bench.h"
 #include "p4_hw.h"
 #include "p4_pins.h"
 #include "sdkconfig.h"
@@ -73,6 +74,7 @@ constexpr const char* kNvsRot = "rot";
 lv_display_t* s_disp = nullptr;
 bool s_started = false;   // step 7 reached
 bool s_hold = false;      // the start hold is still to be released by uiRuntimePump()
+uint16_t s_rot = 0;       // applied rotation after step 7 (written under the port lock by the setter)
 
 struct HwResult {
   esp_err_t bl;
@@ -238,10 +240,14 @@ bool uiRuntimeStart() {
   }
 
   s_disp = disp;
+  s_rot = rot;
   s_hold = true;
   s_started = true;
   printLine("ok", hw, w, h, rot, from_nvs, true, nullptr);
-  // Gate B5: the bench image (CONFIG_SG_BENCH) starts its board task sgbench here.
+#if CONFIG_SG_BENCH
+  // Bench image only (D18): the board task sgbench, created after the true return path only.
+  if (!p4BenchStart()) printf("[bench] board task not created\n");
+#endif
   return true;
 }
 
@@ -285,8 +291,11 @@ bool p4RotationSet(uint16_t deg) {
   if (!s_started || !validRot(deg)) return false;
   if (!lvgl_port_lock(0)) return false;
   lv_display_set_rotation(s_disp, lvRot(deg));
+  s_rot = deg;
   lvgl_port_unlock();
   return writeRot(deg);
 }
 
 lv_display_t* p4Display() { return s_started ? s_disp : nullptr; }
+
+uint16_t p4RotationGet() { return s_started ? s_rot : 0; }

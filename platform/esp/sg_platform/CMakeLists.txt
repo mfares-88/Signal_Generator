@@ -4,7 +4,6 @@
 # arduino_compat include directory (I7, row D.8).
 idf_component_register(
     SRCS
-        "capture_none.cpp"
         "compat.cpp"
         "console_uart.cpp"
         "core_run.cpp"
@@ -19,6 +18,7 @@ idf_component_register(
     PRIV_REQUIRES
         sg_app
         esp_driver_uart
+        esp_driver_gpio
         freertos
         joltwallet__littlefs)
 

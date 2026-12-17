@@ -3,7 +3,58 @@
 Updated: 2026-12-17 (platform-esp).
 
 ## Gate reached
-**B3 at its boundary** (stopped per orchestrator). B1+B2 committed (2d367de). B4/B5 not started.
+**B5 at its boundary** (B4 and B5 done in one run, per orchestrator). B3 committed (9d1ee4a). Next gate is V
+(orchestrator / refuters) and then F (first flash, orchestrator).
+
+## B4 rows (2026-12-17)
+- D.1  normal image `IDFBUILD waveshare_p4_10in PASS app_bytes=983808 app_partition_bytes=8388608 bootloader_bytes=23152 diram_used=117130 diram_total=572368 warnings=0 shared_warnings=4 idf=v6.0.2`
+  (DIRAM +5,394 B against B3: CaptureRecorder's 1,024-edge ring in .bss)
+- D.8  `COMPAT names=16 expected=16 unknown=0 includes=7 outside_sg_app=0 direct=0` (also on the bench build)
+- D.11 `SRCSET s3=73 missing=9 expected=9 unexpected=0 extra_missing=0 stubs=-` (capture_none.cpp out of the build)
+- Capture ISR path in IRAM (nm): onEdge 4ff02b3a, sgGpioTrampoline 4ff02aaa, digitalRead 4ff02aba,
+  gpio_get_level 4ff0441e, micros 4ff02aac; D.5 still four 4ff lines.
+- Implementation: 7 names in Arduino.h (pinMode, INPUT, digitalRead, attachInterrupt, CHANGE, detachInterrupt,
+  digitalPinToInterrupt; Arduino's signatures and values 0x01 / 0x03); bodies in compat.cpp over gpio_config,
+  gpio_get_level (IRAM), gpio_set_intr_type(ANYEDGE), gpio_isr_handler_add/remove with an IRAM trampoline (the
+  Arduino handler is the service's arg). The constants are a BEGIN/END block compared by compat_check.sh.
+  platformBegin installs gpio_install_isr_service(0) on core 0 (no IRAM flag, D15); gpio_isr_handler_add enables
+  the pin on the service's core (gpio.c:572), so the capture interrupt is on core 0 (I10).
+  capture_none.cpp kept in the tree for cut C-CAP (not built). D.7: `c.pin_bit_mask = 1ULL << pin` matched the
+  regex (a mask from a variable, not a pin number); written through a named local.
+
+## B5 rows (2026-12-17)
+- Bench build `bash idf/build_board.sh waveshare_p4_10in bench` -> `IDFBUILD waveshare_p4_10in PASS app_bytes=988624 app_partition_bytes=8388608 bootloader_bytes=23152 diram_used=117332 diram_total=572368 warnings=0 shared_warnings=4 idf=v6.0.2`
+  (CONFIG_SG_BENCH=y; bench:: and p4BenchStart linked; none in the normal image)
+- Fault build `... fault` -> PASS, same figures, CONFIG_SG_FAULT_DRAW_LINES=400, image differs from bench.
+- flash_board.sh --check-only (no port opened: `--chip-id-file` = captures/cycle19/C19-B-P4.1-chip-id.log of the
+  main tree, P4_BACKUP_DIR = main tree's captures/p4-backup): normal, bench, fault -> `FLASH-CHECK OK ... port=/dev/ttyACM2`,
+  exit 0. M9 (scratch copy without the marker) exit 2; M13 (empty sysfs) exit 2; M1 (scratch build whose app
+  header and sdkconfig carry 300..399) exit 2 "app image revision range 300..399, board 100..199"; a port argument
+  exit 2; missing backup exit 2; last build line FAIL exit 2.
+- bench_cycle.py --selftest -> `SELFTEST pass=7 fail=0`: (a)(b)(c) PASS lost=0 max 2.02 us, ticks_per_slot
+  741.0000 / 742.0000 / 743.0000; (d) lost=1 FAIL; (e) lost=0 FAIL reason=late (max 18.0); (f) quiet_clean=0
+  NOT-DECIDED (J 18.7); (g) quiet_clean=0 NOT-DECIDED (J 8.0).
+
+## B5 implementation notes
+- idf/main/bench.{h,cpp} (built only with CONFIG_SG_BENCH; app_main calls it under `#if CONFIG_SG_BENCH`, the
+  build variant, not a board/chip condition; D.7b 0): `[bench] reset reason=<n> name=<text>` (R21-3) after the
+  heap line; pin test before gen.begin from board::signalPins() (outputs INPUT_OUTPUT read back low/high; the
+  ckp line adds `cap=31 cap_lo cap_hi` read from the capture input, no pull, for the fitted GPIO28-GPIO31 jumper);
+  `isr_data gen_internal psram_delta_begin free_internal_before_begin` around begin; after setup `live` every 1 s
+  (app_bus::readLive, engine cycleStartUs, slots from readActiveTable with cap 0), `mem` every 10 s
+  (min_internal, stk_main, stk_mgr, loop_max_ms of the last 10 s), `intr` + esp_intr_dump(stdout) once at 5 s.
+- boards/waveshare_p4_10in/bench_board.cpp + p4_bench.h: task sgbench created by uiRuntimeStart after the true
+  return only (so B-P4.F has no rot line); `board stk_lvgl stk_bench` every 10 s (taskLVGL found by name);
+  at 20 s p4RotationSet(other) -> `[bench] rot=<n> applied_ms=<n> ok=<0|1>`. p4RotationGet added.
+- idf/flash_board.sh <board> [bench|fault] [--first] [--check-only [--chip-id-file f]]: steps of §6.7; board
+  facts in boards/<board>/flash.conf (chip, chip id 18, rev 100..199, offsets, boot max 0x6000, first-erase
+  ranges, backup file) so M1 is refused independently of the build's own sdkconfig; port only from p4_port.sh;
+  every esptool call has --chip; prints app sha256. SG_BUILD_ROOT override for scratch mutation tests.
+- idf/sdkconfig.fault + `fault` variant in build_board.sh and idf/CMakeLists.txt (row B-P4.F).
+- bench_cycle.py: §6.8 exactly; exit 0 PASS / 1 FAIL / 2 NOT-DECIDED / 3 input; synthetic logs from fixed
+  seeds wrap the 32-bit counter mid-run. Deviation: the self-test quiet range is 61 s (stress 60 s) so that
+  k >= k_s holds for every phase (§6.8 step 4 "at least as long"); M14 text says 60 s + 60 s. The bench rows
+  should likewise take a quiet range one line longer than the stress range.
 
 ## B3 rows (2026-12-17)
 - D.1  `IDFBUILD waveshare_p4_10in PASS app_bytes=982432 app_partition_bytes=8388608 bootloader_bytes=23152 diram_used=111736 diram_total=572368 warnings=0 shared_warnings=4 idf=v6.0.2` -> PASS
@@ -88,18 +139,18 @@ M10, M10b, M13 caught; p4_port.sh -> /dev/ttyACM2.
 - idf/main/{CMakeLists.txt, idf_component.yml, Kconfig.projbuild, app_main.cpp (B1: banner only)}
 - idf/components/sg_core/CMakeLists.txt, idf/components/sg_app/CMakeLists.txt (no UI files yet)
 - platform/esp/sg_platform/{CMakeLists.txt, platform.*, core_run.*, console_uart.*, EspClock.h, ConsoleLog.h,
-  compat.cpp, fs_info.h, fs_littlefs.cpp, serial_cli_uart.cpp, capture_none.cpp}
+  compat.cpp, fs_info.h, fs_littlefs.cpp, serial_cli_uart.cpp, capture_none.cpp (C-CAP only)}
+- idf/main/{bench.h, bench.cpp}, idf/sdkconfig.fault, idf/flash_board.sh, idf/tools/bench_cycle.py
 - platform/esp/arduino_compat/{Arduino.h, LittleFS.h} (nine tagged names)
 - boards/waveshare_p4_10in/{CMakeLists.txt, idf_component.yml, Kconfig, sdkconfig.defaults.board, partitions.csv,
   board_waveshare_p4_10in.cpp, lv_conf_board.h, display_waveshare_p4_10in.cpp, p4_rotation.h, p4_hw.c, p4_hw.h,
-  p4_pins.h, jd9365_init.h, README.md}
+  p4_pins.h, jd9365_init.h, README.md, bench_board.cpp, p4_bench.h, flash.conf}
 - idf/shared_warnings.allow, idf/tools/{p4_port.sh, compat_check.sh, lv_conf_parity.sh, srcset.sh}
 - .gitignore: idf/build/, idf/managed_components/, idf/sdkconfig, idf/sdkconfig.old appended
 
-## Last build (bash idf/build_board.sh waveshare_p4_10in), gate B3
-IDFBUILD waveshare_p4_10in PASS app_bytes=982432 app_partition_bytes=8388608 bootloader_bytes=23152
-diram_used=111736 diram_total=572368 warnings=0 shared_warnings=4 idf=v6.0.2
-(B2: app 638,656 / DIRAM 90,282; B1: 201,488 / 80,634.)
+## Last build, gate B5
+normal: app_bytes=983808 diram_used=117130; bench: app_bytes=988624 diram_used=117332; fault: as bench.
+All: bootloader 23152, warnings=0 shared_warnings=4, idf=v6.0.2. (B3 982,432 / 111,736; B2 638,656 / 90,282.)
 
 ## Deviations (plan 21 §12a item 1, recorded)
 GCC 15.2 at -O2 flags three shared files the S3 compiler does not; -Werror (IDF default) made them errors.
@@ -120,7 +171,5 @@ Total 4 warnings, all in shared S3 files that may not be edited (I1). RULING NEE
   defined by fs_littlefs.cpp (fs_none.cpp under cut C-FS).
 
 ## Next step
-Orchestrator commits B3. Then B4 (capture through the 7 compat GPIO names; gpio_install_isr_service on core 0 in
-platformBegin; D.8 names=16; D.11 without capture_none) and B5 (bench image: bench.cpp, bench_board.cpp with
-sgbench + `[bench] reset reason=` (R21-3), flash_board.sh, bench_cycle.py with --selftest M14).
-Note: ports/board.h shows an uncommitted comment-only diff in this worktree (firmware-core K1), not mine.
+Orchestrator commits B4+B5; gate V (run_pipeline --all, S and D rows, mutations, refuters); gate F first flash:
+`P4_BACKUP_DIR=<main tree>/captures/p4-backup bash idf/flash_board.sh waveshare_p4_10in bench --first`.

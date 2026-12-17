@@ -13,7 +13,9 @@ Plan: `_1.Plans/21.P4-IDF-Port_plan.md` (cycle 21).
 | `display_waveshare_p4_10in.cpp` | the UI runtime group of `ports/board.h` (plan 21 §6.3): esp_lvgl_port 2.7.2, start hold, pre-flight, port check, rotation from NVS `board/rot` |
 | `p4_hw.c`, `p4_hw.h` | backlight, panel and touch bring-up and the touch read callback, moved from the cycle-19 spike (C: the JD9365 table uses compound literals) |
 | `p4_pins.h`, `jd9365_init.h` | display/touch pins and panel start-up table, the spike's files with only the header comment changed |
-| `p4_rotation.h` | board-private `p4RotationSet` (used only by the bench task, gate B5) |
+| `p4_rotation.h` | board-private `p4RotationSet` / `p4RotationGet` (used only by the bench task) |
+| `bench_board.cpp`, `p4_bench.h` | bench image only (`CONFIG_SG_BENCH`): task `sgbench` (core 0, prio 1, 4 KiB): stack lines every 10 s, rotation flip at 20 s (row B-P4.8) |
+| `flash.conf` | flash facts for `idf/flash_board.sh`: chip, chip id 18, revision range 100..199, offsets, bootloader limit, first-flash erase ranges, backup file |
 | `lv_conf_board.h` | LVGL configuration: `include/lv_conf.h` with `BOARD_HAS_PSRAM`, `LV_USE_OS LV_OS_NONE`, `LV_BUILD_EXAMPLES 0` |
 | `Kconfig`, `sdkconfig.defaults.board`, `partitions.csv`, `idf_component.yml` | board options, IDF settings, flash layout (D14), pinned display components |
 
