@@ -17,3 +17,9 @@
 - Files: core/link_proto/{Base64,Line,Session}, core/link_ws/{Sha1,Ws}, core/app_profile/AppProfile; tests test_link_{base64,ws,session}, test_app_profile; manifest +4.
 - Deviations: link::Caps gains player_table, player_slots_360, store_write_running, verbs (trailing); link::Buffers gains line, line_cap (onLine copies the frame and terminates it, never writes to its argument); app_profile::Player gains running and slots_per_360 (reporting and the PLAYER_LIMIT check only; the raster is G1b/FW3); onOverflow() added to link_proto for the TCP line rule; a member name containing a JSON escape matches no member; more than 16 members of a frame: the first 16 are kept.
 - Next: X.1 (xtensa), mutations M7/M8/M9/M14/M24/M25/M34, loop C, commit.
+
+## L4 sim/device - DONE (committed on claude/c20-L)
+- sim/device: CMakeLists, build.sh, main.cpp (sockets, control, coverage), device.{h,cpp} (store on stdio, app_profile, Executor with simulated engine, protocol-1 via dispatchJson), sysio.{h,cpp} (OS calls; `<unistd.h>`/`<signal.h>` declare a global `link()` that clashes with `namespace link`), run_fixtures.mjs (--bin / --host), lib/, tools/{board_fill,board_clean,board_powercut}.mjs + serial_reset.py, tests/selftest.mjs (50 checks, runner negative controls).
+- Rows: S.1 any_addr=0 loopback_binds=2 wire_control_verb=0; S.2 ws=ok tcp=ok proto_ws=195/195 proto_tcp=196/196; S.3 101/101/101/403/403/403/404. Loop C 67/67.
+- DEVIATION to rule on: S.2 expects n = rows_ws (263) but acceptance.sh counts the 68 board rows in rows_ws; the simulator runner skips them (task order), so n/n is 195/195 and 196/196 (= rows_ws - rows_board_ws).
+- Board tools are hardware-deferred; powercut --sim only tests the tool (SIGKILL, not flash). --erase-pack empties the library over the link (no wire verb for deleting the pack file). board_stop_latency.mjs (B-FW.15) not written (not in the L4 list).
