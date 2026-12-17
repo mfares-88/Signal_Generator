@@ -19,6 +19,9 @@
 // mutex. reportLink / reportNetScan copy under the mutex, release it, then try one uncounted
 // submit of the payload-free wake-up; they never wait for the owner and call nothing while they
 // hold the mutex. No report travels by pointer.
+//
+// Cycle 20 FW2 (plan 20 §20.3.4, D-L20): callFromLink is the second caller, for the link task only
+// (registered by app_bus_owner::beginLink), with its own completion semaphore; call() is unchanged.
 #include "AppBus.h"
 #include "app_bus_owner.h"
 
@@ -43,6 +46,11 @@ StaticSemaphore_t s_state_mutex_buf;
 SemaphoreHandle_t s_state_mutex = nullptr;
 StaticSemaphore_t s_call_done_buf;
 SemaphoreHandle_t s_call_done   = nullptr;  // given by the manager when a call has run
+// Cycle 20 FW2 (plan 20 §20.3.4): the second caller. Its own semaphore, never s_call_done, and its
+// own task, written once by beginLink() on the link task and read only by that task.
+StaticSemaphore_t s_link_call_done_buf;
+SemaphoreHandle_t s_link_call_done = nullptr;   // given by the manager when a link call has run
+TaskHandle_t      s_link_task      = nullptr;
 
 app::AppState     s_state;   // guarded by s_state_mutex
 app::AppNotes     s_notes;   // guarded by s_state_mutex
@@ -124,6 +132,15 @@ bool app_bus_owner::begin(void* call_task) {
 }
 
 void app_bus_owner::ownerStarted() { s_owner_up = true; }
+
+// The link task registers itself (plan 20 §20.3.4). The semaphore is created before the task handle is
+// published, both by the link task; callFromLink reads them on that same task only.
+bool app_bus_owner::beginLink(void* link_task) {
+  if (link_task == nullptr) return false;
+  if (s_link_call_done == nullptr) s_link_call_done = xSemaphoreCreateBinaryStatic(&s_link_call_done_buf);
+  s_link_task = static_cast<TaskHandle_t>(link_task);
+  return s_link_call_done != nullptr;
+}
 
 bool app_bus_owner::receive(Item* out, uint32_t wait_ms) {
   if (out == nullptr || s_queue == nullptr) return false;
@@ -310,6 +327,23 @@ bool app_bus::call(const app::Command& c, app::CallResult* out) {
   const app_bus_owner::Item it{c, r, s_call_done};
   if (xQueueSend(s_queue, &it, pdMS_TO_TICKS(kCallDeliverMs)) != pdTRUE) return false;
   xSemaphoreTake(s_call_done, portMAX_DELAY);
+  return true;
+}
+
+// Cycle 20 FW2 (plan 20 §20.3.4): the same contract as call(), for the task given to beginLink(), with
+// its own completion semaphore. The owner completes every item it received and never waits for the
+// link task, so the unbounded wait for completion cannot form a cycle.
+bool app_bus::callFromLink(const app::Command& c, app::CallResult* out) {
+  app::CallResult local{};
+  app::CallResult* r = out ? out : &local;
+  r->status = app::CallStatus::Undelivered;
+  r->text   = nullptr;
+  if (!isCallType(c.type)) return false;
+  if (s_link_task == nullptr || xTaskGetCurrentTaskHandle() != s_link_task) return false;
+  if (!s_owner_up || s_queue == nullptr || s_link_call_done == nullptr) return false;
+  const app_bus_owner::Item it{c, r, s_link_call_done};
+  if (xQueueSend(s_queue, &it, pdMS_TO_TICKS(kCallDeliverMs)) != pdTRUE) return false;
+  xSemaphoreTake(s_link_call_done, portMAX_DELAY);
   return true;
 }
 

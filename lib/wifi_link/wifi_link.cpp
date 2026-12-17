@@ -5,6 +5,11 @@
 // Inbound NDJSON command frames become app_bus::submit() calls (via cmd_dispatch); link/query
 // frames are handled here; outbound telemetry is pushed at ~8 Hz.
 //
+// Cycle 20 FW2 (plan 20 §20.3.5, D-L19, D-L20): the connections are link_sessions' (TCP 3333 and
+// WebSocket 3334, protocol 1 and 2, one client per port); a protocol-1 frame comes back here
+// through legacyFrame(). This task registers itself as the caller of app_bus::callFromLink. Its
+// stack is 12,288 bytes (profile.compile runs here).
+//
 // Cycle 20: this file is the DRIVER of app::NetFsm (core/app_core/NetFsm.h). The machine decides
 // every mode change, every connection attempt and every timing; the driver turns WiFi events into
 // machine events and performs the action bits the machine returns, in ascending order of value.
@@ -63,7 +68,13 @@
 #include "app_core/Net.h"
 #include "app_core/NetFsm.h"
 #include "cmd_dispatch.h"
+#include "link_sessions.h"
 #include "wifi_creds.h"
+
+// Declared in src/app_bus_owner.h (cycle 20 FW2, plan 20 §20.3.4). src/ is not on a library's include path
+// (PlatformIO adds the project's include/ and src/ to the project build only: piolib.py, ProjectAsLibBuilder),
+// so the declaration is repeated here with the same signature; a drift is a link error, not a silent one.
+namespace app_bus_owner { bool beginLink(void* link_task); }
 
 // Forward decl (definition at global scope below) so handleHello() can emit an
 // immediate telemetry frame on connect.
@@ -72,11 +83,11 @@ void wifiLinkEmitTelemetryNow();
 namespace {
 
 // ---- Config constants (no machine timing here: every timing constant is app::NetFsm's) --------
-constexpr uint16_t kTcpPort       = 3333;
+constexpr uint16_t kTcpPort       = link_sessions::kTcpPort;
 constexpr uint32_t kTelPeriodMs   = 125;    // ~8 Hz telemetry (5–10 Hz band)
 constexpr const char* kMdnsHost   = "siggen";
 constexpr const char* kMdnsFqdn   = "siggen.local";
-constexpr uint32_t kTaskStackBytes = 8192;
+constexpr uint32_t kTaskStackBytes = 12288;  // plan 20 D-L19: sessions and profile.compile run on this task
 constexpr UBaseType_t kEvqDepth   = 16;     // plan 20 §21.3 rule 2
 constexpr uint32_t kClientPollMs  = 250;    // SoftAP stations and link clients sampled (R3-14)
 constexpr uint32_t kMemPeriodMs   = 10000;  // mem: line period (plan 20 §21.4)
@@ -174,17 +185,12 @@ bool     s_mdns_up = false;
 uint8_t  s_stations = 0;           // stations associated with the SoftAP
 uint8_t  s_link_clients = 0;       // link clients connected through the SoftAP
 bool     s_client_was = false;
+uint32_t s_client_conns = 0;       // link_sessions::connections() at the last mem: line
 uint16_t s_reported_retry = 0;
 uint32_t s_last_poll = 0, s_last_mem = 0, s_last_refresh = 0;
 uint32_t s_evq_printed = 0;
 
-// ---- Server / client ------------------------------------------------------
-NetworkServer s_server(kTcpPort);
-NetworkClient s_client;
-
-// ---- Buffers (static — zero per-tick heap) --------------------------------
-char   s_line[256];
-size_t s_lineLen = 0;
+// ---- Buffers (static — zero per-tick heap). The link connections are link_sessions' (cycle 20 FW2).
 char   s_tel[256];
 
 constexpr const char* kAckOk         = "{\"t\":\"ack\",\"ok\":true}\n";
@@ -195,13 +201,12 @@ constexpr const char* kAckScanFailed = "{\"t\":\"ack\",\"ok\":false,\"err\":\"sc
 uint32_t step(const app::NetEvent& e, bool holds_busy);
 
 // ---------------------------------------------------------------------------
-// Socket emit sink passed to cmd_dispatch. Writes a complete frame (which
-// already carries its own '\n') to the current client if connected.
+// Socket emit sink passed to cmd_dispatch. Writes a frame (which carries its own '\n'), or a piece of
+// one (scanRes), over TCP or WebSocket (link_sessions::emit): to the client whose request is being
+// handled, otherwise to every connected client (telemetry, an asynchronous scanRes).
 // ---------------------------------------------------------------------------
 void socketEmit(const char* frame) {
-  if (s_client && s_client.connected()) {
-    s_client.write((const uint8_t*)frame, strlen(frame));
-  }
+  link_sessions::emit(frame, strlen(frame));
 }
 
 // ---------------------------------------------------------------------------
@@ -324,6 +329,10 @@ void startMdns() {
   if (s_mdns_up) {
     MDNS.addService("siggen", "tcp", kTcpPort);
     MDNS.addServiceTxt("siggen", "tcp", "ver", "1");
+    if (link_sessions::proto2()) {   // plan 20 §20.3.5: protocol 2 and the WebSocket port
+      MDNS.addServiceTxt("siggen", "tcp", "proto", "2");
+      MDNS.addServiceTxt("siggen", "tcp", "ws", "3334");
+    }
   }
 }
 
@@ -796,7 +805,8 @@ void buildReport(app::LinkReport* r) {
 }
 
 // The protocol-1 link frame (plan 20 §20.3.1, F7): names and appw through jsonEscape, 384 bytes.
-void emitLinkFrame(const app::LinkReport& r) {
+// all: to every connected client (a change, plan 20 §6.5); otherwise as a reply (link_sessions::emit).
+void emitLinkFrame(const app::LinkReport& r, bool all) {
   char name[app::kSsidBufLen * 6];
   char esc[app::kPassBufLen * 2];
   char out[384];
@@ -814,7 +824,8 @@ void emitLinkFrame(const app::LinkReport& r) {
              "\"rssi\":%d,\"mdns\":\"%s\"}\n",
              modeText(r.mode), name, r.sta_ip, (int)r.rssi, kMdnsHost);
   }
-  socketEmit(out);
+  if (all) link_sessions::emitAll(out, strlen(out));
+  else socketEmit(out);
   app::secureZero(name, sizeof name);   // the station network name is a secret too (D-W19)
   app::secureZero(esc, sizeof esc);
   app::secureZero(out, sizeof out);
@@ -836,7 +847,7 @@ void report(bool full) {
   s_reported_retry = r.retry_s;
   if (full) {
     printLink(r);
-    emitLinkFrame(r);
+    emitLinkFrame(r, true);
     const bool ap = r.mode == app::LinkMode::Ap || r.mode == app::LinkMode::Fallback;
     if (s_hooks.onLink) s_hooks.onLink(ap ? r.ap_ip : r.sta_ip, ap ? r.ap_ssid : r.sta_ssid, modeText(r.mode));
   }
@@ -846,7 +857,7 @@ void report(bool full) {
 void emitLinkNow() {
   app::LinkReport r;
   buildReport(&r);
-  emitLinkFrame(r);
+  emitLinkFrame(r, false);
   app::secureZero(&r, sizeof r);
 }
 
@@ -1109,7 +1120,7 @@ bool handleLinkFrame(const char* line) {
 // the static s_tel buffer; client.write(). Zero heap.
 // ---------------------------------------------------------------------------
 void buildAndSendTelemetry() {
-  if (!(s_client && s_client.connected())) return;
+  if (!link_sessions::up()) return;
 
   const bool        run    = s_hooks.isRunning        ? s_hooks.isRunning()        : false;
   const uint32_t    rpm    = s_hooks.currentRpm       ? s_hooks.currentRpm()       : 0;
@@ -1134,68 +1145,26 @@ void buildAndSendTelemetry() {
            (unsigned)deg, (unsigned)mask, inv ? "true" : "false",
            (unsigned)edge, (unsigned long)cycUs, (unsigned long)drop,
            (unsigned long)stall);
-  s_client.write((const uint8_t*)s_tel, strlen(s_tel));
+  link_sessions::emit(s_tel, strlen(s_tel));
 }
 
 // ---------------------------------------------------------------------------
-// Inbound byte pump: drain available bytes, assemble lines into s_line, and
-// dispatch on '\n'. Non-blocking; processes whatever is buffered this tick.
-// A line may hold a provision password: the buffer is wiped after every line.
+// The link connections (cycle 20 FW2): link_sessions serves TCP 3333 and WebSocket 3334 and hands every
+// protocol-1 frame back here; protocol-2 verbs are answered by its linkp::Session.
 // ---------------------------------------------------------------------------
-void pumpInbound() {
-  if (!(s_client && s_client.connected())) {   // the client went away mid-line (secrets 2)
-    if (s_lineLen > 0) app::secureZero(s_line, sizeof s_line);
-    s_lineLen = 0;
-    return;
-  }
-  while (s_client.available() > 0) {
-    const int ci = s_client.read();
-    if (ci < 0) break;
-    const char c = (char)ci;
-    if (c == '\r') continue;
-    if (c == '\n') {
-      s_line[s_lineLen] = '\0';
-      if (s_lineLen > 0) {
-        // Link/query frames handled here; everything else -> control dispatch.
-        if (!handleLinkFrame(s_line)) {
-          cmd_dispatch(s_line, socketEmit);
-        }
-      }
-      app::secureZero(s_line, sizeof s_line);
-      s_lineLen = 0;
-      continue;
-    }
-    if (s_lineLen < sizeof(s_line) - 1) {
-      s_line[s_lineLen++] = c;
-    } else {
-      // Overlong line — reset to avoid wedging on a garbage stream.
-      app::secureZero(s_line, sizeof s_line);
-      s_lineLen = 0;
-    }
-  }
+void legacyFrame(const char* line) {
+  // Link/query frames handled here; everything else -> control dispatch.
+  if (!handleLinkFrame(line)) cmd_dispatch(line, socketEmit);
 }
 
-// ---------------------------------------------------------------------------
-// Accept a (single) client; a new accept() drops the previous one.
-// ---------------------------------------------------------------------------
-void acceptClient() {
-  if (s_server.hasClient()) {
-    NetworkClient next = s_server.accept();  // 3.3.4: available() deprecated
-    if (next) {
-      if (s_client) s_client.stop();
-      s_client = next;
-      s_client.setNoDelay(true);
-      app::secureZero(s_line, sizeof s_line);   // a partial line of the previous client (secrets 2)
-      s_lineLen = 0;
-      // Greet the new client with the current link state.
-      emitLinkNow();
-    }
-  }
-  // Reap a dead client.
-  if (s_client && !s_client.connected()) {
-    s_client.stop();
-  }
+void greetClient() { emitLinkNow(); }   // the greeting of every accepted connection: the current link state
+
+void helloV2() {   // after caps: one link and one tel frame (plan 20 §6.5)
+  emitLinkNow();
+  buildAndSendTelemetry();
 }
+
+bool profilePlay() { return s_hooks.profilePlay != nullptr && s_hooks.profilePlay(); }
 
 // ---------------------------------------------------------------------------
 // Housekeeping of the loop: SoftAP stations and link clients through it (ApClients, R3-14), the
@@ -1205,11 +1174,13 @@ void acceptClient() {
 void pollClients(uint32_t now) {
   if ((uint32_t)(now - s_last_poll) < kClientPollMs) return;
   s_last_poll = now;
-  const bool tcp = s_client && s_client.connected();
+  const bool tcp = link_sessions::up();
   const uint8_t st = s_fsm.ap_on ? WiFi.softAPgetStationNum() : 0;
-  const uint8_t link = (tcp && s_fsm.ap_on && s_client.localIP() == WiFi.softAPIP()) ? 1 : 0;
-  if (tcp != s_client_was) {
+  const uint8_t link = (tcp && s_fsm.ap_on) ? link_sessions::clientsVia(WiFi.softAPIP()) : 0;
+  const uint32_t conns = link_sessions::connections();
+  if (tcp != s_client_was || conns != s_client_conns) {   // a connect, a disconnect or a replacement
     s_client_was = tcp;
+    s_client_conns = conns;
     memLine("client");
   }
   if (st == s_stations && link == s_link_clients) return;
@@ -1290,6 +1261,8 @@ bool radioStart(bool has_creds) {
 // The task body.
 // ---------------------------------------------------------------------------
 [[noreturn]] void wifiLinkTask(void* /*arg*/) {
+  // The one caller of app_bus::callFromLink, plan 20 §20.3.4; registered before any link connection.
+  (void)app_bus_owner::beginLink(xTaskGetCurrentTaskHandle());
   // Event handler must be registered before any WiFi.begin/softAP.
   WiFi.onEvent(onWifiEvent);
   WiFi.persistent(false);         // we manage creds in our own NVS namespace
@@ -1310,8 +1283,12 @@ bool radioStart(bool has_creds) {
   s_barrier_ready = esp_event_handler_instance_register(SG_WIFI_BARRIER, ESP_EVENT_ANY_ID, onBarrierPosted, nullptr,
                                                         &s_barrier_inst) == ESP_OK;
 
-  s_server.begin();
-  s_server.setNoDelay(true);
+  link_sessions::Hooks lh{};
+  lh.legacy = legacyFrame;
+  lh.greet = greetClient;
+  lh.hello2 = helloV2;
+  lh.profilePlay = profilePlay;
+  (void)link_sessions::begin(lh);   // false: no PSRAM, protocol 1 on TCP 3333 only (D-L19)
 
   app::NetEvent boot = event(app::NetEv::Boot);
   boot.has_creds = has_creds ? 1 : 0;
@@ -1322,8 +1299,7 @@ bool radioStart(bool has_creds) {
     takeRequests();
     drainEvents();
     step(event(app::NetEv::Tick), false);
-    acceptClient();
-    pumpInbound();
+    link_sessions::poll(millis());
 
     const uint32_t now = millis();
     housekeeping(now);

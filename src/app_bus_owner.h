@@ -20,6 +20,10 @@ struct Item { app::Command cmd; app::CallResult* result; void* done; };  // done
 bool  begin(void* call_task);
 // setup() calls this once the manager task exists. Until then app_bus::call returns Undelivered.
 void  ownerStarted();
+// Cycle 20 FW2 (plan 20 §20.3.4): the link task calls this once with its own handle before its first
+// app_bus::callFromLink. Creates the link's completion semaphore (static, distinct from call()'s) and
+// records the one task that may use callFromLink. False: link_task is nullptr. Task context only.
+bool  beginLink(void* link_task);
 // Manager task: next item, waiting up to wait_ms. False: nothing arrived.
 bool  receive(Item* out, uint32_t wait_ms);
 // Manager task: gives `done` when it is not nullptr. Call after *result and every state

@@ -13,6 +13,10 @@
 // owns all WiFi / NetworkServer / NetworkClient / mDNS state. No other code
 // touches that state. The generator is a hardware gptimer IRAM ISR and is
 // immune to this task's scheduling (plan §2.1).
+//
+// Cycle 20 FW2 (plan 20 §20.3.5, D-L19, D-L20): the same task serves TCP 3333 and the WebSocket
+// listener on 3334 (link_sessions.h), protocol 1 and 2, one client per port, and is the one
+// caller of app_bus::callFromLink, for the profile commands.
 
 #pragma once
 
@@ -55,6 +59,11 @@ struct WifiLinkTelemetry {
   // Cycle 20 (plan 20 §21.4, A-R4-5): the manager task's stack high-water mark in bytes, for the
   // mem: line. Last member; a null hook prints 0.
   uint32_t    (*mgrStackFree)() = nullptr;
+
+  // Cycle 20 FW2 (plan 20 §20.3.5, D-L21, cut C-FW2): true once the table player is bound (gate FW3).
+  // It sets caps.features.profile_play and phase, read at every new link connection. Last member;
+  // a null hook advertises neither, so profile.apply and phase.set answer UNSUPPORTED.
+  bool        (*profilePlay)() = nullptr;
 };
 
 // One-shot init. Copies the hook struct (the pointer need not outlive the
