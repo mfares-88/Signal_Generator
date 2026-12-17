@@ -29,6 +29,9 @@ Roadmap and target architecture: `_1.Plans/11.Master-Execution_plan.md`.
 
 - Run every applicable loop through `tools/run_pipeline.sh` (skill `run-pipeline`):
   A = LVGL simulator, B = Studio vs simulated device, C = native logic tests, D = firmware build.
+- A loop may report **PARTIAL** (pipeline exit code 4) when only part of its defined scope can run:
+  loop B reports PARTIAL while the device link is not built (editor scope only). PARTIAL is never
+  reported or implied as PASS; the verdict order is FAIL > NOT-PASS > PARTIAL > PASS.
 - A loop that does not exist yet or could not run is reported as **NOT-RUN with the reason**. It
   is never reported or implied as passed.
 - Never skip, disable or loosen a test or check to get a pass.
