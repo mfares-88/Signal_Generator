@@ -1,0 +1,42 @@
+{"status":"ok",
+ "gate":"U0b (ruling D1b-R1), barrier BU0b; base HEAD 57a1ed7 (plan rev 3, after c19-R2); uncommitted, not tagged",
+ "edits":[
+  "include/lv_conf.h: the five guard lines of plan 19 §4.2 (#ifdef BOARD_HAS_PSRAM -> LV_MEM_POOL_INCLUDE \"lv_pool_alloc.h\", LV_MEM_POOL_ALLOC sg_lv_pool_alloc; #else keeps the two #undef lines unchanged; #endif). Diff vs c19-base added=6 removed=1",
+  "include/lv_pool_alloc.h (new): C header, <stddef.h> only, extern \"C\", declarations exactly as §4.2 (sg_lv_pool_alloc, sg_lv_pool_where, sg_lv_pool_bytes)",
+  "src/lv_pool_alloc.cpp (new): heap_caps_malloc(size, MALLOC_CAP_SPIRAM|MALLOC_CAP_8BIT), then heap_caps_malloc(size, MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT); two statics (where, bytes); no free; if both fail: one Serial line '[boot] lvgl pool: no memory for <n> bytes (psram, internal); abort', Serial.flush(), abort()",
+  "src/main.cpp: +7 lines, 0 removed: #include \"lv_pool_alloc.h\" and, right after the ui_init failure check, when uiWanted: '[boot] lvgl:    pool=<psram|internal|none> bytes=<n> free_internal=<n> free_psram=<n>' via genLog(&gLog,...) with ESP.getFreeHeap()/ESP.getFreePsram() (the same calls as the [boot] heap line, so B-U0b.2 and B-U0b.3 compare like with like)"],
+ "interfaces_consumed":[
+  "LVGL 9.2.2 (.pio/libdeps/esp32-s3-n4r8/lvgl, library.json version 9.2.2): src/stdlib/builtin/lv_mem_core_builtin.c:20-22 '#include LV_MEM_POOL_INCLUDE', :76-80 lv_tlsf_create_with_pool((void *)LV_MEM_POOL_ALLOC(LV_MEM_SIZE), LV_MEM_SIZE) called once in lv_mem_init; the static work_mem_int array only in the #else branch; src/lv_conf_internal.h:199-213 keeps both macros when lv_conf.h defines them",
+  "ESP-IDF release/v5.5 (a45de8ccca1) via framework-arduinoespressif32-libs 5.5.0 for Arduino-ESP32 3.3.13: esp32s3/include/heap/include/esp_heap_caps.h:101 void *heap_caps_malloc(size_t size, uint32_t caps); :31 MALLOC_CAP_8BIT, :39 MALLOC_CAP_SPIRAM, :40 MALLOC_CAP_INTERNAL; esp32s3/qio_opi sdkconfig.h CONFIG_SPIRAM_USE_MALLOC=1",
+  "framework-arduinoespressif32 3.3.13 cores/esp32/Esp.cpp:164-166 getFreeHeap = heap_caps_get_free_size(MALLOC_CAP_INTERNAL), :183-186 getFreePsram = heap_caps_get_free_size(MALLOC_CAP_SPIRAM) when psramFound()",
+  "boards/jc4827w543/display_jc4827w543.cpp:154 lv_init() (reached from ui_init) - read only; lib/log_serial/SerialLog.h, lib/*/GenLog.h (128-byte buffer; the lvgl line is under 100 chars) - read only"],
+ "deviations":[
+  "O.1 for gate U0b cannot be run against a U0b commit because this agent does not commit. Ran O.1 c19-R2 HEAD U0b: count=1, the file is _1.Plans/19.TouchUI-Redesign-IDF-Spike_plan.md from the architect's rev-3 commit 57a1ed7, which was already in HEAD and is not mine. The uncommitted set in the worktree is exactly the four gate files. The orchestrator should re-run '$A O.1 <prev> <U0b commit> U0b' after committing by explicit path"],
+ "risks":[
+  "LVGL objects, styles and TLSF metadata are now read through the PSRAM data cache. Frame time, touch latency and UI feel can change; no host loop sees this (hardware-only, U-U0b rows)",
+  "The boot-loop cure (F24) is shown only by arithmetic until the bench runs: static RAM is 74,264 B against 172,560 at BR2, so about 98 KB more internal heap at boot than c19-R2 and about 67 KB more than c17. B-U0b.1-B-U0b.4 must confirm the board stays up through WiFi/mDNS start",
+  "If PSRAM is absent or fails init (CONFIG_SPIRAM_IGNORE_NOTFOUND=1), the pool falls back to 96 KiB internal and the boot line prints pool=internal; that is the F24 configuration and the bench gate treats it as a fail",
+  "main tree: include/lv_conf.h now carries the guard; R3b's simulator runs in the main tree pick it up. Harmless by U0.4 (host keeps the static 96 KiB array) but it is a shared-file change during R3b's work",
+  "worktree /home/mfares/0.Projects/00.Signal_Generator-c19u0b has .pio/libdeps symlinked to the main tree's (read only for this build; K.4 LVGL tree hash match=yes). Remove the worktree with 'git worktree remove' after flashing"],
+ "artifacts":{
+  "firmware_bin":"/home/mfares/0.Projects/00.Signal_Generator-c19u0b/.pio/build/esp32-s3-n4r8/firmware.bin (1,628,528 B, sha256 90e4dc94d21072a89dd6de62fcf7d8ea49caf126ac2524113fededa9c6b39637)",
+  "firmware_elf":"/home/mfares/0.Projects/00.Signal_Generator-c19u0b/.pio/build/esp32-s3-n4r8/firmware.elf (sha256 7d582cf16266a19b27837c80e67b00c94b8be3e262a0e2098e8d041c58d6f0e3)",
+  "bootloader_and_partitions":"same directory: bootloader.bin, partitions.bin",
+  "pipeline_out":"/home/mfares/0.Projects/00.Signal_Generator-c19u0b/.pipeline-u0b"},
+ "verification":[
+  "tools/run_pipeline.sh --logic (worktree, PIPELINE_OUT=.pipeline-u0b): LOOP C logic PASS tests=52/52, exit 0",
+  "tools/run_pipeline.sh --sim (worktree): LOOP A sim PASS scenarios=10 failed=0 xfail=0 findings=0 waived=45 stale_waivers=0 pool_peak_pct=47 smoke=ok touched_pio=0, exit 0 (BR2 value on the same UI tree: 47)",
+  "flock pio.lock tools/run_pipeline.sh --firmware (worktree): LOOP D firmware PASS image=1628528 ram=74264 flash=1598673 warnings=0, exit 0",
+  "U0.1: added=6 removed=1 mem_size_line=1 mem_adr_zero=1 pool_guard_lines=1 pool_alloc_defines=2 pool_undef_lines=2 other_platform_guards=2 other_platform_guards_base=2",
+  "U0.2: status=PASS pool_peak_pct=47",
+  "U0.3: work_mem_int_syms=0 pool_alloc_syms=1",
+  "U0.4: host_POOL_ALLOC=LV_MEM_POOL_ALLOC device_POOL_ALLOC=sg_lv_pool_alloc nopsram_POOL_ALLOC=LV_MEM_POOL_ALLOC; MEM_SIZE=(96 * 1024U) x3; MEM_ADR=0 x3; sim_psram_defines=0",
+  "U0.5: files=2 header_extern_c=1 header_decl=1 spiram_calls=1 internal_fallback=1 main_added=7 main_removed=0 boot_lvgl_lines=1 allocator_users=0",
+  "SIZE: ram_used=74264 (BR2 172,560 - 98,304 = 74,256, so +8; limit 77,464) ram_delta=-67208 pool_in_bss=0 ram_nonpool=74264 image_bytes=1628528 (BR2 1,628,112, so +416; limit +1,024) image_delta=7264 flash_used=1598673 warnings=0",
+  "ISR.1 count=0; ISR.2 count=0; ISR.3 403754d0 0000007a T _ZN17TableCkpGenerator7onAlarmEP9gptimer_tPK26gptimer_alarm_event_data_tPv; ISR.4 .iram0.text 83071",
+  "K.1 count=0; K.2 count=0; K.3 count=0 pool_gate_lines=1; K.4 files=1400 match=yes; A.2 count=0 (device_conf_includes=1, other_includes=0, undef_only=0, bad_values=0)",
+  "O.1 c19-R2 HEAD U0b: files=3, count=1 (_1.Plans/19 plan file from the architect's commit; see deviations); worktree uncommitted set = include/lv_conf.h, include/lv_pool_alloc.h, src/lv_pool_alloc.cpp, src/main.cpp",
+  "xtensa-esp-elf-objdump lv_mem_init: call8 sg_lv_pool_alloc, then lv_tlsf_create_with_pool; nm: sg_lv_pool_alloc/where/bytes in flash .text (0x42056a..), no work_mem_int",
+  "main tree static rows after the edit: U0.1, U0.4, U0.5 same values as above",
+  "B-U0b.1-B-U0b.5r (60 s boot through SoftAP/mDNS, free_internal >= 271,000 in the [boot] heap line, [boot] lvgl: pool=psram bytes=98304 with free_internal >= heap line - 65,536, STAT equal to B-PRE.2, bench_s01 + restore): hardware-deferred (orchestrator bench)",
+  "UI frame time, touch latency, edge timing with the PSRAM pool (U-U0b.1-U-U0b.3): hardware-deferred"]}

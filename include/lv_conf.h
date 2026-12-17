@@ -62,8 +62,13 @@
     #define LV_MEM_ADR 0     /*0: unused*/
     /*Instead of an address give a memory allocator that will be called to get a memory pool for LVGL. E.g. my_malloc*/
     #if LV_MEM_ADR == 0
+        #ifdef BOARD_HAS_PSRAM      /* device build flag (platformio.ini, board json); the host simulator never sets it */
+            #define LV_MEM_POOL_INCLUDE "lv_pool_alloc.h"
+            #define LV_MEM_POOL_ALLOC   sg_lv_pool_alloc
+        #else
         #undef LV_MEM_POOL_INCLUDE
         #undef LV_MEM_POOL_ALLOC
+        #endif
     #endif
 #endif  /*LV_USE_STDLIB_MALLOC == LV_STDLIB_BUILTIN*/
 

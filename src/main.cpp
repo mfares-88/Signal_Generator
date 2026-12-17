@@ -35,6 +35,7 @@
 #include "app_core/UiPolicy.h"
 #include "board.h"
 #include "exec_ports_esp.h"
+#include "lv_pool_alloc.h"     // where lv_init() put LVGL's pool (plan 19 D1b)
 #include "serial_cli.h"
 #include "ui_lvgl.h"
 #include "wifi_link.h"
@@ -197,6 +198,12 @@ void setup() {
   const bool uiOk = uiWanted && ui_init(kUiDeps);
   if (uiWanted && !uiOk) {
     logText("[UI] init failed; running defaults only\r\n");
+  }
+  if (uiWanted) {   // lv_init() inside ui_init took the pool; this heap figure is after the UI start
+    const int where = sg_lv_pool_where();
+    genLog(&gLog, "[boot] lvgl:    pool=%s bytes=%u free_internal=%u free_psram=%u\n",
+           where == 1 ? "psram" : (where == 2 ? "internal" : "none"), (unsigned)sg_lv_pool_bytes(),
+           (unsigned)ESP.getFreeHeap(), (unsigned)ESP.getFreePsram());
   }
 
   // The executor and its pattern directory (plan 16 §20.2).
