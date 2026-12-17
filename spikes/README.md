@@ -9,7 +9,7 @@ a main-tree file; the one exception is the S3 partition table, referenced by pat
 | Directory | Board | Status |
 |---|---|---|
 | `idf_s3_jc4827w543/` | Guition JC4827W543, ESP32-S3 N4R8, NV3041A QSPI 480x272, GT911 | P1: builds; bench pending |
-| `idf_p4_waveshare10/` | Waveshare ESP32-P4-WIFI6-Touch-LCD-10.1, chip v1.3, JD9365 DSI 800x1280, GT9271 | P0 skeleton; display code in P2 |
+| `idf_p4_waveshare10/` | Waveshare ESP32-P4-WIFI6-Touch-LCD-10.1, chip v1.3, JD9365 DSI 800x1280, GT9271 | P2: builds; bench pending |
 | `common/spike_screen.{h,c}` | the one test screen (LVGL only), both boards | |
 
 ## Build front-end
@@ -53,7 +53,7 @@ committed `dependencies.lock` of each project. `managed_components/`, `build/`, 
 |---|---|---|
 | idf | 6.0.2 | 6.0.2 |
 | lvgl/lvgl | 9.2.2 | 9.2.2 |
-| espressif/esp_lvgl_port | 2.9.3 | 2.9.3 |
+| espressif/esp_lvgl_port | 2.9.3 | **2.7.2** (deviation, see P4 section) |
 | espressif/esp_lcd_st77916 | 2.0.2 | - |
 | espressif/esp_lcd_jd9365 | - | 2.0.2 |
 | espressif/esp_lcd_touch | 1.2.1 | 1.2.1 |
@@ -95,6 +95,37 @@ sequence (driver `esp_lcd_touch_gt911` 1.2.2 performs the same sequence when giv
 RST and INT). If the bench needs another orientation or colour sense, the values change in
 `main/spike_pins.h` / `main/nv3041_init.h` and this section records what the panel needed.
 
+## P4 spike (gate P2)
+
+- **Pin deviation (D12):** `esp_lvgl_port` is `==2.7.2` on the P4. 2.9.0-2.9.3 do not compile for
+  the ESP32-P4 on IDF v6.0.2 (`esp_lvgl_port_disp.c:167: error: 'esp_lcd_dpi_panel_event_callbacks_t'
+  has no member named 'on_frame_buf_complete'`); 2.8.0/2.8.0~1 need LVGL >= 9.3
+  (`LV_COLOR_FORMAT_RGB565_SWAPPED`). 2.7.2 is the newest that builds with IDF v6.0.2 and LVGL 9.2.2.
+  Its touch read aborts on an I2C error, so the spike registers its own LVGL pointer read that
+  reports a failed read as released (the 2.9.3 behaviour).
+- **Start-up data:** `main/jd9365_init.h` is the 10.1" table of `waveshare/esp32_p4_wifi6_touch_lcd_x`
+  2.0.4 (200 entries, each with its BSP line); DSI timing is the `JD9365_800_1280_PANEL_60HZ_DPI_CONFIG_CF`
+  macro of `esp_lcd_jd9365` 2.0.2 that the BSP uses; LDO_VO3 2500 mV, 2 lanes at 1500 Mbps, reset
+  GPIO 27 active low, backlight LEDC PWM on GPIO 26 (5 kHz, 10 bit, active high), touch I2C 7/8 at
+  400 kHz, address probed 0x5D then 0x14, RST/INT not connected, raw coordinates (LVGL rotates them).
+- **Rotation (plan 5.9):** `SPIKE_ROTATION` (0/90/270, default 90) and `SPIKE_DSI_MODE`:
+  `partial_swrot` (default; CPU `lv_draw_sw_rotate`), `partial_ppa` (PPA rotation,
+  selects `LVGL_PORT_ENABLE_PPA`), `tear_full` and `tear_direct` (avoid_tearing with 2 DPI frame
+  buffers; rotation 0 only, because the port's full/direct DSI flush draws the whole screen with
+  the rotated resolution and rotates nothing). Partial modes: 2 x 1280x40 RGB565 draw buffers
+  (102,400 B each, internal DMA RAM), one 102,400 B rotation buffer when rotated, 1 DPI frame
+  buffer of 2,048,000 B in PSRAM, DMA2D copy. Boot prints an `FB` line with these figures.
+- Build one mode: `idf.py -C spikes/idf_p4_waveshare10 -B <dir> -D SDKCONFIG=<dir>/sdkconfig -D
+  SDKCONFIG_DEFAULTS="sdkconfig.defaults;<file with CONFIG_SPIKE_ROTATION_x=y and CONFIG_SPIKE_DSI_MODE_x=y>" build`.
+
+| Mode | Rotation | render_us_avg | flush_us_avg | fps_x10 | Buffers | Tearing (user) |
+|---|---|---|---|---|---|---|
+| partial_swrot | 0 | pending | pending | pending | 2 x 102,400 B + 1 FB | pending |
+| partial_swrot | 90 | pending | pending | pending | 2 x 102,400 B + 102,400 B + 1 FB | pending |
+| partial_ppa | 90 | pending | pending | pending | as above (PPA output buffer) | pending |
+| tear_full | 0 | pending | pending | pending | 2 FB x 2,048,000 B | pending |
+| tear_direct | 0 | pending | pending | pending | 2 FB x 2,048,000 B | pending |
+
 ## Serial lines (plan 5.6)
 
 ```
@@ -117,4 +148,4 @@ frame - flush. The frame rate is capped by the LVGL refresh period (`CONFIG_LV_D
 | Board | Build | Bench (display / touch / regions) | ROT | Notes |
 |---|---|---|---|---|
 | S3 | see `spikes/.out/s3.result` | pending (orchestrator, plan 10.2) | pending | |
-| P4 | P2 | pending | pending | rotation table (plan 5.9) added in P2 |
+| P4 | see `spikes/.out/p4.result` | pending | pending | rotation table above |

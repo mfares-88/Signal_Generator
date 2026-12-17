@@ -1,0 +1,61 @@
+{
+  "status": "ok",
+  "gate": "P2 (BP2): every named row at its expected value; O.1 NOT-RUN (no gate commit, agent told not to commit)",
+  "edits": [
+    "spikes/idf_p4_waveshare10/main/idf_component.yml (esp_lvgl_port ==2.9.3 -> ==2.7.2 with the reason as a comment)",
+    "spikes/idf_p4_waveshare10/dependencies.lock (re-resolved: esp_lvgl_port 2.7.2; all others unchanged)",
+    "spikes/idf_p4_waveshare10/main/spike_pins.h (pins RST 27, BL 26, SDA 7, SCL 8; LCD_*/TOUCH_* start-up values incl. TOUCH_I2C_ADDR 0x5D, _ALT 0x14, each with BSP provenance)",
+    "spikes/idf_p4_waveshare10/main/jd9365_init.h (200-entry 10.1in JD9365 table generated mechanically from the Waveshare BSP 2.0.4, lines 239-460, each entry with its source line; bus sequence documented)",
+    "spikes/idf_p4_waveshare10/main/main.c (LDO, DSI bus, DBI IO, JD9365 panel, DMA2D, LEDC backlight, GT911 probe 0x5D/0x14, own LVGL pointer read, esp_lvgl_port DSI display, rotation, test screen, serial lines incl. new FB line)",
+    "spikes/idf_p4_waveshare10/main/Kconfig.projbuild (SPIKE_DSI_MODE: PARTIAL_SWROT default, PARTIAL_PPA selects LVGL_PORT_ENABLE_PPA, TEAR_FULL and TEAR_DIRECT depend on SPIKE_ROTATION_0)",
+    "spikes/idf_p4_waveshare10/main/CMakeLists.txt (REQUIRES + esp_driver_ledc, esp_hw_support)",
+    "spikes/idf_p4_waveshare10/sdkconfig.defaults (+ CONFIG_COMPILER_OPTIMIZATION_PERF=y)",
+    "spikes/README.md (P4 section: pin deviation, start-up data, modes, rotation result table; status rows) - shared README, P4 parts only",
+    "spikes/build_spikes.sh: not edited (P4 support already present)"
+  ],
+  "interfaces_consumed": [
+    "Waveshare BSP waveshare/esp32_p4_wifi6_touch_lcd_x 2.0.4 (registry zip sha256 41a2ec9e...fe05, commit fb1948e; downloaded to scratch, not a dependency): esp32_p4_wifi6_touch_lcd_x.c:239-460 10.1in init table, :976-1031 LEDC backlight, :1049-1144 LDO/DSI bus/DBI/DPI/jd9365 sequence, :1227-1272 touch (probe 0x5D then 0x14, RST/INT NC, 400 kHz); include/bsp/esp32_p4_wifi6_touch_lcd_x.h:35-49 pins; include/bsp/display.h:17-39; Kconfig (I2C 1, fast mode, LEDC ch 1)",
+    "esp_lcd_jd9365 2.0.2: jd9365_lcd_init_cmd_t, jd9365_vendor_config_t {init_cmds, init_cmds_size, mipi_config{dsi_bus,dpi_config,lane_num}}, esp_lcd_new_panel_jd9365, JD9365_800_1280_PANEL_60HZ_DPI_CONFIG_CF (IDF>=6 form); esp_lcd_jd9365.c: reset = RST high/low/high 5/10/120 ms, init = read ID, page 0, MADCTL 0x00, COLMOD 0x55, 0x80 lane, table, DPI init; mirror via GS/SS bits; no swap_xy",
+    "ESP-IDF v6.0.2: esp_ldo_regulator.h (esp_ldo_acquire_channel), esp_lcd_mipi_dsi.h (esp_lcd_dsi_bus_config_t, esp_lcd_dbi_io_config_t, esp_lcd_dpi_panel_config_t with in_color_format/num_fbs, callbacks on_color_trans_done/on_refresh_done ONLY, esp_lcd_dpi_panel_enable_dma2d), esp_lcd_panel_dpi.c (draw_bitmap clips to h/v_pixels, no-copy for FB pointers, DMA2D hook calls on_color_trans_done; IRAM checks only under LCD_DSI_ISR_CACHE_SAFE; FBs in PSRAM), esp_lcd_mipi_dsi_bus.c (phy_clk_src 0 = default), ledc.h (intr_type deprecated - not set), i2c_master.h (i2c_master_probe), efuse_hal.h, Kconfig COMPILER_OPTIMIZATION_PERF, ESP_DEFAULT_CPU_FREQ_MHZ_360 default with REV_LESS_V3, examples/peripherals/lcd/mipi_dsi (LDO 3/2500 mV, DMA2D enabled before reset/init)",
+    "esp_lvgl_port 2.7.2 (and 2.9.3/2.9.2/2.9.0/2.8.0/2.8.0~1/2.6.3 sources compared): lvgl_port_add_disp_dsi + lvgl_port_display_dsi_cfg_t.flags.avoid_tearing; flags sw_rotate/full_refresh/direct_mode/buff_dma; partial path rotates each area (lv_draw_sw_rotate or PPA with LVGL_PORT_ENABLE_PPA) and flush_ready from on_color_trans_done; avoid_tearing takes 2 DPI FBs, waits trans_sem from on_refresh_done, and its full/direct flush draws (0,0,logical hres,logical vres) without rotating -> offered at rot 0 only; touch read uses ESP_ERROR_CHECK (aborts) -> replaced by own LVGL read cb",
+    "esp_lcd_touch_gt911 1.2.2: ESP_LCD_TOUCH_IO_I2C_GT911_ADDRESS 0x5D / _BACKUP 0x14, ESP_LCD_TOUCH_IO_I2C_GT911_CONFIG, address-select reset skipped when RST/INT are NC; esp_lcd_touch 1.2.1 read_data/get_data",
+    "LVGL 9.2.2: lv_display_set_rotation -> update_resolution -> LV_EVENT_RESOLUTION_CHANGED (port updates current_rotation); lv_display_get_horizontal_resolution returns rotated size; indev_pointer_proc rotates raw points (lv_indev.c:677-684); lv_api_map_v8.h aliases used by port 2.7.2"
+  ],
+  "deviations": [
+    "esp_lvgl_port pinned ==2.7.2 on the P4 instead of plan 5.2 ==2.9.3 (D12 nearest version that builds). Evidence: build of the P0 skeleton with 2.9.3 failed: managed_components/espressif__esp_lvgl_port/src/lvgl9/esp_lvgl_port_disp.c:167:16: error: 'esp_lcd_dpi_panel_event_callbacks_t' has no member named 'on_frame_buf_complete' (IDF v6.0.2 DPI callbacks are on_color_trans_done/on_refresh_done). 2.9.0-2.9.3 all use on_frame_buf_complete for IDF>=5.5; 2.8.0 and 2.8.0~1 use LV_COLOR_FORMAT_RGB565_SWAPPED (LVGL>=9.3, fixed in 2.9.2). 2.7.2 builds with IDF 6.0.2 + LVGL 9.2.2. The S3 stays on 2.9.3. Port cycle: re-check when a fixed esp_lvgl_port or IDF release appears.",
+    "Touch is registered through an own LVGL pointer read callback, not lvgl_port_add_touch, because 2.7.2 aborts on a failed touch read (2.9.3 fixed this); the callback reproduces 2.9.3 (failed read = released).",
+    "Avoid-tearing modes (tear_full, tear_direct) are restricted to rotation 0 in Kconfig: from the 2.7.2 source they cannot rotate (whole-screen draw with logical resolution, no rotation). So the landscape modes are partial_swrot and partial_ppa only.",
+    "New serial line 'FB mode=... lvgl_bufs= lvgl_buf_bytes= rot_buf_bytes= dpi_fbs= dpi_fb_bytes= dma2d=1 touch_addr=0x..' (additive; plan 5.9 table needs buffer counts/bytes). 'SPIKE display=' line also reports bl=fail if LEDC init failed.",
+    "CONFIG_COMPILER_OPTIMIZATION_PERF=y added to P4 sdkconfig.defaults (not in plan 5.3; master 4.4 reference config) so ROT figures are not -Og figures. S3 spike unchanged (-Og), so S3/P4 ROT numbers are not like for like.",
+    "Touch I2C 400 kHz on I2C port 1 with internal pull-ups enabled and glitch filter 7 (BSP: 400 kHz, port 1, no internal pull-ups, filter 0). DMA2D copy enabled (BSP does not; IDF example does).",
+    "Touch address: TOUCH_I2C_ADDR 0x5D defined once (P.9) plus TOUCH_I2C_ADDR_ALT 0x14; run time probes both like the BSP and prints which answered."
+  ],
+  "risks": [
+    "Everything on the panel is unproven until the bench: colours, orientation of rot=90 (which long edge is up, U-P4.2), touch mapping after LVGL's rotation, backlight polarity (LEDC duty 1023 = on per BSP).",
+    "Internal RAM: idf.py size DIRAM used 183,390 of 572,368 B (388,978 free static). Partial modes allocate 2 x 102,400 B draw buffers + 102,400 B rotation buffer (DMA, internal) plus LVGL task stack, DMA descriptors, I2C; expected to fit but the HEAP line at boot is the proof. If lvgl_port_add_disp_dsi returns NULL the spike prints display=fail; then lower LCD_DRAW_LINES in main.c.",
+    "PPA mode allocates its own output buffer of buffer_size*2 in the port (lcd_ppa.c, not read in detail); not exercised on hardware.",
+    "esp_lvgl_port 2.7.2 is older than the S3 pin; the port cycle must choose one version for both boards (or esp_lvgl_adapter, master 4.4) - the DSI callback incompatibility of 2.9.x with IDF 6.0.2 is itself an input to that choice.",
+    "GT9271 RST is shared with the LCD reset (GPIO 27): touch is started after the panel reset/init (as the BSP). If the controller strapped another address than 0x5D/0x14 touch=absent.",
+    "ROT fps capped by LV_DEF_REFR_PERIOD 33 ms (about 30 fps), as the S3 spike.",
+    "Working tree has other agents' uncommitted changes (lib/ui_lvgl/*, sim/lvgl/*, .pipeline-*); the P2 commit must name spikes/ paths explicitly."
+  ],
+  "verification": [
+    "bash spikes/build_spikes.sh p4 on the P0 skeleton with esp_lvgl_port 2.9.3: SPIKE p4 FAIL app_bytes=0 bootloader_bytes=0 warnings=0 (esp_lvgl_port_disp.c:167 on_frame_buf_complete error)",
+    "idf.py -C spikes/idf_p4_waveshare10 reconfigure after pin change: rc=0, resolved espressif/esp_lvgl_port (2.7.2)",
+    "bash spikes/build_spikes.sh p4 (clean build, default rot=90 partial_swrot): SPIKE p4 PASS app_bytes=620448 bootloader_bytes=23152 warnings=0 idf=v6.0.2; rc=0; 0 error/warning lines in the log",
+    "Extra mode builds in scratch build dirs (same sources, extra defaults file): partial_ppa rot=90 rc=0 app 639,712 B, CONFIG_LVGL_PORT_ENABLE_PPA=y, 0 spike warnings; tear_full rot=0 rc=0 app 620,432 B, 0 warnings; tear_direct rot=0 rc=0 app 620,432 B, 0 warnings. partial_swrot rot=0 and rot=270: NOT-RUN (same code path as the default build, only the Kconfig int differs)",
+    "idf.py size (default build): DIRAM used 183,390 / 572,368 B, remain 388,978; .dram1.bss 100,464",
+    "acceptance P.0: count=0",
+    "acceptance P.2: count=0 nonbin_outputs=0",
+    "acceptance P.3: s3_offsets=0x0,0x8000,0x10000 s3_fit=ok p4_offsets=0x2000,0x8000,0x10000 p4_fit=ok",
+    "acceptance P.4: defaults CONFIG_ESP32P4_SELECTS_REV_LESS_V3=y CONFIG_ESP32P4_REV_MIN_100=y; generated the same two plus CONFIG_ESP32P4_REV_MIN_FULL=100 CONFIG_ESP32P4_REV_MAX_FULL=199; rev_min_3xx=0",
+    "acceptance P.5: ranges=0 lock_tracked=2; P4 lock: esp_lvgl_port 2.7.2 (deviation), others = plan 5.2",
+    "acceptance P.6: SPIKE s3 PASS app_bytes=545392 bootloader_bytes=21088 warnings=0; SPIKE p4 PASS app_bytes=620448 bootloader_bytes=23152 warnings=0; over_or_missing=0 (P4 within report lines 900,000 / 22,000? bootloader 23,152 > report line 22,000 but < hard limit 24,576)",
+    "acceptance P.7: main_tree_includes=0 build_escapes=0 idf_project_includes=2 refs_from_main_tree=0 gpio_outside_pins=0 gpio_field_literals=0 signal_pins=0 (p4 pins=5)",
+    "acceptance P.8: provenance_s3=1 provenance_p4=1",
+    "acceptance P.9: all s3_* keys as at P1; p4_touch_addr_defs=1",
+    "acceptance O.1 (P2): NOT-RUN - no gate commit",
+    "tools/run_pipeline.sh: NOT-RUN by instruction (plan 6.4 rule 2)",
+    "flash_spike.sh p4, bench rows B-P4.1-B-P4.4 and user rows U-P4.1-U-P4.4 (display lit, colours, orientation, touch corners, tearing, ROT/HEAP/FB figures): hardware-deferred"
+  ]
+}

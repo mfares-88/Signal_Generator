@@ -28,3 +28,7 @@ CONFIG_LV_FONT_MONTSERRAT_28=y
 CONFIG_LV_FONT_DEFAULT_MONTSERRAT_14=y
 # LVGL pool as include/lv_conf.h after cycle 19 U0 (96 KiB).
 CONFIG_LV_MEM_SIZE_KILOBYTES=96
+
+# Gate P2: optimise for speed, so the ROT figures are not those of a -Og debug build (master
+# plan 4.4: the vendor LVGL example builds with performance optimisation).
+CONFIG_COMPILER_OPTIMIZATION_PERF=y
