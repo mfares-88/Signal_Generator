@@ -1,0 +1,94 @@
+# Cycle 21 architect progress note (2026-12-17)
+
+State: research done; plan file `_1.Plans/21.P4-IDF-Port_plan.md` being written in one pass.
+
+Facts gathered (commands in plan §18):
+- IDF v6.0.2 at ~/esp/esp-idf-v6.0.2 (`git describe` = v6.0.2); riscv32-esp-elf GCC 15.2.0.
+- Probe (syntax-only, P4 toolchain, IDF flags -Wall -Werror -Wextra gnu++26): 50 shared units of
+  core/, lib/, src/ and 11 UI units compile unchanged with a compat header that has millis, micros,
+  delay, Serial.write and LittleFS.{mountpoint,totalBytes,usedBytes}. Failing, as expected:
+  CaptureRecorder, EdgePulseCapture (GPIO API), LittleFSInit, PatternStorage (File API),
+  serial_cli (Serial read side), lv_pool_alloc (Serial.printf/flush).
+  Probe script: scratchpad p4probe/probe.py (not kept in the repo).
+- sim/lvgl already excludes serial_cli.cpp (CMakeLists.txt:20). Scout's open question is closed.
+- LVGL src tree of .pio/libdeps and of the spike's managed_components/lvgl__lvgl: identical (diff -rq).
+- Sim at 1280x800 without --smoke: 29 scenarios, 0 failed, 50 findings (all keyboard key target_min),
+  41 stale waivers (the 480x272 baseline), pool 52 %. With --smoke: PASS.
+- P4 GPTimer default clock PLL_F80M -> 40 MHz reachable; dedic_gpio supported on P4;
+  esp_timer_get_time in IRAM (ESP_TIMER_IN_IRAM default y); GPTIMER_ISR_CACHE_SAFE exists.
+- esp_lvgl_port 2.7.2: recursive mutex, lv_init in its own task, lv_display_set_rotation always
+  sends LV_EVENT_RESOLUTION_CHANGED, so 90<->270 at run time is one call.
+- joltwallet/littlefs newest 1.23.4 (idf >= 5.0) on the registry.
+
+Decisions taken (see plan §4): IDF project in `idf/`; no S3-compiled file edited; compat header with a
+closed list; twins for clock, log, serial CLI, LittleFS init, PatternStorage; LVGL configured by
+include/lv_conf.h through a P4 wrapper; WiFi in a later slice; UI-selectable rotation in slice 2
+(board-level rotation + NVS key now).
+
+## Status at hand-back (2026-12-17)
+
+- Plan written: `_1.Plans/21.P4-IDF-Port_plan.md`, rev 1, 609 lines, sections 1-18.
+- Not done by the architect: the three refuter passes (gate G0), tag `c21-base`, any build of the new project.
+- Next for the orchestrator: refuters on the plan (lenses in plan §10), reconcile, tag, then gates K1, B1, A1.
+- Open with the user: plan §16 (Q1 blocks gate F only).
+- Scratch left on disk: `~/.cache/sg-c21/` (simulator build and the three run outputs of V5); safe to delete.
+
+## Rev 2 in progress (2026-12-17, after the three plan refutes)
+
+Reports read: plan-refute-isr-timing.md (R-IT1..6), plan-refute-ownership-races.md (F1..F8),
+plan-refute-board-independence.md (F1..F14). New facts checked in vendored source:
+- gptimer with intr_priority 0 gets ESP_INTR_FLAG_LOWMED -> esp_intr_flags_to_level = 1 (gptimer.c:277-278,
+  esp_intr_alloc.h:382-385, intr_alloc.c:682-684). Interrupts are allocated on the calling core.
+- DSI bridge ISR allocated in esp_lcd_new_panel_dpi (esp_lcd_panel_dpi.c:277); DMA2D ISRs at
+  esp_lcd_dpi_panel_enable_dma2d -> esp_async_fbcpy_install -> dma2d_acquire_pool (dma2d.c:442, 457).
+  lvgl_port_add_disp_dsi registers callbacks only (esp_lvgl_port_disp.c:139-166), no interrupt.
+- esp_intr_dump(FILE*) exists (intr_alloc.c:1016); source names in soc/esp32p4/interrupts.c.
+- CONFIG_UART_ISR_IN_IRAM (esp_driver_uart/Kconfig:3) forces ESP_INTR_FLAG_IRAM (uart.c:1999-2002).
+- Port err path confirmed (esp_lvgl_port_disp.c:448-470 frees ctx, returns disp; :143-155 uses it).
+- ISRCOST line format: `[gen] ISRCOST period_ticks= n_run= n_stop= cost_ns= load_pct=` (ExecLog.cpp:122).
+- CaptureRecorder does not use EdgePulseCapture; it needs 7 GPIO names. NDJSON `comp` frame is
+  answered `unsupported` with no state change (Dispatch.cpp:649); serial line buffer 256 B.
+- Arduino core: `unsigned long micros(); unsigned long millis(); void delay(uint32_t);` (esp32-hal.h:167-169).
+- S3 LittleFS Kconfig values read from the Arduino libs sdkconfig (lines 4495-4513).
+- IDF component name = directory basename (component.cmake:152-160).
+
+Design changes in rev 2: display/touch/UART/GPIO-service interrupts created on core 0 through a
+helper task; taskLVGL priority 1; timer priority deferred by ruling; start hold kept on the port's
+error path; app_main has no EdgePulseCapture; SG_IDF_DIR for the PARTIAL test; P4 port by VID:PID
+1a86:55d3; cycle-residual bench check (bench_cycle.py).
+
+## Status at hand-back, rev 2 (2026-12-17)
+
+- Plan rev 2 written; §19 is the reconciliation table (7 majors, 21 minors, each with its sections).
+- Majors: R-IT1 (core split + ruling R21-1, no generator edit), R-IT2 (B-P4.6a ISRCOST pass/fail,
+  B-P4.7 with bench_cycle.py), R-IT3 (long-baseline estimator with resolution), OR-F1 (UART ISR in
+  IRAM, row B-P4.U), OR-F2 (heap check, hold kept), BI-F1 (no EdgePulseCapture on the P4), BI-F2 (SG_IDF_DIR).
+- One minor accepted in part: BI-F9 (regex is a net; diff review named as the other half).
+- Not done by the architect: tag c21-base, any build, refuter pass on rev 2.
+- New user question: Q11 (timer priority waits for slice 2).
+
+## Rev 3 (2026-12-17, user answers to plan §16)
+
+- Gate U PASSED (Q1: U-P4.1-4.4 all PASS). Orchestrator may write `U-P4-spike-check.ok`.
+- Pins written `GPIOn (header pin p)`; map in plan §6.3. Jumper GPIO28 (pin 26) <-> GPIO31 (pin 18),
+  fitted on request for B-P4.L1 only. PicoScope ch3 = GPIO28, ch4 = GPIO29.
+- DSL file store not ported (Q8, decision D20): PatternStorage.cpp compiled on its no-op path;
+  SIGGEN_USE_LITTLEFS given to lib/link_fw/store_fw.cpp only; twin, native test, old gate B4 and
+  cut C-DSLFS removed. Gates now B1..B5 (B4 capture, B5 bench image). LittleFS kept for the pack store.
+- Stress rows use NVS commits only (invert frames; fallback sweep frames with mode off).
+- Q11 (timer priority waits for slice 2) is still open for the orchestrator to ask.
+- Plan §20 lists the rev 3 changes; §19 touched at OR-F1, BI-F1, BI-F12.
+
+## Rev 4 (2026-12-17, round-2 review plan-refute-rev3.md)
+
+- N1 (major): bench_cycle.py redesigned: seed period from short pairs (k_n < per/8), median, long-range
+  count from the measured period, pair counts must sum to the total, measured slot p0 replaces per.
+- N2: J defined on a difference of two wrap stamps; cum error <= 2J (quiet >= stress); three-way
+  verdict PASS / FAIL / NOT-DECIDED; quiet range 60 s; half-slot limit unchanged.
+- N3: port check uses the configured buffer size B. N4: S3 source set defined, nine not-compiled files.
+- N5: loop D gates judged on a machine with ESP-IDF; cloud PARTIAL accepted by no gate; Q12 open.
+- Jumper GPIO28 (pin 26) <-> GPIO31 (pin 18) is fitted and stays; every row valid with it; bench pin
+  line reads the capture input (cap_lo/cap_hi).
+- PicoScope ch3 = GPIO28 (pin 26), ch4 = GPIO29 (pin 22), GND pin 21/27; S3 on ch1/ch2; new gate CP1:
+  pico_capture.py --channels (capture-analyst), since the tool is fixed to A,B today.
+- Open user questions: Q11, Q12.
