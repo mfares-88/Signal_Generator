@@ -183,6 +183,82 @@ void keypad_readout() {
   closePage();
 }
 
+
+// G9fix: keypad edges. Cancel, CLR/backspace, repeated open, slide-off OK, click-through on OK.
+static bool keyCentre(const char* text, int* x, int* y) {
+  for (const Target& t : collectTargets(findRoot()))
+    if (t.cls == "btnmatrix:key" && t.text == text) { *x = (t.r.x1 + t.r.x2) / 2; *y = (t.r.y1 + t.r.y2) / 2; return true; }
+  return false;
+}
+static lv_obj_t* g_box[3];   // the SWEEP boxes, captured before a keypad hides that page from the finder
+static long boxVal(int n) { return g_box[n] ? (long)lv_spinbox_get_value(g_box[n]) : -1; }
+static bool keypadUp() { return findObj("btnmatrix", 0) != nullptr; }
+
+void keypad_edges() {
+  fillTable();
+  openPage("sweep", "SWEEP");
+  for (int i = 0; i < 3; ++i) g_box[i] = findObj("spinbox", i);
+  const long v0 = boxVal(1);
+  const long hi0 = boxVal(0), iv0 = boxVal(2);
+
+  // Cancel leaves the value unchanged.
+  tapObj("spinbox", 1); wait(150);
+  expectTrue("opens", keypadUp(), "keypad did not open");
+  typeKeys("777");
+  tapText("Cancel"); wait(150);
+  expectTrue("cancel_closes", !keypadUp(), "keypad still up after Cancel");
+  expectTrue("cancel_keeps_value", boxVal(1) == v0, "Cancel changed the value");
+  expectTrue("cancel_no_clickthrough", !keypadUp() && boxVal(0) == hi0 && boxVal(2) == iv0,
+             "something behind the keypad reacted to Cancel");
+  expectNoCmd("cancel_no_cmd");
+
+  // CLR and backspace.
+  tapObj("spinbox", 1); wait(150);
+  typeKeys("1234");
+  expectText("typed_1234", "1234");
+  tapText(LV_SYMBOL_BACKSPACE);
+  expectText("backspace_123", "123");
+  tapText("CLR");
+  expectText("clr_empty", "-");
+  typeKeys("1500");
+  checkpoint("keypad_after_clr");
+  tapText("OK"); wait(150);
+  expectTrue("clr_then_commit", boxVal(1) == 1500, "value after CLR + 1500 + OK is not 1500");
+
+  // Opening the keypad again and again: one overlay at a time, fresh entry each time.
+  for (int i = 0; i < 3; ++i) {
+    tapObj("spinbox", 1); wait(150);
+    expectTrue("reopen_single", keypadUp() && findObj("btnmatrix", 1) == nullptr, "no keypad or more than one");
+    expectText("reopen_shows_current", "1500");
+    typeKeys("9");
+    tapText("Cancel"); wait(150);
+    expectTrue("reopen_closed", !keypadUp(), "keypad still up");
+  }
+  expectTrue("reopen_value_kept", boxVal(1) == 1500, "value changed by cancelled sessions");
+
+  // Press OK, slide off, release: must not commit and must not close.
+  tapObj("spinbox", 1); wait(150);
+  typeKeys("1300");
+  int ox = 0, oy = 0;
+  expectTrue("ok_found", keyCentre("OK", &ox, &oy), "no OK key");
+  drag(ox, oy, 4, oy, 200);
+  wait(100);
+  expectTrue("slide_off_no_commit", boxVal(1) == 1500, "sliding off OK committed");
+  expectTrue("slide_off_stays_open", keypadUp(), "sliding off OK closed the keypad");
+  checkpoint("keypad_slide_off");
+
+  // Slow tap on OK (finger down for 200 ms): nothing behind the keypad gets the click.
+  expectTrue("ok_found2", keyCentre("OK", &ox, &oy), "no OK key");
+  hold(ox, oy, 200);
+  wait(200);
+  expectTrue("ok_commits", boxVal(1) == 1300, "OK did not commit 1300");
+  expectTrue("ok_no_clickthrough", !keypadUp() && boxVal(0) == hi0 && boxVal(2) == iv0,
+             "a control behind the keypad reacted to the OK tap (keypad reopened or value changed)");
+  expectNoCmd("ok_no_cmd");
+  checkpoint("keypad_after_ok");
+  closePage();
+}
+
 // G6: stored DSL sources listed under SAVED, loaded by name, followed by the closed box.
 void saved_stored() {
   fakebus::World& w = fakebus::world();
@@ -237,7 +313,7 @@ const std::vector<Scenario>& scenarios() {
   static const std::vector<Scenario> v = {
     {"audit_all_screens", audit_all_screens}, {"sweep_roundtrip", sweep_roundtrip},
     {"wave_smoke", wave_smoke}, {"home_closed_text", home_closed_text},
-    {"keypad_readout", keypad_readout}, {"saved_stored", saved_stored}};
+    {"keypad_readout", keypad_readout}, {"keypad_edges", keypad_edges}, {"saved_stored", saved_stored}};
   return v;
 }
 }  // namespace sim

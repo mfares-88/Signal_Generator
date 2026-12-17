@@ -56,6 +56,10 @@ const lv_font_t* font_for(uint8_t px) {
 }
 
 void close_keypad() {
+  // Keys fire on release; the finger may still be on the glass for a scan or two. Make the
+  // input device ignore it until it lifts, so nothing behind the overlay is pressed.
+  lv_indev_t* in = lv_indev_active();
+  if (in) lv_indev_wait_release(in);
   if (overlay_keypad) { lv_obj_delete(overlay_keypad); overlay_keypad = nullptr; }
   s_kp.value = nullptr;
   s_kp.matrix = nullptr;
@@ -144,7 +148,7 @@ void open_keypad(const KeypadReq& r) {
   lv_obj_set_flex_flow(col, LV_FLEX_FLOW_COLUMN);
   lv_obj_set_flex_align(col, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
   readout_label(col, r.caption ? r.caption : "", font_for(m.font_body), COL_TEXT);
-  s_kp.value = readout_label(col, "", &lv_font_montserrat_28, COL_MUTED);
+  s_kp.value = readout_label(col, "", font_for(m.font_value), COL_MUTED);
   if (r.unit && r.unit[0]) readout_label(col, r.unit, font_for(m.font_label), COL_MUTED);
   char range[48];
   if (r.decimals == 0) snprintf(range, sizeof range, "%ld - %ld", (long)r.min, (long)r.max);
@@ -155,6 +159,7 @@ void open_keypad(const KeypadReq& r) {
   s_kp.matrix = bm;
   lv_obj_set_grid_cell(bm, LV_GRID_ALIGN_STRETCH, 1, 1, LV_GRID_ALIGN_STRETCH, 0, 1);
   lv_buttonmatrix_set_map(bm, signed_row ? kMapSigned : kMapPlain);
+  lv_buttonmatrix_set_button_ctrl_all(bm, LV_BUTTONMATRIX_CTRL_CLICK_TRIG);   // act on release
   if (!signed_row) lv_buttonmatrix_set_button_width(bm, 12, 3);   // "0" takes three units, OK one
   lv_obj_set_style_text_font(bm, font_for(m.font_body), 0);
   lv_obj_set_style_bg_opa(bm, LV_OPA_TRANSP, LV_PART_MAIN);
