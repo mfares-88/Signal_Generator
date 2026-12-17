@@ -5,13 +5,14 @@ Runs on WINDOWS Python >= 3.9 with picosdk and numpy, called from WSL (see READM
 Needs exclusive access to the scope: close PicoScope 7 first. Never part of loop C.
 
   pico_capture.py block  --out <file.npz|file.csv> [--duration-ms 100] [--timebase 7]
-                         [--sdk-dir DIR]
+                         [--channels A,B] [--sdk-dir DIR]
   pico_capture.py stream --seconds N --report <file.report.txt> [--sample-us 1]
                          [--threshold 1.65] [--hysteresis 0.33] [--edges-out <file.npz>]
                          --max-gap-us N [--channel A] [--teeth N] [--gap-ratio-min 2.0]
                          [--index-channel B --edges-per-index M] [--sdk-dir DIR]
 
-Channels: A = crank (GPIO 17), B = cam (GPIO 9); DC coupling, +/-5 V range, x1 probes.
+Channels: A = crank (GPIO 17), B = cam (GPIO 9); block --channels picks any of A,B,C,D
+(default A,B; e.g. C,D for the P4 probes); stream is fixed to A,B. DC coupling, +/-5 V range, x1 probes.
 Exit: 0 captured (stream: and verdict PASS), 1 verdict FAIL, 2 usage / open failure / scope
 busy, 3 timeout, 4 over-range on a channel, 5 samples lost in streaming.
 """
@@ -27,6 +28,7 @@ import edge_checks as ec  # noqa: E402  (standard library only)
 CSV_MAX_SAMPLES = 200000
 RANGE_V = 5.0
 CHANNELS = ("A", "B")
+ALL_CHANNELS = ("A", "B", "C", "D")     # the 4425A has four analogue channels
 OPEN_BUSY_STATUS = 3        # seen while PicoScope 7 holds the scope
 
 
@@ -84,9 +86,21 @@ def chk(status, names, what):
         raise Fatal("%s failed: status %d %s" % (what, status, names.get(status, "?")), 2)
 
 
-def setup_channels(ps, h, names):
+def parse_channels(text):
+    """'C,D' -> ('C', 'D'). Upper-cased, order kept, 1..4 distinct names from A-D."""
+    chans = tuple(t.strip().upper() for t in str(text).split(","))
+    for c in chans:
+        if c not in ALL_CHANNELS:
+            raise Fatal("--channels: %r is not a 4425A channel (use A, B, C, D, "
+                        "comma-separated, e.g. C,D)" % c, 2)
+    if len(set(chans)) != len(chans):
+        raise Fatal("--channels: duplicate channel in %r" % text, 2)
+    return chans
+
+
+def setup_channels(ps, h, names, channels=CHANNELS):
     rng = ps.PICO_CONNECT_PROBE_RANGE["PICO_X1_PROBE_5V"]
-    for ch in CHANNELS:
+    for ch in channels:
         chk(ps.ps4000aSetChannel(h, ps.PS4000A_CHANNEL["PS4000A_CHANNEL_" + ch], 1,
                                  ps.PS4000A_COUPLING["PS4000A_DC"], rng, 0.0), names,
             "SetChannel " + ch)
@@ -94,24 +108,26 @@ def setup_channels(ps, h, names):
 
 # --------------------------------------------------------------------------- block
 
-def write_csv(path, dt, volts):
+def write_csv(path, dt, volts, channels=CHANNELS):
     with open(path, "w", newline="\n") as f:
-        f.write("Time,Channel A,Channel B\n(s),(V),(V)\n")
-        a, b = volts["A"], volts["B"]
-        for i in range(len(a)):
-            f.write("%.9f,%.4f,%.4f\n" % (i * dt, a[i], b[i]))
+        f.write("Time," + ",".join("Channel " + c for c in channels) + "\n")
+        f.write("(s)" + ",(V)" * len(channels) + "\n")
+        cols = [volts[c] for c in channels]
+        for i in range(len(cols[0])):
+            f.write("%.9f," % (i * dt) + ",".join("%.4f" % col[i] for col in cols) + "\n")
 
 
 def cmd_block(args):
     if args.duration_ms <= 0:
         raise Fatal("--duration-ms must be positive", 2)
+    chans = parse_channels(args.channels)
     csv_out = args.out.lower().endswith(".csv")
     if not (csv_out or args.out.lower().endswith(".npz")):
         raise Fatal("--out must end in .npz or .csv", 2)
     np, ps, names = load_sdk(args.sdk_dir)
     h, info = open_unit(ps, names)
     try:
-        setup_channels(ps, h, names)
+        setup_channels(ps, h, names, chans)
         interval_ns = ctypes.c_float()
         max_samples = ctypes.c_int32()
         chk(ps.ps4000aGetTimebase2(h, args.timebase, 1000, ctypes.byref(interval_ns),
@@ -129,7 +145,7 @@ def cmd_block(args):
         dt = interval_ns.value * 1e-9
         ps.ps4000aSetSimpleTrigger(h, 0, 0, 0, 2, 0, 0)    # trigger off: free-running block
         bufs = {}
-        for ch in CHANNELS:
+        for ch in chans:
             b = (ctypes.c_int16 * n)()
             bufs[ch] = b
             chk(ps.ps4000aSetDataBuffers(h, ps.PS4000A_CHANNEL["PS4000A_CHANNEL_" + ch],
@@ -156,17 +172,17 @@ def cmd_block(args):
 
     got_n = got.value
     volts = {ch: np.frombuffer(bufs[ch], dtype=np.int16)[:got_n].astype(np.float32)
-             * (RANGE_V / maxadc.value) for ch in CHANNELS}
+             * (RANGE_V / maxadc.value) for ch in chans}
     if csv_out:
-        write_csv(args.out, dt, volts)
+        write_csv(args.out, dt, volts, chans)
     else:
-        np.savez_compressed(args.out, dt=dt, A=volts["A"], B=volts["B"],
+        np.savez_compressed(args.out, dt=dt, **dict(volts,
                             variant=info["variant"], serial=info["serial"],
-                            timebase=args.timebase, overflow_flags=int(ovf.value))
+                            timebase=args.timebase, overflow_flags=int(ovf.value)))
     print("unit=%s serial=%s timebase=%d sample_interval_ns=%.2f samples=%d duration_ms=%.3f "
           "overflow_flags=0x%x out=%s" % (info["variant"], info["serial"], args.timebase,
                                           dt * 1e9, got_n, got_n * dt * 1e3, ovf.value, args.out))
-    for ch in CHANNELS:
+    for ch in chans:
         v = volts[ch]
         print("channel %s: min=%.3f V max=%.3f V" % (ch, float(v.min()), float(v.max())))
     if ovf.value:
@@ -314,11 +330,13 @@ def cmd_stream(args):
 def build_parser():
     p = argparse.ArgumentParser(prog="pico_capture.py", description=__doc__.split("\n\n")[0])
     sub = p.add_subparsers(dest="cmd", required=True)
-    b = sub.add_parser("block", help="one free-running block capture of channels A and B")
+    b = sub.add_parser("block", help="one free-running block capture (default channels A and B)")
     b.add_argument("--out", required=True)
     b.add_argument("--duration-ms", type=float, default=100.0)
     b.add_argument("--timebase", type=int, default=7,
                    help="two channels: tb 0,1 invalid; tb 2 = 10 ns; tb >= 3 = (tb - 2) x 20 ns (7 = 100 ns); interval is the driver-reported one")
+    b.add_argument("--channels", default="A,B",
+                   help="comma-separated channels to capture, any of A,B,C,D (default A,B)")
     b.add_argument("--sdk-dir")
     s = sub.add_parser("stream", help="streaming soak: edges are checked as data arrives")
     s.add_argument("--seconds", type=float, required=True)

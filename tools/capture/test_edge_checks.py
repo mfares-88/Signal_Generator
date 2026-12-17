@@ -21,6 +21,11 @@ ec = importlib.util.module_from_spec(spec)
 sys.modules["edge_checks"] = ec
 spec.loader.exec_module(ec)
 
+pspec = importlib.util.spec_from_file_location("pico_capture", os.path.join(HERE, "pico_capture.py"))
+pc = importlib.util.module_from_spec(pspec)
+sys.modules["pico_capture"] = pc
+pspec.loader.exec_module(pc)
+
 checks = 0
 failures = 0
 
@@ -77,6 +82,12 @@ def write_npy(z, name, values, dtype="<f8", code="d"):
 
 def run_cli(args):
     p = subprocess.run([sys.executable, "-I", "-S", TOOL] + args, capture_output=True, text=True)
+    return p.returncode, p.stdout, p.stderr
+
+
+def run_tool(name, args):
+    p = subprocess.run([sys.executable, "-I", "-S", os.path.join(HERE, name)] + args,
+                       capture_output=True, text=True)
     return p.returncode, p.stdout, p.stderr
 
 
@@ -282,11 +293,67 @@ def test_files(tmp):
     check(rc == 2, "unreadable CSV gives exit 2")
 
 
+def test_pico_channels(tmp):
+    """CP1: pico_capture.py block --channels, no scope needed (fake driver, error paths)."""
+    check(pc.parse_channels("A,B") == ("A", "B"), "channels A,B parse")
+    check(pc.parse_channels("c, d") == ("C", "D"), "channels are upper-cased and trimmed")
+    check(pc.parse_channels("D") == ("D",), "a single channel parses")
+    for bad in ("E", "A,A", "", "A,,B", "A;B", "1"):
+        try:
+            pc.parse_channels(bad)
+            check(False, "channels %r are rejected" % bad)
+        except pc.Fatal as e:
+            check(e.code == 2, "channels %r give exit code 2" % bad)
+
+    class Fake(object):
+        PICO_CONNECT_PROBE_RANGE = {"PICO_X1_PROBE_5V": 9}
+        PS4000A_CHANNEL = {"PS4000A_CHANNEL_" + c: i for i, c in enumerate("ABCD")}
+        PS4000A_COUPLING = {"PS4000A_DC": 1}
+
+        def __init__(self):
+            self.calls = []
+
+        def ps4000aSetChannel(self, h, ch, en, cpl, rng, off):
+            self.calls.append((ch, en, cpl, rng))
+            return 0
+
+    f = Fake()
+    pc.setup_channels(f, 1, {})
+    check([c[0] for c in f.calls] == [0, 1], "default setup enables channels A and B only")
+    f = Fake()
+    pc.setup_channels(f, 1, {}, pc.parse_channels("C,D"))
+    check([c[0] for c in f.calls] == [2, 3] and all(c[1:] == (1, 1, 9) for c in f.calls),
+          "C,D setup enables channels C and D only, DC, +/-5 V x1")
+
+    d = os.path.join(tmp, "pc_default.csv")
+    pc.write_csv(d, 1e-6, {"A": [0.0, 3.3], "B": [1.0, 2.0]})
+    with open(d) as fh:
+        txt = fh.read()
+    check(txt == "Time,Channel A,Channel B\n(s),(V),(V)\n0.000000000,0.0000,1.0000\n"
+                 "0.000001000,3.3000,2.0000\n", "default CSV layout is unchanged")
+    cd = os.path.join(tmp, "pc_cd.csv")
+    pc.write_csv(cd, 1e-6, {"C": [0.0, 3.3], "D": [1.0, 2.0]}, ("C", "D"))
+    with open(cd) as fh:
+        lines = fh.read().split("\n")
+    check(lines[0] == "Time,Channel C,Channel D" and lines[1] == "(s),(V),(V)"
+          and lines[2] == "0.000000000,0.0000,1.0000", "C,D CSV has Channel C / Channel D")
+    rc, out, err = run_tool("pico_capture.py", ["block", "--help"])
+    check(rc == 0 and "--channels" in out and "default A,B" in out, "block --help shows --channels")
+    rc, out, err = run_tool("pico_capture.py", ["block", "--out", os.path.join(tmp, "x.csv"),
+                                                 "--channels", "A,E"])
+    check(rc == 2 and "not a 4425A channel" in err, "bad --channels exits 2 before any scope access")
+    rc, out, err = run_tool("pico_capture.py", ["stream", "--help"])
+    check(rc == 0 and "--channels" not in out, "stream does not take --channels")
+    ns = pc.build_parser().parse_args(["block", "--out", "x.npz"])
+    check(ns.channels == "A,B", "block default channels are A,B")
+
+
 def main():
     test_soak()
     test_digitiser()
     with tempfile.TemporaryDirectory() as tmp:
         test_files(tmp)
+        test_pico_channels(tmp)
     print("test_edge_checks: %d checks, %d failure(s)" % (checks, failures))
     return 1 if failures else 0
 
