@@ -36,12 +36,17 @@ const char*       outputPinRefusal(int pin);
 // default display has the resolution the UI runs in (rotation already applied; it equals
 // caps().display_width x display_height) and pointer coordinates are reported in that same
 // orientation. False: no display; the graphics library must not be used.
+// On a board whose display port runs its own graphics task, a true return leaves that task
+// excluded (as if uiRuntimeLock were held by the caller); the first uiRuntimePump() ends the
+// exclusion. The caller builds its screens in between. Start, that screen build and every later
+// uiRuntimePump() are called from one task.
 bool  uiRuntimeStart();
 // Runs the graphics library's timers once when this board pumps them from the caller's task.
 // Returns at once on a board whose display port runs its own graphics task.
 void  uiRuntimePump();
 // Exclusion against the board's graphics task, for graphics calls made by the UI task.
 // Always true, and free, on a board without such a task. False: not obtained in timeout_ms.
+// timeout_ms 0: one attempt, no wait.
 bool  uiRuntimeLock(uint32_t timeout_ms);
 void  uiRuntimeUnlock();
 // Pointer filter hint. true: report every move (drag-to-pan). false: the board may hold
