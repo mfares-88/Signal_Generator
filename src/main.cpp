@@ -36,6 +36,7 @@
 #include "board.h"
 #include "exec_ports_esp.h"
 #include "lv_pool_alloc.h"     // where lv_init() put LVGL's pool (plan 19 D1b)
+#include "player_table.h"      // the table player of the profile library (lib/link_fw, cycle 20 FW3)
 #include "serial_cli.h"
 #include "store_fw.h"          // the profile store and library (lib/link_fw, cycle 20 FW1)
 #include "ui_lvgl.h"
@@ -90,12 +91,12 @@ static const app::ExecPorts gPorts = {
   exec_ports_esp::profileOps(),   // cycle 20 FW1: always bound; Unsupported while the store is off
 };
 
-// ---- profile store (cycle 20, plan 20 §20.3.5, gate FW1) -------------------------------------------
-// The player of the profile library. app_profile calls it from the manager task only, while the
-// owner runs a profile command, so gExec is read by the task that writes it. `running` refuses
-// put and delete while the output runs (D-L22). No player yet: apply and phase.set answer
-// Unsupported until gate FW3 binds the table player (cut C-FW2 describes the same state).
-static bool profRunning(void*) { return gExec.running; }
+// ---- profile store and table player (cycle 20, plan 20 §20.3.5, §20.3.6, gates FW1, FW3) ----------
+// The two tables lent to the profile library (D-L21: 1-degree raster, 360 or 720 slots), in internal
+// RAM (.bss). app_profile rasters into the idle one and hands it to the player (lib/link_fw/
+// player_table), which applies it through app::execPlayTable from the manager task. The engine copies
+// a table into its own playback buffer with the timer stopped: the ISR never reads these.
+static uint8_t s_play_tables[2][link_fw::kPlayerTableBytes];
 
 // ---- manager task (core 1) --------------------------------------------------------------------
 // Block up to one tick interval for a command; run it, release a waiting caller once every commit
@@ -248,9 +249,14 @@ void setup() {
   // PSRAM buffers, the probe of the four file operations, then the pack. Off: the [store] off: line,
   // and every profile command answers Unsupported.
   {
+    // The player runs the profile through the executor (gExec, gPorts); without a started generator
+    // there is no player and apply / phase.set answer Unsupported (cut C-FW2's state). `running`
+    // refuses put and delete while the output runs (D-L22) either way.
     link_fw::StoreFwConfig sc{};
     sc.log = &gLog;
-    sc.player.running = profRunning;
+    sc.player = link_fw::playerTableBind(&gExec, &gPorts, genOk);
+    sc.tables[0] = s_play_tables[0];
+    sc.tables[1] = s_play_tables[1];
     (void)link_fw::storeFwBegin(sc);
   }
   TaskHandle_t manager = nullptr;
@@ -297,6 +303,7 @@ void setup() {
   } else {
   gWifiHooks = app_exec::telHooks(wlOnLink);
   gWifiHooks.mgrStackFree = mgrStackFree;
+  gWifiHooks.profilePlay = link_fw::playerTableBound;   // FW3: caps.features profile_play and phase
   if (!wifiLinkInit(&gWifiHooks)) {
     genLog(&gLog, "[boot] wifi:    not started: queue or task could not be created\n");
     reportWifiUnavailable();
