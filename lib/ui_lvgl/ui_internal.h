@@ -4,6 +4,7 @@
 #include <lvgl.h>
 #include <stdint.h>
 
+#include "Metrics.h"
 #include "Registry.h"
 
 // =====================================================
@@ -59,24 +60,40 @@ extern lv_style_t style_arc_main;
 extern lv_style_t style_arc_indic;
 extern lv_style_t style_dropdown;
 extern lv_style_t style_btn;
+extern lv_style_t style_btn_outline;
 void init_styles();
 
 // ---- Widgets (ui_widgets.cpp) ----
 extern lv_obj_t* overlay_keypad;
-extern uint8_t   s_kp_field_n;
 void ui_force_output_off();
 void ui_force_output_on();
 void update_status_pill(lv_obj_t* lbl);
-lv_obj_t* make_status_pill(lv_obj_t* parent, int x, int y);
+lv_obj_t* make_status_pill(lv_obj_t* parent);
 lv_obj_t* make_page_overlay(lv_obj_t** slot, uint32_t bg_opa);
 lv_obj_t* make_back_header(lv_obj_t* parent, const char* title, lv_event_cb_t back_cb);
 lv_obj_t* make_page_live_arc(lv_obj_t* parent);
 uint32_t live_rpm_clamped();
 void update_live_arc(lv_obj_t* arc);
-void make_value_box(lv_obj_t* parent, const char* caption, lv_obj_t** out_spin,
-                    int32_t min, int32_t max, int32_t initial,
-                    int cap_x, int cap_y, int box_x, int box_y, int box_w, int box_h,
-                    int digit_count = 4);
+// Sizes of the running class and the font for a Metrics font size (the only place a font is named).
+const ui::Metrics& ui_metrics();
+const lv_font_t* font_px(uint8_t px);
+// Numeric field card (caption, value, unit); a tap opens the keypad for the field.
+struct NumField {
+  int32_t min, max, value;
+  const char* caption;
+  const char* unit;
+  lv_obj_t* value_lbl;
+  void (*changed)(NumField*);   // runs after the keypad committed a new value; may be null
+};
+lv_obj_t* make_field_card(lv_obj_t* parent, const char* caption, const char* unit, NumField* f);
+void field_set_value(NumField* f, int32_t v);
+// Segmented control: `labels` is a static map ending with "". One key is checked at a time.
+lv_obj_t* make_segmented(lv_obj_t* parent, const char* const* labels, uint8_t count,
+                         lv_event_cb_t on_change);
+void segmented_select(lv_obj_t* bm, uint32_t idx);
+uint32_t segmented_selected(lv_obj_t* bm);
+lv_obj_t* make_back_button(lv_obj_t* parent, lv_event_cb_t cb);
+lv_obj_t* make_action_button(lv_obj_t* parent, const char* text, bool filled, lv_event_cb_t cb);
 // Numeric keypad modal (ui_keypad.cpp): one at a time on lv_layer_top(); commit runs on OK only.
 struct KeypadReq { const char* caption; const char* unit; int32_t min, max, initial; uint8_t decimals;
                    void (*commit)(void* ctx, int32_t v); void* ctx; };

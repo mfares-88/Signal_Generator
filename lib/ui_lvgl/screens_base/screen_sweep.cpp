@@ -1,4 +1,7 @@
-// SWEEP page (plan 16 §6.7): full-screen overlay opened from the ADVANCED list.
+// SWEEP page (plan 16 §6.7, redesigned in plan 19 R1 / addendum 17.a §4.5): full-screen overlay
+// opened from the ADVANCED list. One grid: header, segmented mode, LOW and HIGH cards, a range
+// bar in the gap under them, INTERVAL and the live tile, STOP and START. No pixel size is
+// written here: rows and gaps come from Metrics, columns are fractions.
 #include "ui_lvgl.h"
 #include "ui_internal.h"
 
@@ -6,180 +9,202 @@
 
 namespace uiint {
 
-// M4.5: Sweep page (full-screen overlay).
-static lv_obj_t* overlay_sweep = nullptr;
-static lv_obj_t* spin_sweep_low = nullptr;
-static lv_obj_t* spin_sweep_high = nullptr;
-static lv_obj_t* dd_sweep_mode  = nullptr;
-static lv_obj_t* spin_sweep_iv  = nullptr;
-static lv_obj_t* lbl_sweep_live = nullptr;
-static lv_timer_t* tmr_sweep_live = nullptr;
-static lv_obj_t* arc_sweep_live = nullptr;   // page-local live RPM arc (Decision 14)
+namespace {
 
-// ON/OFF status pills below each page arc (D7). Created in open_*_panel,
-// nulled in close_*_panel; driven from each 100ms tick + START/STOP handlers.
-static lv_obj_t* lbl_sweep_status  = nullptr;
+enum Row : uint8_t {
+  kRowHead, kRowGapA, kRowMode, kRowGapB, kRowCards, kRowBar, kRowIv, kRowGapC, kRowAct, kRowCount
+};
 
-// Sweep arc center value + direction glyph (D17). Updated each tick from
-// app_bus::readLive(); the glyph compares against the previous tick's RPM.
-static lv_obj_t* lbl_sweep_arc_val = nullptr;
-static lv_obj_t* lbl_sweep_arc_dir = nullptr;
-static uint32_t  s_sweep_prev_rpm  = 0;
+const char* const kModeMap[] = {"OFF", "LINEAR", "LOG", "WAYPOINT", ""};
+constexpr uint8_t kModeCount = 4;
 
-static void close_sweep_panel(lv_event_t* e);
-static void on_sweep_back(lv_event_t* e);
-static void on_sweep_stop(lv_event_t* e);
-static void on_sweep_apply(lv_event_t* e);
-static void on_sweep_live_tick(lv_timer_t* t);
+lv_obj_t* overlay_sweep = nullptr;
+lv_obj_t* seg_mode = nullptr;
+lv_obj_t* bar_range = nullptr;     // [LOW, HIGH] with the live RPM as its value
+lv_obj_t* lbl_live = nullptr;      // live RPM readout
+lv_obj_t* lbl_dir = nullptr;       // direction glyph
+lv_obj_t* lbl_status = nullptr;    // ON / OFF pill
+lv_timer_t* tmr_live = nullptr;
+NumField f_low{}, f_high{}, f_iv{};
+uint32_t s_prev_rpm = 0;
+bool s_shown_running = false;
 
-static void close_sweep_panel(lv_event_t* e) {
-  LV_UNUSED(e);
-  if (tmr_sweep_live) { lv_timer_del(tmr_sweep_live); tmr_sweep_live = nullptr; }
+int32_t col_dsc[] = {LV_GRID_FR(1), LV_GRID_FR(1), LV_GRID_TEMPLATE_LAST};
+int32_t row_dsc[kRowCount + 1];
+
+void close_sweep_panel() {
+  if (tmr_live) { lv_timer_del(tmr_live); tmr_live = nullptr; }
   if (overlay_sweep) { lv_obj_del(overlay_sweep); overlay_sweep = nullptr; }
-  spin_sweep_low = spin_sweep_high = spin_sweep_iv = nullptr;
-  dd_sweep_mode = lbl_sweep_live = nullptr;
-  arc_sweep_live = nullptr;
-  lbl_sweep_status = nullptr;        // E2-5: null the pill pointer
-  lbl_sweep_arc_val = lbl_sweep_arc_dir = nullptr;
+  seg_mode = bar_range = lbl_live = lbl_dir = lbl_status = nullptr;
+  f_low.value_lbl = f_high.value_lbl = f_iv.value_lbl = nullptr;
 }
 
-// Back: stop output, tear down (Decisions 3/6b). E2-5: defensively del any
-// orphaned keypad first (a value-box keypad could be up over this page).
-static void on_sweep_back(lv_event_t* e) {
+// Back: stop output, tear down. A keypad that is up over this page goes first.
+void on_sweep_back(lv_event_t* e) {
   LV_UNUSED(e);
   if (overlay_keypad) { lv_obj_del(overlay_keypad); overlay_keypad = nullptr; }
   ui_force_output_off();
-  close_sweep_panel(nullptr);
+  close_sweep_panel();
 }
 
-// Sweep STOP: kill output but stay on the page (Ref3/Decision 7).
-static void on_sweep_stop(lv_event_t* e) {
+// STOP: stop the output and stay on the page.
+void on_sweep_stop(lv_event_t* e) {
   LV_UNUSED(e);
   ui_force_output_off();
 }
 
-// 100ms live tick drives the page-local arc, ON/OFF pill, and the arc center
-// value + direction glyph (D7/D17).
-static void on_sweep_live_tick(lv_timer_t* t) {
-  LV_UNUSED(t);
-  update_live_arc(arc_sweep_live);
-  update_status_pill(lbl_sweep_status);
-
-  // Arc center value + direction glyph (D17). Compare current vs previous RPM.
-  const uint32_t rpm = live_rpm_clamped();
-  if (lbl_sweep_arc_val) lv_label_set_text_fmt(lbl_sweep_arc_val, "%lu", (unsigned long)rpm);
-  if (lbl_sweep_arc_dir) {
-    if (rpm > s_sweep_prev_rpm)      lv_label_set_text(lbl_sweep_arc_dir, LV_SYMBOL_UP);
-    else if (rpm < s_sweep_prev_rpm) lv_label_set_text(lbl_sweep_arc_dir, LV_SYMBOL_DOWN);
-    // equal -> hold last glyph
-  }
-  s_sweep_prev_rpm = rpm;
+// The bar covers [LOW, HIGH]; the marker is the live RPM while the output runs, LOW otherwise.
+// LVGL ignores a range or value that did not change, so nothing repaints between changes.
+void refresh_bar() {
+  if (!bar_range) return;
+  const int32_t lo = f_low.value;
+  const int32_t hi = f_high.value > lo ? f_high.value : lo + 1;
+  lv_bar_set_range(bar_range, lo, hi);
+  lv_bar_set_value(bar_range, s_running ? (int32_t)live_rpm_clamped() : lo, LV_ANIM_OFF);
 }
 
-// START (renamed from APPLY): send the sweep config AND start output, page
-// stays open (D2). ui_force_output_on() is idempotent so a re-tap mid-run
-// re-sends config without double-firing a Start command.
-static void on_sweep_apply(lv_event_t* e) {
+void on_field_changed(NumField* f) {
+  LV_UNUSED(f);
+  refresh_bar();
+}
+
+// 100 ms tick: bar marker, live readout, direction glyph, ON/OFF pill; each only on a change.
+void on_sweep_live_tick(lv_timer_t* t) {
+  LV_UNUSED(t);
+  refresh_bar();
+  update_status_pill(lbl_status);
+
+  const uint32_t rpm = s_running ? live_rpm_clamped() : 0u;
+  if (rpm != s_prev_rpm || s_running != s_shown_running) {
+    if (lbl_live) {
+      if (s_running) lv_label_set_text_fmt(lbl_live, "%lu", (unsigned long)rpm);
+      else lv_label_set_text(lbl_live, "-");
+    }
+    if (lbl_dir) {
+      if (rpm > s_prev_rpm)      lv_label_set_text(lbl_dir, LV_SYMBOL_UP);
+      else if (rpm < s_prev_rpm) lv_label_set_text(lbl_dir, LV_SYMBOL_DOWN);
+    }
+    s_prev_rpm = rpm;
+    s_shown_running = s_running;
+  }
+}
+
+// START: send the sweep configuration and start the output; the page stays open. A second tap
+// while running re-sends the configuration without a second Start.
+void on_sweep_apply(lv_event_t* e) {
   LV_UNUSED(e);
-  if (!spin_sweep_low || !spin_sweep_high || !dd_sweep_mode || !spin_sweep_iv) return;
+  if (!seg_mode) return;
   app::Command c{};
   c.type = app::CmdType::SetSweep;
-  c.u.sweep.low_rpm     = (uint16_t)lv_spinbox_get_value(spin_sweep_low);
-  c.u.sweep.high_rpm    = (uint16_t)lv_spinbox_get_value(spin_sweep_high);
-  c.u.sweep.mode        = (uint8_t)lv_dropdown_get_selected(dd_sweep_mode);
-  c.u.sweep.interval_us = (uint32_t)lv_spinbox_get_value(spin_sweep_iv);
+  c.u.sweep.low_rpm     = (uint16_t)f_low.value;
+  c.u.sweep.high_rpm    = (uint16_t)f_high.value;
+  c.u.sweep.mode        = (uint8_t)segmented_selected(seg_mode);
+  c.u.sweep.interval_us = (uint32_t)f_iv.value;
   (void)app_bus::submit(c, false);
   ui_force_output_on();
-  update_status_pill(lbl_sweep_status);
+  update_status_pill(lbl_status);
 }
 
-static void open_sweep_panel(lv_event_t* e) {
-  LV_UNUSED(e);
+lv_obj_t* cell(lv_obj_t* o, uint8_t col, uint8_t span, uint8_t row) {
+  lv_obj_set_grid_cell(o, LV_GRID_ALIGN_STRETCH, col, span, LV_GRID_ALIGN_STRETCH, row, 1);
+  return o;
+}
+
+lv_obj_t* plain_cell(lv_obj_t* parent) {
+  lv_obj_t* o = lv_obj_create(parent);
+  lv_obj_set_style_bg_opa(o, LV_OPA_TRANSP, 0);
+  lv_obj_set_style_border_width(o, 0, 0);
+  lv_obj_set_style_pad_all(o, 0, 0);
+  lv_obj_clear_flag(o, LV_OBJ_FLAG_SCROLLABLE);
+  return o;
+}
+
+void open_sweep_panel() {
   if (!screen_main || overlay_sweep) return;
+  const ui::Metrics& m = ui_metrics();
   lv_obj_t* page = make_page_overlay(&overlay_sweep, LV_OPA_COVER);
   app::AppState st{};
   app_bus::readState(&st);
-  // D18 absolute model: pad_all(page,0) so LV_ALIGN_TOP_LEFT(x,y) lands at the
-  // literal brief screen coordinate. Reset the keypad-field cursor (D9).
-  lv_obj_set_style_pad_all(page, 0, 0);
-  s_kp_field_n = 0;
-  make_back_header(page, "SWEEP", on_sweep_back);
 
-  // Mode label (15,87) + Mode dropdown (93,87) 86x22.
-  lv_obj_t* lblMode = lv_label_create(page);
-  lv_label_set_text(lblMode, "Mode");
-  lv_obj_add_style(lblMode, &style_caption, 0);
-  lv_obj_align(lblMode, LV_ALIGN_TOP_LEFT, 15, 57);
+  // Rows: the heights of the running class. The bar row is the gap itself.
+  row_dsc[kRowHead] = m.header_h;
+  row_dsc[kRowGapA] = m.gap;
+  row_dsc[kRowMode] = m.min_target;
+  row_dsc[kRowGapB] = m.gap;
+  row_dsc[kRowCards] = m.primary_target;
+  row_dsc[kRowBar] = m.gap;
+  row_dsc[kRowIv] = m.primary_target;
+  row_dsc[kRowGapC] = m.gap;
+  row_dsc[kRowAct] = m.primary_target;
+  row_dsc[kRowCount] = LV_GRID_TEMPLATE_LAST;
+  lv_obj_set_style_pad_all(page, m.pad, 0);
+  lv_obj_set_style_pad_row(page, 0, 0);
+  lv_obj_set_style_pad_column(page, m.gap, 0);
+  lv_obj_set_grid_dsc_array(page, col_dsc, row_dsc);
 
-  dd_sweep_mode = lv_dropdown_create(page);
-  lv_dropdown_set_options(dd_sweep_mode, "OFF\nLINEAR\nLOG\nWAYPOINT");
-  lv_dropdown_set_selected(dd_sweep_mode, st.sweep_mode);
-  lv_obj_set_size(dd_sweep_mode, 110, 30);
-  lv_obj_align(dd_sweep_mode, LV_ALIGN_TOP_LEFT, 93, 50);
-  lv_obj_add_style(dd_sweep_mode, &style_dropdown, LV_PART_MAIN);
+  // Row 0: Back and title | ON/OFF pill.
+  lv_obj_t* head = cell(plain_cell(page), 0, 1, kRowHead);
+  lv_obj_set_flex_flow(head, LV_FLEX_FLOW_ROW);
+  lv_obj_set_flex_align(head, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+  lv_obj_set_style_pad_column(head, m.gap, 0);
+  make_back_button(head, on_sweep_back);
+  lv_obj_t* title = lv_label_create(head);
+  lv_label_set_text(title, "SWEEP");
+  lv_obj_add_style(title, &style_title, 0);
 
-  // D14 LITERAL crossed-Y (flagged as likely typo in §7): Low label@(15,151)
-  // pairs with Low value@(93,117); High label@(15,117) pairs with High
-  // value@(93,151). Implemented verbatim per the brief.
-  
-  make_value_box(page, "High RPM", &spin_sweep_high, 100, 6000, st.sweep_high_rpm,
-                 15, 100, 93, 93, 75, 30);
-  make_value_box(page, "Low RPM",  &spin_sweep_low,  100, 6000, st.sweep_low_rpm,
-                 15, 140, 93, 133, 75, 30);
-  
-  make_value_box(page, "Interval us", &spin_sweep_iv, 100, 100000, (int)st.sweep_interval_us,
-                 15, 170, 93, 163, 75, 30);
+  lv_obj_t* pill_cell = cell(plain_cell(page), 1, 1, kRowHead);
+  lv_obj_set_flex_flow(pill_cell, LV_FLEX_FLOW_ROW);
+  lv_obj_set_flex_align(pill_cell, LV_FLEX_ALIGN_END, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+  lbl_status = make_status_pill(pill_cell);
 
-  // RIGHT: enlarged live RPM arc + center value + direction glyph (D17).
-  arc_sweep_live = make_page_live_arc(page);
-  lv_obj_align(arc_sweep_live, LV_ALIGN_RIGHT_MID, -16, -8);
+  // Row 1: mode, across both columns.
+  seg_mode = cell(make_segmented(page, kModeMap, kModeCount, nullptr), 0, 2, kRowMode);
+  segmented_select(seg_mode, st.sweep_mode < kModeCount ? st.sweep_mode : 0u);
 
-  lbl_sweep_arc_val = lv_label_create(page);
-  lv_obj_set_style_text_font(lbl_sweep_arc_val, &lv_font_montserrat_20, 0);
-  lv_obj_set_style_text_color(lbl_sweep_arc_val, lv_color_hex(COL_ACCENT), 0);
-  lv_label_set_text(lbl_sweep_arc_val, "100");
-  lv_obj_align_to(lbl_sweep_arc_val, arc_sweep_live, LV_ALIGN_CENTER, 0, -4);
+  // Rows 2 and 3: the three fields.
+  f_low = NumField{100, 6000, (int32_t)st.sweep_low_rpm, nullptr, nullptr, nullptr, on_field_changed};
+  f_high = NumField{100, 6000, (int32_t)st.sweep_high_rpm, nullptr, nullptr, nullptr, on_field_changed};
+  f_iv = NumField{100, 100000, (int32_t)st.sweep_interval_us, nullptr, nullptr, nullptr, nullptr};
+  cell(make_field_card(page, "LOW RPM", "RPM", &f_low), 0, 1, kRowCards);
+  cell(make_field_card(page, "HIGH RPM", "RPM", &f_high), 1, 1, kRowCards);
 
-  lbl_sweep_arc_dir = lv_label_create(page);
-  lv_obj_set_style_text_font(lbl_sweep_arc_dir, &lv_font_montserrat_14, 0);
-  lv_obj_set_style_text_color(lbl_sweep_arc_dir, lv_color_hex(COL_ACCENT), 0);
-  lv_label_set_text(lbl_sweep_arc_dir, LV_SYMBOL_UP);
-  lv_obj_align_to(lbl_sweep_arc_dir, arc_sweep_live, LV_ALIGN_CENTER, 0, 18);
+  // The range bar sits in the gap under LOW and HIGH.
+  bar_range = cell(lv_bar_create(page), 0, 2, kRowBar);
+  lv_obj_set_style_bg_color(bar_range, lv_color_hex(COL_SUNKEN), LV_PART_MAIN);
+  lv_obj_set_style_bg_opa(bar_range, LV_OPA_COVER, LV_PART_MAIN);
+  lv_obj_set_style_radius(bar_range, m.radius, LV_PART_MAIN);
+  lv_obj_set_style_bg_color(bar_range, lv_color_hex(COL_ACCENT), LV_PART_INDICATOR);
+  lv_obj_set_style_bg_opa(bar_range, LV_OPA_COVER, LV_PART_INDICATOR);
+  lv_obj_set_style_radius(bar_range, m.radius, LV_PART_INDICATOR);
 
-  // ON/OFF status pill below the arc (D7).
-  s_sweep_prev_rpm = 100;
-  lbl_sweep_status = make_status_pill(page, 340, 188);
+  cell(make_field_card(page, "INTERVAL", "us", &f_iv), 0, 1, kRowIv);
 
-  // Bottom row (D10): STOP 120x40 @(0,0), START 120x40 @(164,0) = 44px gap.
-  // Both primary actions -> inline cyan glow (D11). APPLY -> START.
-  lv_obj_t* btnStop = lv_btn_create(page);
-  lv_obj_set_size(btnStop, 120, 40);
-  lv_obj_align(btnStop, LV_ALIGN_BOTTOM_LEFT, 0, 0);
-  lv_obj_add_style(btnStop, &style_btn, 0);
-  lv_obj_set_style_shadow_width(btnStop, 8, 0);
-  lv_obj_set_style_shadow_color(btnStop, lv_color_hex(COL_ACCENT), 0);
-  lv_obj_set_style_shadow_opa(btnStop, LV_OPA_50, 0);
-  lv_obj_add_event_cb(btnStop, on_sweep_stop, LV_EVENT_CLICKED, NULL);
-  lv_obj_t* l1 = lv_label_create(btnStop);
-  lv_obj_set_style_text_font(l1, &lv_font_montserrat_14, 0);
-  lv_label_set_text(l1, "STOP"); lv_obj_center(l1);
+  // Live tile: RPM readout and direction glyph. Not a touch target.
+  lv_obj_t* tile = cell(plain_cell(page), 1, 1, kRowIv);
+  lv_obj_set_flex_flow(tile, LV_FLEX_FLOW_ROW);
+  lv_obj_set_flex_align(tile, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+  lv_obj_set_style_pad_column(tile, m.gap, 0);
+  lbl_live = lv_label_create(tile);
+  lv_label_set_text(lbl_live, "-");
+  lv_obj_set_style_text_font(lbl_live, font_px(m.font_value), 0);
+  lv_obj_set_style_text_color(lbl_live, lv_color_hex(COL_ACCENT), 0);
+  lbl_dir = lv_label_create(tile);
+  lv_label_set_text(lbl_dir, LV_SYMBOL_UP);
+  lv_obj_set_style_text_font(lbl_dir, font_px(m.font_body), 0);
+  lv_obj_set_style_text_color(lbl_dir, lv_color_hex(COL_ACCENT), 0);
 
-  lv_obj_t* btnStart = lv_btn_create(page);
-  lv_obj_set_size(btnStart, 120, 40);
-  lv_obj_align(btnStart, LV_ALIGN_BOTTOM_LEFT, 164, 0);
-  lv_obj_add_style(btnStart, &style_btn, 0);
-  lv_obj_set_style_shadow_width(btnStart, 8, 0);
-  lv_obj_set_style_shadow_color(btnStart, lv_color_hex(COL_ACCENT), 0);
-  lv_obj_set_style_shadow_opa(btnStart, LV_OPA_50, 0);
-  lv_obj_add_event_cb(btnStart, on_sweep_apply, LV_EVENT_CLICKED, NULL);
-  lv_obj_t* l2 = lv_label_create(btnStart);
-  lv_obj_set_style_text_font(l2, &lv_font_montserrat_14, 0);
-  lv_label_set_text(l2, "START"); lv_obj_center(l2);
+  // Row 4: STOP | START.
+  cell(make_action_button(page, "STOP", false, on_sweep_stop), 0, 1, kRowAct);
+  cell(make_action_button(page, "START", true, on_sweep_apply), 1, 1, kRowAct);
 
-  // Reuse tmr_sweep_live for the arc / pill / glyph (Decision 7).
-  tmr_sweep_live = lv_timer_create(on_sweep_live_tick, 100, NULL);
+  s_prev_rpm = 0;
+  s_shown_running = s_running;
+  refresh_bar();
+  tmr_live = lv_timer_create(on_sweep_live_tick, 100, NULL);
 }
 
-void sweep_open() { open_sweep_panel(nullptr); }
+}  // namespace
+
+void sweep_open() { open_sweep_panel(); }
 
 }  // namespace uiint

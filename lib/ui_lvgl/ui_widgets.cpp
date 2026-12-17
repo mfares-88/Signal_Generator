@@ -7,6 +7,9 @@
 #include <string.h>
 
 #include "AppBus.h"
+#include "Metrics.h"
+#include "app_core/UiPolicy.h"
+#include "board.h"
 
 namespace uiint {
 
@@ -17,21 +20,12 @@ lv_style_t style_value;
 lv_style_t style_arc_main;
 lv_style_t style_arc_indic;
 lv_style_t style_dropdown;   // generalized: card/pane/input accent border + COL_SUNKEN fill
-lv_style_t style_btn;        // shared OUTLINE button (1px accent border, transparent fill)
+lv_style_t style_btn;        // shared FILLED accent button
+lv_style_t style_btn_outline;  // 1px accent border, transparent fill, accent text
 
 // On-screen keyboard for the filter textarea. Lazily created on
 // lv_layer_top() the first time a textarea is focused (see ui_get_keyboard).
 static lv_obj_t* kb_filter = nullptr;
-// Per-value-box keypad field descriptor (D9). lv_spinbox_get_range/get_min/
-// get_max DO NOT EXIST in 9.2.2, so min/max/name are bound per box via
-// lv_obj_set_user_data and read back in on_value_box_clicked. <=3 boxes/page,
-// one page open at a time -> the array stays valid while the keypad is up.
-struct KpField { int32_t min, max; const char* name; };
-static KpField  s_kp_fields[8];
-uint8_t  s_kp_field_n = 0;
-
-
-static void on_value_box_clicked(lv_event_t* e);
 
 void init_styles() {
   static bool inited = false;
@@ -96,59 +90,171 @@ void init_styles() {
   lv_style_set_text_color(&style_btn, lv_color_hex(COL_BG));
   lv_style_set_shadow_width(&style_btn, 0);
   lv_style_set_radius(&style_btn, 8);
+
+  lv_style_init(&style_btn_outline);
+  lv_style_set_bg_opa(&style_btn_outline, LV_OPA_TRANSP);
+  lv_style_set_border_color(&style_btn_outline, lv_color_hex(COL_ACCENT));
+  lv_style_set_border_width(&style_btn_outline, 1);
+  lv_style_set_border_opa(&style_btn_outline, LV_OPA_COVER);
+  lv_style_set_text_color(&style_btn_outline, lv_color_hex(COL_ACCENT));
+  lv_style_set_shadow_width(&style_btn_outline, 0);
+  lv_style_set_radius(&style_btn_outline, 8);
 }
 
-// Absolute-layout value box (D9/D18): a caption + a tap-to-keypad spinbox,
-// both DIRECT children of `parent` (no flex row). Used by Sweep.
-void make_value_box(lv_obj_t* parent, const char* caption, lv_obj_t** out_spin,
-                           int32_t min, int32_t max, int32_t initial,
-                           int cap_x, int cap_y, int box_x, int box_y, int box_w, int box_h,
-                           int digit_count) {
-  lv_obj_t* lbl = lv_label_create(parent);
-  lv_label_set_text(lbl, caption);
-  lv_obj_add_style(lbl, &style_caption, 0);
-  lv_obj_align(lbl, LV_ALIGN_TOP_LEFT, cap_x, cap_y);
+// ---- Metrics and fonts: every size on a migrated screen comes from here ----
 
-  lv_obj_t* spin = lv_spinbox_create(parent);
-  // Set the digit format BEFORE the range so an explicit
-  // wide range (e.g. teeth up to 65535 needs 5 digits) is not silently
-  // re-clamped to 10^digit_count-1 by lv_spinbox_set_digit_format.
-  lv_spinbox_set_digit_format(spin, (uint8_t)digit_count, 0);
-  lv_spinbox_set_range(spin, min, max);
-  lv_spinbox_set_value(spin, initial);
-  lv_obj_set_size(spin, box_w, box_h);
-  lv_obj_align(spin, LV_ALIGN_TOP_LEFT, box_x, box_y);
-  lv_obj_add_style(spin, &style_dropdown, 0);
-
-  // Suppress the edit caret + bind keypad (D9).
-  lv_textarea_set_cursor_click_pos(spin, false);
-  if (s_kp_field_n < (uint8_t)(sizeof(s_kp_fields) / sizeof(s_kp_fields[0]))) {
-    KpField* f = &s_kp_fields[s_kp_field_n++];
-    f->min = min; f->max = max; f->name = caption;
-    lv_obj_set_user_data(spin, f);
-    lv_obj_add_event_cb(spin, on_value_box_clicked, LV_EVENT_CLICKED, NULL);
-  }
-
-  if (out_spin) *out_spin = spin;
+const ui::Metrics& ui_metrics() {
+  const board::BoardCaps& c = board::caps();
+  return ui::metricsFor(app::uiClassFor(c.display_width, c.display_height, c.display_diag_mm));
 }
 
-static void commit_value_box(void* ctx, int32_t v) {
-  lv_spinbox_set_value((lv_obj_t*)ctx, v);
+// The compiled Montserrat sizes are 12, 14, 16, 20 and 28; a Metrics font size picks the nearest
+// one that is not larger, so a 40 or 48 px readout uses 28 until a digits font exists (D9).
+const lv_font_t* font_px(uint8_t px) {
+  if (px >= 28) return &lv_font_montserrat_28;
+  if (px >= 20) return &lv_font_montserrat_20;
+  if (px >= 16) return &lv_font_montserrat_16;
+  if (px >= 14) return &lv_font_montserrat_14;
+  return &lv_font_montserrat_12;
 }
 
-// Tap a value box -> open the keypad with the bound field's limits/name; OK writes the spinbox.
-static void on_value_box_clicked(lv_event_t* e) {
-  lv_obj_t* spin = lv_event_get_target_obj(e);
-  KpField* f = (KpField*)lv_obj_get_user_data(spin);
+// ---- Field card: caption, value, unit; a tap opens the numeric keypad for the field ----
+
+void field_set_value(NumField* f, int32_t v) {
   if (!f) return;
-  const char* unit = "";
-  const size_t n = f->name ? strlen(f->name) : 0;
-  if (f->name && strstr(f->name, "RPM")) unit = "RPM";
-  else if (n >= 3 && strcmp(f->name + n - 3, " us") == 0) unit = "us";
-  KeypadReq r{f->name, unit, f->min, f->max, lv_spinbox_get_value(spin), 0, commit_value_box, spin};
+  f->value = v;
+  if (f->value_lbl) lv_label_set_text_fmt(f->value_lbl, "%ld", (long)v);
+}
+
+static void on_card_commit(void* ctx, int32_t v) {
+  NumField* f = (NumField*)ctx;
+  field_set_value(f, v);
+  if (f->changed) f->changed(f);
+}
+
+static void on_card_clicked(lv_event_t* e) {
+  NumField* f = (NumField*)lv_event_get_user_data(e);
+  if (!f) return;
+  KeypadReq r{f->caption, f->unit, f->min, f->max, f->value, 0, on_card_commit, f};
   open_keypad(r);
 }
 
+lv_obj_t* make_field_card(lv_obj_t* parent, const char* caption, const char* unit, NumField* f) {
+  const ui::Metrics& m = ui_metrics();
+  f->caption = caption;
+  f->unit = unit;
+  lv_obj_t* card = lv_button_create(parent);
+  lv_obj_add_style(card, &style_dropdown, 0);
+  lv_obj_set_style_pad_hor(card, m.gap, 0);
+  lv_obj_set_style_pad_ver(card, 0, 0);
+  lv_obj_set_style_pad_column(card, m.gap, 0);
+  lv_obj_set_style_radius(card, m.radius, 0);
+  lv_obj_set_style_shadow_width(card, 0, 0);
+  lv_obj_set_style_bg_color(card, lv_color_hex(COL_SURFACE), LV_STATE_PRESSED);
+  lv_obj_set_flex_flow(card, LV_FLEX_FLOW_ROW);
+  lv_obj_set_flex_align(card, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+  lv_obj_clear_flag(card, LV_OBJ_FLAG_SCROLLABLE);
+
+  lv_obj_t* cap = lv_label_create(card);
+  lv_label_set_text(cap, caption);
+  lv_obj_set_style_text_font(cap, font_px(m.font_label), 0);
+  lv_obj_set_style_text_color(cap, lv_color_hex(COL_MUTED), 0);
+
+  f->value_lbl = lv_label_create(card);
+  lv_obj_set_flex_grow(f->value_lbl, 1);
+  lv_obj_set_style_text_align(f->value_lbl, LV_TEXT_ALIGN_RIGHT, 0);
+  lv_obj_set_style_text_font(f->value_lbl, font_px(m.font_body), 0);
+  lv_obj_set_style_text_color(f->value_lbl, lv_color_hex(COL_ACCENT), 0);
+  field_set_value(f, f->value);
+
+  if (unit && unit[0]) {
+    lv_obj_t* u = lv_label_create(card);
+    lv_label_set_text(u, unit);
+    lv_obj_set_style_text_font(u, font_px(m.font_label), 0);
+    lv_obj_set_style_text_color(u, lv_color_hex(COL_MUTED), 0);
+  }
+  lv_obj_add_event_cb(card, on_card_clicked, LV_EVENT_CLICKED, f);
+  return card;
+}
+
+// ---- Segmented control: one button matrix, one checked key ----
+
+lv_obj_t* make_segmented(lv_obj_t* parent, const char* const* labels, uint8_t count,
+                         lv_event_cb_t on_change) {
+  const ui::Metrics& m = ui_metrics();
+  (void)count;   // the map ends with "" ; LVGL counts the keys itself
+  lv_obj_t* bm = lv_buttonmatrix_create(parent);
+  lv_buttonmatrix_set_map(bm, labels);   // stores the pointer: the caller's array is static
+  lv_buttonmatrix_set_button_ctrl_all(bm, (lv_buttonmatrix_ctrl_t)(LV_BUTTONMATRIX_CTRL_CHECKABLE |
+                                                                   LV_BUTTONMATRIX_CTRL_CLICK_TRIG));
+  lv_buttonmatrix_set_one_checked(bm, true);
+  lv_obj_set_style_text_font(bm, font_px(m.font_body), 0);
+  lv_obj_set_style_bg_color(bm, lv_color_hex(COL_SUNKEN), LV_PART_MAIN);
+  lv_obj_set_style_bg_opa(bm, LV_OPA_COVER, LV_PART_MAIN);
+  lv_obj_set_style_border_width(bm, 0, LV_PART_MAIN);   // a border would shrink the keys below min_target
+  lv_obj_set_style_radius(bm, m.radius, LV_PART_MAIN);
+  lv_obj_set_style_pad_all(bm, 0, LV_PART_MAIN);
+  lv_obj_set_style_pad_row(bm, 0, LV_PART_MAIN);
+  lv_obj_set_style_pad_column(bm, 0, LV_PART_MAIN);
+  lv_obj_set_style_bg_opa(bm, LV_OPA_TRANSP, LV_PART_ITEMS);
+  lv_obj_set_style_border_width(bm, 0, LV_PART_ITEMS);
+  lv_obj_set_style_shadow_width(bm, 0, LV_PART_ITEMS);
+  lv_obj_set_style_radius(bm, m.radius, LV_PART_ITEMS);
+  lv_obj_set_style_text_color(bm, lv_color_hex(COL_TEXT), LV_PART_ITEMS);
+  const lv_style_selector_t items_checked = (lv_style_selector_t)LV_PART_ITEMS | (lv_style_selector_t)LV_STATE_CHECKED;
+  lv_obj_set_style_bg_color(bm, lv_color_hex(COL_ACCENT), items_checked);
+  lv_obj_set_style_bg_opa(bm, LV_OPA_COVER, items_checked);
+  lv_obj_set_style_text_color(bm, lv_color_hex(COL_BG), items_checked);
+  const lv_style_selector_t items_pressed = (lv_style_selector_t)LV_PART_ITEMS | (lv_style_selector_t)LV_STATE_PRESSED;
+  lv_obj_set_style_bg_color(bm, lv_color_hex(COL_SURFACE), items_pressed);
+  lv_obj_set_style_bg_opa(bm, LV_OPA_COVER, items_pressed);
+  if (on_change) lv_obj_add_event_cb(bm, on_change, LV_EVENT_VALUE_CHANGED, nullptr);
+  return bm;
+}
+
+void segmented_select(lv_obj_t* bm, uint32_t idx) {
+  if (bm) lv_buttonmatrix_set_button_ctrl(bm, idx, LV_BUTTONMATRIX_CTRL_CHECKED);
+}
+
+uint32_t segmented_selected(lv_obj_t* bm) {
+  if (!bm) return 0;
+  const uint32_t n = lv_buttonmatrix_get_selected_button(bm);
+  // The checked key is the value; the "selected" id is only the last one touched.
+  for (uint32_t i = 0; i < 16; ++i)
+    if (lv_buttonmatrix_has_button_ctrl(bm, i, LV_BUTTONMATRIX_CTRL_CHECKED)) return i;
+  return n == LV_BUTTONMATRIX_BUTTON_NONE ? 0 : n;
+}
+
+// ---- Buttons ----
+
+lv_obj_t* make_back_button(lv_obj_t* parent, lv_event_cb_t cb) {
+  const ui::Metrics& m = ui_metrics();
+  lv_obj_t* b = lv_button_create(parent);
+  lv_obj_set_size(b, 2 * m.min_target, m.min_target);
+  lv_obj_add_style(b, &style_btn, 0);
+  lv_obj_set_style_radius(b, m.radius, 0);
+  lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, NULL);
+  lv_obj_t* l = lv_label_create(b);
+  lv_label_set_text(l, LV_SYMBOL_LEFT " Back");
+  lv_obj_set_style_text_font(l, font_px(m.font_label), 0);
+  lv_obj_center(l);
+  return b;
+}
+
+// A button that fills its grid cell: filled accent when `filled`, outline otherwise.
+lv_obj_t* make_action_button(lv_obj_t* parent, const char* text, bool filled, lv_event_cb_t cb) {
+  const ui::Metrics& m = ui_metrics();
+  lv_obj_t* b = lv_button_create(parent);
+  lv_obj_add_style(b, filled ? &style_btn : &style_btn_outline, 0);
+  lv_obj_set_style_radius(b, m.radius, 0);
+  lv_obj_set_style_shadow_width(b, 0, 0);
+  lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, NULL);
+  lv_obj_t* l = lv_label_create(b);
+  lv_label_set_text(l, text);
+  lv_obj_set_style_text_font(l, font_px(m.font_body), 0);
+  lv_obj_center(l);
+  return b;
+}
 
 // =====================================================
 // E-core-6 — Back-stops-output helper + shared page chrome
@@ -189,21 +295,21 @@ void update_status_pill(lv_obj_t* lbl) {
   }
 }
 
-// Pill chrome factory (D7): a small rounded COL_SUNKEN label with a 1px accent
-// border + montserrat_14 centered text, aligned at (x,y) on `parent`. The
-// caller stores the returned label and drives it via update_status_pill().
-lv_obj_t* make_status_pill(lv_obj_t* parent, int x, int y) {
+// Pill chrome factory (D7): a small rounded COL_SUNKEN label with a 1px accent border, sized by
+// its text and the page metrics. The caller stores the returned label and drives it via
+// update_status_pill().
+lv_obj_t* make_status_pill(lv_obj_t* parent) {
+  const ui::Metrics& m = ui_metrics();
   lv_obj_t* lbl = lv_label_create(parent);
-  lv_obj_set_size(lbl, 64, 24);
-  lv_obj_align(lbl, LV_ALIGN_TOP_LEFT, x, y);
   lv_obj_set_style_bg_color(lbl, lv_color_hex(COL_SUNKEN), 0);
   lv_obj_set_style_bg_opa(lbl, LV_OPA_COVER, 0);
   lv_obj_set_style_border_color(lbl, lv_color_hex(COL_ACCENT), 0);
   lv_obj_set_style_border_width(lbl, 1, 0);
   lv_obj_set_style_border_opa(lbl, LV_OPA_40, 0);
-  lv_obj_set_style_radius(lbl, 12, 0);
-  lv_obj_set_style_pad_all(lbl, 3, 0);
-  lv_obj_set_style_text_font(lbl, &lv_font_montserrat_14, 0);
+  lv_obj_set_style_radius(lbl, m.radius, 0);
+  lv_obj_set_style_pad_hor(lbl, 2 * m.pad, 0);
+  lv_obj_set_style_pad_ver(lbl, m.gap, 0);
+  lv_obj_set_style_text_font(lbl, font_px(m.font_label), 0);
   lv_obj_set_style_text_align(lbl, LV_TEXT_ALIGN_CENTER, 0);
   update_status_pill(lbl);
   return lbl;

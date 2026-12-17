@@ -51,8 +51,6 @@ target_min keyboard|btnmatrix:key||55x23
 target_min keyboard|btnmatrix:key||55x23
 target_min keyboard|btnmatrix:key||56x22
 target_min keyboard|btnmatrix:key||74x22
-target_min sweep|dropdown|-|110x30
-target_min sweep|spinbox|-|75x30
 target_min wave|btn|PAUSE|80x36
 target_min wave|btn|PLAY|80x36
 target_min wave|btn|ZOOM+|80x36

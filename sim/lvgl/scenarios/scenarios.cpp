@@ -1,6 +1,7 @@
 // The five scenarios of plan 17 G5, against the cycle-16 screens. Each one runs in its own
 // process (see main.cpp); the scenario plays the owner by calling ui_update_*.
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include <string>
@@ -33,6 +34,15 @@ void fillTable() {
   w.live.rpm_now = 1500; w.live.cycle_us = 40000;
 }
 
+// The value label of a SWEEP field card, found by its caption. The card is a button whose
+// children are caption, value and unit; the page must be the audited root (no keypad up).
+lv_obj_t* cardValue(const char* caption) {
+  lv_obj_t* cap = findLabel(caption);
+  lv_obj_t* card = cap ? lv_obj_get_parent(cap) : nullptr;
+  return card ? lv_obj_get_child(card, 1) : nullptr;
+}
+long labelNum(lv_obj_t* l) { return l ? atol(lv_label_get_text(l)) : -1; }
+
 // HOME: every tab, every page, and HOME with its pattern list open (plan §5.10).
 void audit_all_screens() {
   checkpoint("home");
@@ -61,25 +71,41 @@ void audit_all_screens() {
   checkpoint("home_again");
 }
 
-// I16: the values typed on SWEEP are the values sent.
+// I16: the values typed on SWEEP are the values sent. R1: segmented mode, field cards, range bar.
 void sweep_roundtrip() {
   fillTable();
   openPage("sweep", "SWEEP");
   checkpoint("sweep_open");
-  tapObj("spinbox", 0);            // High RPM
+  const ui::Metrics& m = ui::metricsFor(app::uiClassFor((uint16_t)g_w, (uint16_t)g_h, (uint16_t)g_diag));
+  tapText("HIGH RPM");
   wait(100);
   typeKeys("6000"); tapText("OK"); wait(100);
-  tapObj("spinbox", 1);            // Low RPM
+  tapText("LOW RPM");
   wait(100);
   typeKeys("600"); tapText("OK"); wait(100);
-  tapObj("spinbox", 2);            // Interval us
+  tapText("INTERVAL");
   wait(100);
   typeKeys("2000"); tapText("OK"); wait(100);
-  tapObj("dropdown", 0);           // mode
-  wait(200);
   tapText("LINEAR");
   wait(200);
+  expectTrue("mode_checked", lv_buttonmatrix_has_button_ctrl(findObj("btnmatrix", 0), 1, LV_BUTTONMATRIX_CTRL_CHECKED),
+             "LINEAR is not the checked key");
   checkpoint("sweep_values");
+
+  // The range bar sits in the gap under the LOW and HIGH cards and spans both.
+  lv_obj_t* bar = findObj("bar", 0);
+  expectTrue("bar_exists", bar != nullptr, "no range bar");
+  if (bar) {
+    const Rect b = rectOf(bar);
+    const Rect lo = rectOf(lv_obj_get_parent(findLabel("LOW RPM")));
+    const Rect hi = rectOf(lv_obj_get_parent(findLabel("HIGH RPM")));
+    const Rect iv = rectOf(lv_obj_get_parent(findLabel("INTERVAL")));
+    expectTrue("bar_in_gap", b.y1 > lo.y2 && b.y2 < iv.y1 && b.y1 - lo.y2 - 1 <= (int)m.gap && iv.y1 - b.y2 - 1 <= (int)m.gap,
+               "the bar is not in the gap between the LOW/HIGH cards and INTERVAL");
+    expectTrue("bar_spans_cards", b.x1 <= lo.x1 && b.x2 >= hi.x2, "the bar does not span both cards");
+    expectTrue("bar_range", lv_bar_get_min_value(bar) == 600 && lv_bar_get_max_value(bar) == 6000,
+               "the bar range is not [LOW, HIGH]");
+  }
   expectNoCmd("no_cmd_before_start");
   tapText("STOP");
   expectCmd("stop_sent", "Stop");
@@ -88,8 +114,21 @@ void sweep_roundtrip() {
   expectCmd("start_sent", "Start");
   expectNoCmd("nothing_else");
   checkpoint("sweep_started");
+
+  // The marker follows a published live RPM.
+  fakebus::world().live.rpm_now = 3000;
+  wait(300);
+  expectTrue("marker_3000", bar && lv_bar_get_value(bar) == 3000, "the bar marker is not at 3000");
+  checkpoint("sweep_live_3000");
+  fakebus::world().live.rpm_now = 4500;
+  wait(300);
+  expectTrue("marker_4500", bar && lv_bar_get_value(bar) == 4500, "the bar marker did not follow 4500");
+  expectText("live_readout", "4500");
+  checkpoint("sweep_live_4500");
+
   closePage();
   expectCmd("back_stops", "Stop");
+  expectTrue("page_gone", findObj("bar", 0) == nullptr, "the SWEEP page is still shown after Back");
 }
 
 void wave_smoke() {
@@ -156,8 +195,9 @@ void keypad_readout() {
   fillTable();
   openPage("sweep", "SWEEP");
   char old[16];
-  snprintf(old, sizeof old, "%ld", (long)lv_spinbox_get_value(findObj("spinbox", 1)));
-  tapObj("spinbox", 1);
+  lv_obj_t* low = cardValue("LOW RPM");
+  snprintf(old, sizeof old, "%ld", labelNum(low));
+  tapText("LOW RPM");
   wait(150);
   lv_obj_t* readout = findLabel(old);   // fresh: the old value is shown
   checkpoint("keypad_open");
@@ -179,7 +219,7 @@ void keypad_readout() {
   expectTrue("keys_primary_target", keys > 0 && small == 0, "a key side is below primary_target");
   tapText("OK");
   wait(150);
-  expectTrue("commit_writes_box", lv_spinbox_get_value(findObj("spinbox", 1)) == 1200, "the box did not take 1200");
+  expectTrue("commit_writes_box", labelNum(low) == 1200, "the box did not take 1200");
   closePage();
 }
 
@@ -190,19 +230,21 @@ static bool keyCentre(const char* text, int* x, int* y) {
     if (t.cls == "btnmatrix:key" && t.text == text) { *x = (t.r.x1 + t.r.x2) / 2; *y = (t.r.y1 + t.r.y2) / 2; return true; }
   return false;
 }
-static lv_obj_t* g_box[3];   // the SWEEP boxes, captured before a keypad hides that page from the finder
-static long boxVal(int n) { return g_box[n] ? (long)lv_spinbox_get_value(g_box[n]) : -1; }
-static bool keypadUp() { return findObj("btnmatrix", 0) != nullptr; }
+static lv_obj_t* g_box[3];   // the SWEEP value labels (HIGH, LOW, INTERVAL), captured before a keypad hides that page from the finder
+static long boxVal(int n) { return labelNum(g_box[n]); }
+static const char* const kBoxCap[3] = {"HIGH RPM", "LOW RPM", "INTERVAL"};
+static bool tapBox(int n) { return tapText(kBoxCap[n]); }
+static bool keypadUp() { return findRoot().keypad; }   // the SWEEP mode control is a button matrix too
 
 void keypad_edges() {
   fillTable();
   openPage("sweep", "SWEEP");
-  for (int i = 0; i < 3; ++i) g_box[i] = findObj("spinbox", i);
+  for (int i = 0; i < 3; ++i) g_box[i] = cardValue(kBoxCap[i]);
   const long v0 = boxVal(1);
   const long hi0 = boxVal(0), iv0 = boxVal(2);
 
   // Cancel leaves the value unchanged.
-  tapObj("spinbox", 1); wait(150);
+  tapBox(1); wait(150);
   expectTrue("opens", keypadUp(), "keypad did not open");
   typeKeys("777");
   tapText("Cancel"); wait(150);
@@ -213,7 +255,7 @@ void keypad_edges() {
   expectNoCmd("cancel_no_cmd");
 
   // CLR and backspace.
-  tapObj("spinbox", 1); wait(150);
+  tapBox(1); wait(150);
   typeKeys("1234");
   expectText("typed_1234", "1234");
   tapText(LV_SYMBOL_BACKSPACE);
@@ -227,7 +269,7 @@ void keypad_edges() {
 
   // Opening the keypad again and again: one overlay at a time, fresh entry each time.
   for (int i = 0; i < 3; ++i) {
-    tapObj("spinbox", 1); wait(150);
+    tapBox(1); wait(150);
     expectTrue("reopen_single", keypadUp() && findObj("btnmatrix", 1) == nullptr, "no keypad or more than one");
     expectText("reopen_shows_current", "1500");
     typeKeys("9");
@@ -237,7 +279,7 @@ void keypad_edges() {
   expectTrue("reopen_value_kept", boxVal(1) == 1500, "value changed by cancelled sessions");
 
   // Press OK, slide off, release: must not commit and must not close.
-  tapObj("spinbox", 1); wait(150);
+  tapBox(1); wait(150);
   typeKeys("1300");
   int ox = 0, oy = 0;
   expectTrue("ok_found", keyCentre("OK", &ox, &oy), "no OK key");
