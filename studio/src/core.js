@@ -6,8 +6,20 @@ const REQUIRED = [
   "sg_new", "sg_load_json", "sg_save_json", "sg_out_len", "sg_text_get", "sg_compile",
   "sg_vr_check", "sg_cycle_deg", "sg_min_gap", "sg_fine_mask", "sg_events_count",
   "sg_events_crc", "sg_events_ptr", "sg_undo", "sg_redo", "sg_can_undo", "sg_can_redo",
-  "sg_op",
+  "sg_op", "sg_drag", "sg_domain_edges", "sg_edges_ptr", "sg_edges_count", "sg_edges_initial",
+  "sg_ch_get", "sg_run_type", "sg_run_count", "sg_edge", "sg_hit_edge",
+  "sg_units_from_mdeg", "sg_mdeg_from_units",
 ];
+
+// Operation codes and field numbers of contracts/editor/README.md; the module gives them meaning.
+export const OP = {
+  SetEnabled: 0, SetMode: 1, SetTeeth: 2, SetDuty: 3, SetPhase: 4, SetInvert: 5, SetSensor: 7,
+  RunInsert: 8, RunSet: 9, RunDelete: 10, PaintLevel: 12, EdgeMove: 14, SetKey: 16, SetName: 17,
+};
+export const FIELD = {
+  enabled: 0, mode: 1, sensor: 2, polarity: 3, invert: 4, initialHigh: 5, phase: 6, teeth: 7,
+  dutyNum: 8, dutyDen: 9, words: 10,
+};
 
 export async function loadModule(url) {
   const resp = await fetch(url);
@@ -103,8 +115,44 @@ export class Core {
   undo() { return (this.x.sg_undo() >>> 0) !== 0; }
   redo() { return (this.x.sg_redo() >>> 0) !== 0; }
 
-  // One operation without text (the page's edit controls arrive with the next gate).
+  // One operation, no text.
   op(code, ch, index, a, b, c) {
     return this.x.sg_op(code, ch, index, a, b, c, 0) >>> 0;
+  }
+
+  // One operation with text (SetKey, SetName): the UTF-8 bytes go to io, the module checks them.
+  opText(code, text) {
+    const bytes = new TextEncoder().encode(text);
+    if (bytes.length <= this.ioCap) this.io().set(bytes, 0);
+    return this.x.sg_op(code, 0, 0, 0, 0, 0, bytes.length) >>> 0;
+  }
+
+  // Module text 0 key, 1 name.
+  text(which) {
+    const n = this.x.sg_text_get(which) >>> 0;
+    return new TextDecoder().decode(this.io().subarray(0, n));
+  }
+
+  drag(tool, snap, ch, rawDown, rawUp, tol) {
+    return this.x.sg_drag(tool, snap, ch, rawDown, rawUp, tol) >>> 0;
+  }
+
+  chGet(ch, field) { return this.x.sg_ch_get(ch, field) | 0; }
+  runType(ch, i) { return this.x.sg_run_type(ch, i) | 0; }
+  runCount(ch, i) { return this.x.sg_run_count(ch, i) | 0; }
+  edge(ch, i) { return this.x.sg_edge(ch, i) | 0; }
+  hitEdge(ch, raw, tol) { return this.x.sg_hit_edge(ch, raw, tol) | 0; }
+  unitsFromMdeg(ch, mdeg) { return this.x.sg_units_from_mdeg(ch, mdeg) >>> 0; }
+  mdegFromUnits(ch, units) { return this.x.sg_mdeg_from_units(ch, units) >>> 0; }
+
+  // Channel domain level function as edges: {st, initial, edges[]} (edges are module units).
+  domainEdges(ch) {
+    const st = this.x.sg_domain_edges(ch) >>> 0;
+    if (st !== 0) return { st, initial: false, edges: [] };
+    const n = this.x.sg_edges_count() >>> 0;
+    const dv = new DataView(this.x.memory.buffer, this.x.sg_edges_ptr() >>> 0, n * 2);
+    const edges = [];
+    for (let i = 0; i < n; i++) edges.push(dv.getUint16(i * 2, true));
+    return { st, initial: (this.x.sg_edges_initial() >>> 0) !== 0, edges };
   }
 }

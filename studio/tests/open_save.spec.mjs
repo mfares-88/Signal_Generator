@@ -88,7 +88,8 @@ test("P9 a 100 KB file: JsonTooLong, the next save is unchanged, undo and redo s
 
   await openBytes(page, "in.json", inJson);
   await expect(page.getByTestId("status")).toHaveText("Ok");
-  expect(await page.evaluate((o) => window.studioApp.op(o.code, o.ch, o.index, o.a, o.b, o.c), op)).toBe(op.status);
+  await page.getByTestId(`ch${op.ch}-enabled`).check();
+  await expect(page.getByTestId("status")).toHaveText(op.status_name);
   await expect(page.getByTestId("btn-undo")).toBeEnabled();
   const previous = await saveBytes(page);
   expect(previous.bytes.equals(outJson)).toBe(true);

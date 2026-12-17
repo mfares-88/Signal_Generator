@@ -17,12 +17,36 @@
     <output data-testid="summary" id="summary"></output>
   </section>
   <section id="file">
+    <button data-testid="btn-new" type="button">New</button>
     <button data-testid="btn-open" type="button">Open</button>
     <input data-testid="file-input" type="file" accept=".json,application/json" hidden>
     <button data-testid="btn-save" type="button">Save</button>
     <button data-testid="btn-undo" type="button" disabled>Undo</button>
     <button data-testid="btn-redo" type="button" disabled>Redo</button>
   </section>
+  <section id="meta">
+    <label>key <input data-testid="key" type="text" autocomplete="off"></label>
+    <label>name <input data-testid="name" type="text" autocomplete="off"></label>
+  </section>
+  <section id="tools">
+    <label><input data-testid="tool-paint-high" type="radio" name="tool" value="0" checked> paint high</label>
+    <label><input data-testid="tool-paint-low" type="radio" name="tool" value="1"> paint low</label>
+    <label><input data-testid="tool-move-edge" type="radio" name="tool" value="2"> move edge</label>
+    <label>snap
+      <select data-testid="snap">
+        <option value="0">free</option>
+        <option value="1">0.5 deg</option>
+        <option value="2">1 deg</option>
+        <option value="3">5 deg</option>
+      </select>
+    </label>
+  </section>
+  <section id="channels"></section>
+  <svg id="edit-lane-template" class="lane" width="1024" height="40" hidden>
+    <rect class="band" x="0" y="0" width="0" height="40" hidden></rect>
+    <line class="hover" x1="0" x2="0" y1="0" y2="40" hidden></line>
+    <polyline fill="none" stroke="#135" points=""></polyline>
+  </svg>
   <section id="preview-box">
     <h2>Preview (compiled cycle)</h2>
     <div data-testid="preview" id="preview"></div>
