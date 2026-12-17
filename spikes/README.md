@@ -38,6 +38,11 @@ Evidence (recorded 2026-12-17):
 spikes/build_spikes.sh [s3|p4]        build from scratch; writes spikes/.out/<board>.result and .build.log
 spikes/flash_spike.sh <s3|p4> <port>  guarded flash (bench, orchestrator only)
 spikes/verify_s3_regions.sh <port>    S3: compare nvs and spiffs with the pre-spike copies
+
+# dry runs: no port is opened, esptool is never called
+spikes/flash_spike.sh --check-only s3 <4 MB image .bin>         steps 1-2 and the main-firmware check
+spikes/flash_spike.sh --check-only p4 <saved chip-id output>    steps 1-2, P4 backup hash, revision range
+spikes/verify_s3_regions.sh --check-only <nvs.bin> <fs.bin> [<capture dir>]
 ```
 
 `build_spikes.sh` sources `~/esp/esp-idf-v6.0.2/export.sh` when `idf.py` is not on the path,
@@ -71,13 +76,29 @@ committed `dependencies.lock` of each project. `managed_components/`, `build/`, 
 - Before the write, `flash_spike.sh` reads the whole 4 MB flash plus the nvs (0x9000+0x7000)
   and spiffs (0x300000+0x100000) regions in the same download session; afterwards
   `verify_s3_regions.sh` reads the two regions again and must print `REGIONS nvs=same fs=same`.
+- The 4 MB read becomes the pre-spike reference only when the board runs the **main firmware**
+  (G9 F2): the app at 0x10000 has an `esp_app_desc_t` (IDF `esp_app_format/esp_app_desc.h`,
+  at image offset 0x20) with `project_name` `arduino-lib-builder` (the name the Arduino core
+  writes for the main firmware), not `spike_*`, and the boot banner of `src/main.cpp` inside the
+  image extent. Otherwise the read is kept as `s3-refused-<UTC>-4MB.bin` and nothing is written:
+  restore the main firmware first (below). So a second spike flash never takes a spike-state
+  "pre-spike" reference.
 
 ### Restoring the S3 after the spike
 
-1. Run `spikes/verify_s3_regions.sh <port>`. Only on `REGIONS nvs=same fs=same` continue.
-   On `DIFF`: do not boot or upload the main firmware; write the pre-spike image back first
+1. Run `spikes/verify_s3_regions.sh <port>`. Only on `REGIONS nvs=same fs=same` with
+   `REF ... valid=yes` (exit 0) continue. The reference is valid when its `-4MB.bin` exists, is
+   4,194,304 B, matches its `.sha256`, holds the main firmware and its nvs/fs files are ranges
+   of it (G9 F5).
+   On `DIFF` with a valid reference: do not boot or upload the main firmware; write the pre-spike
+   image back first
    (`esptool --chip esp32s3 -p <port> --after no-reset write-flash 0 captures/cycle19/s3-pre-spike-<UTC>-4MB.bin`,
    the script prints the exact command), then verify again.
+   On `VERIFY-REGIONS STOP: the pre-spike reference is not usable`: do not write that image back
+   and do not reset; restore `captures/cycle19/s3-cycle-start-4MB.bin` instead (the script prints
+   the command only when that image verifies the same way), then steps 2 and 3.
+   The `CYCLE-START nvs=... fs=...` line compares the regions with the cycle-start image; it is
+   informational only, because the main firmware writes NVS and the file system in normal use.
 2. Normal firmware upload of the main project (PlatformIO, last green Track U tag): it rewrites
    bootloader, table, `boot_app0` and app.
 3. `STAT`, the saved list and the stored list over serial, compared with the bench reference
@@ -97,6 +118,10 @@ RST and INT). If the bench needs another orientation or colour sense, the values
 
 ## P4 spike (gate P2)
 
+- **Revision guard (G9 F3):** `flash_spike.sh p4` accepts exactly the revision range the image
+  was built for, `CONFIG_ESP_REV_MIN_FULL`..`CONFIG_ESP_REV_MAX_FULL` from the build's generated
+  `build/config/sdkconfig.json` (now 100..199, v1.0-v1.99), which must equal
+  `min/max_chip_rev_full` in the app image header; any revision outside stops the run.
 - **Pin deviation (D12):** `esp_lvgl_port` is `==2.7.2` on the P4. 2.9.0-2.9.3 do not compile for
   the ESP32-P4 on IDF v6.0.2 (`esp_lvgl_port_disp.c:167: error: 'esp_lcd_dpi_panel_event_callbacks_t'
   has no member named 'on_frame_buf_complete'`); 2.8.0/2.8.0~1 need LVGL >= 9.3
