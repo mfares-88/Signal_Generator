@@ -14,6 +14,7 @@
 #include "sig_codec/Crc32.h"
 #include "sig_codec/Record.h"
 #include "sig_compile/Compile.h"
+#include "sig_compile/Events.h"
 #include "sig_test_util.h"
 
 using namespace rectest;
@@ -22,7 +23,17 @@ using app::ProfErr;
 
 namespace {
 
+// The board's table player: records every PlayTable it is handed, with a copy of the raster.
+struct FakeTable {
+  int calls = 0;
+  ProfErr result = ProfErr::None;
+  bool active = true;
+  app::PlayTable last{};
+  std::vector<uint8_t> raster;
+  std::vector<const uint8_t*> ptrs;
+};
 struct FakePlayer {
+  FakeTable ft;
   int calls = 0;
   bool running = false;
   ProfErr result = ProfErr::None;
@@ -43,6 +54,17 @@ ProfErr fakePlay(void* ctx, const sig::Profile& p, const sig::EdgeEvent* ev, siz
   return ProfErr::None;
 }
 bool fakeRunning(void* ctx) { return static_cast<FakePlayer*>(ctx)->running; }
+ProfErr fakePlayTable(void* ctx, const app::PlayTable& t) {
+  FakeTable* f = &static_cast<FakePlayer*>(ctx)->ft;
+  ++f->calls;
+  if (f->result != ProfErr::None) { f->ptrs.push_back(t.slots); return f->result; }
+  f->last = t;
+  f->raster.assign(t.slots, t.slots + t.slot_count);
+  f->ptrs.push_back(t.slots);
+  return ProfErr::None;
+}
+bool fakeTableActive(void* ctx) { return static_cast<FakePlayer*>(ctx)->ft.active; }
+
 
 struct Rig {
   RamFile rf;
@@ -66,6 +88,17 @@ struct Rig {
     c.ev_cap = ev.size();
     c.events_max = events_max;
     app_profile::init(&st, c);
+  }
+  uint8_t tabA[720], tabB[720];
+  // The board configuration: 1-degree raster into two lent tables, handed to playTable.
+  void useTablePlayer() {
+    memset(tabA, 0xEE, sizeof tabA);
+    memset(tabB, 0xEE, sizeof tabB);
+    st.cfg.player.slots_per_360 = 360;
+    st.cfg.player.playTable = fakePlayTable;
+    st.cfg.player.active = fakeTableActive;
+    st.cfg.tables[0] = tabA;
+    st.cfg.tables[1] = tabB;
   }
   app::ProfileCall call(CmdType t, const std::vector<uint8_t>* rec, const char* key) {
     app::ProfileCall c;
@@ -420,6 +453,94 @@ void testTablePlayerFields() {
   CHECK_EQ(e.status().player, 0);
 }
 
+// What the compiler and the rasteriser say about a record, independently of app_profile.
+std::vector<uint8_t> rasterFor(const std::vector<uint8_t>& rec, uint16_t* deg) {
+  static sig::Profile p;
+  CHECK(sig::decodeProfile(rec.data(), rec.size(), &p) == sig::Status::Ok);
+  std::vector<sig::EdgeEvent> ev(20000);
+  sig::CompileInfo info;
+  info.count = 0;
+  info.cycle_deg = 0;
+  CHECK(sig::compileProfile(p, sig::CompileOptions(), ev.data(), ev.size(), &info) == sig::Status::Ok);
+  std::vector<uint8_t> t(info.cycle_deg);
+  CHECK(sig::eventsToTable(ev.data(), info.count, info.cycle_deg, t.data()) == sig::Status::Ok);
+  *deg = info.cycle_deg;
+  return t;
+}
+
+void testTableHandedToThePlayer() {
+  Rig r;
+  r.useTablePlayer();
+  const auto a = teethRec("alpha", 6);
+  uint16_t deg = 0;
+  const std::vector<uint8_t> want = rasterFor(a, &deg);
+  app::ProfileCall c = r.apply(a);
+  CHECK(c.err == ProfErr::None);
+  CHECK_EQ(r.fp.ft.calls, 1);
+  CHECK_EQ(r.fp.calls, 0);                                    // the events entry is not used on the table player
+  CHECK(r.fp.ft.last.slots == r.tabA);                           // the first apply rasters into table 0
+  CHECK_EQ(r.fp.ft.last.slot_count, 360);
+  CHECK_EQ(r.fp.ft.last.degrees, 360);
+  CHECK_EQ(r.fp.ft.last.channel_mask, 0x01);
+  CHECK(strcmp(r.fp.ft.last.key, "alpha") == 0);
+  CHECK(r.fp.ft.raster == want);                                 // 1-degree raster of the compiled events
+  CHECK_EQ(c.slots, 360);
+  // the second apply goes to the idle table; the table that plays is not touched
+  const auto b = teethRec("beta", 10);
+  const std::vector<uint8_t> wantB = rasterFor(b, &deg);
+  const std::vector<uint8_t> firstCopy = r.fp.ft.raster;
+  CHECK(r.apply(b).err == ProfErr::None);
+  CHECK(r.fp.ft.last.slots == r.tabB);
+  CHECK(memcmp(r.tabA, firstCopy.data(), 360) == 0);
+  CHECK(r.fp.ft.raster == wantB);
+  CHECK(r.apply(a).err == ProfErr::None);                     // and back
+  CHECK(r.fp.ft.last.slots == r.tabA);
+  // a profile with a camshaft: 720 slots, mask of the enabled channels
+  CHECK(r.apply(teethRec("withcam", 6, 0, true)).err == ProfErr::None);
+  CHECK_EQ(r.fp.ft.last.slot_count, 720);
+  CHECK_EQ(r.fp.ft.last.degrees, 720);
+  CHECK_EQ(r.fp.ft.last.channel_mask, 0x03);
+}
+
+void testTablePlayerRefusalKeepsTheTable() {
+  Rig r;
+  r.useTablePlayer();
+  const auto a = teethRec("alpha", 6), b = teethRec("beta", 10);
+  CHECK(r.apply(a).err == ProfErr::None);
+  r.fp.ft.result = ProfErr::PeriodTooShort;                      // the engine's own refusal is passed on
+  app::ProfileCall c = r.apply(b);
+  CHECK(c.err == ProfErr::PeriodTooShort);
+  CHECK(strcmp(r.status().key, "alpha") == 0);
+  r.fp.ft.result = ProfErr::None;
+  CHECK(r.apply(b).err == ProfErr::None);
+  CHECK(r.fp.ft.ptrs.size() == 3 && r.fp.ft.ptrs[1] == r.fp.ft.ptrs[2]);   // the refused raster did not swap: the idle table is reused
+  CHECK(r.fp.ft.last.slots == r.tabB);
+  // two edges closer than one slot: PLAYER_LIMIT, the table player is not called
+  const int calls = r.fp.ft.calls;
+  CHECK(r.apply(teethRec("dense", 400)).err == ProfErr::PlayerLimit);
+  CHECK_EQ(r.fp.ft.calls, calls);
+  // no table lent: Unsupported before anything is rastered
+  Rig n;
+  n.useTablePlayer();
+  n.st.cfg.tables[0] = nullptr;   // the idle table (index 0 at first) is missing
+  CHECK(n.apply(a).err == ProfErr::Unsupported);
+  CHECK_EQ(n.fp.ft.calls, 0);
+}
+
+void testStatusFollowsTheActivePattern() {
+  Rig r;
+  r.useTablePlayer();
+  CHECK(r.apply(teethRec("alpha", 6)).err == ProfErr::None);
+  CHECK_EQ(r.status().applied, 1);
+  r.fp.ft.active = false;                                        // another pattern was selected: nothing is applied now
+  const app::ProfileStatus s = r.status();
+  CHECK_EQ(s.applied, 0);
+  CHECK(r.phase(0, 10).err == ProfErr::NoProfile);
+  r.fp.ft.active = true;
+  CHECK_EQ(r.status().applied, 1);
+  CHECK(r.phase(0, 10).err == ProfErr::None);
+}
+
 void testPhaseSet() {
   Rig r;
   app::ProfileCall c = r.phase(0, 100);
@@ -505,6 +626,9 @@ int main() {
   testReplacingOrDeletingTheStoredRecordDoesNotChangeTheOutput();
   testApplyFailuresKeepThePreviousProfile();
   testTablePlayerFields();
+  testTableHandedToThePlayer();
+  testTablePlayerRefusalKeepsTheTable();
+  testStatusFollowsTheActivePattern();
   testPhaseSet();
   testOpsThunk();
   return sigtest::finish("test_app_profile");

@@ -10,7 +10,7 @@
 #include "sig_compile/Events.h"
 #include "sig_model/Status.h"
 
-namespace link {
+namespace linkp {
 namespace {
 
 using app::ProfErr;
@@ -124,6 +124,30 @@ void snum(Out* o, int32_t v) {
   else num(o, uint32_t(v));
 }
 
+// Length of the well-formed UTF-8 sequence at s[i] (RFC 3629), or 0 when the byte there starts none: a stray
+// continuation byte, an overlong form, a surrogate, a value above U+10FFFF, or a sequence cut short by n.
+size_t utf8Seq(const char* s, size_t i, size_t n) {
+  const unsigned char b = static_cast<unsigned char>(s[i]);
+  size_t need;
+  unsigned lo = 0x80, hi = 0xBF;
+  if (b >= 0xC2 && b <= 0xDF) need = 1;
+  else if (b == 0xE0) { need = 2; lo = 0xA0; }
+  else if (b == 0xED) { need = 2; hi = 0x9F; }
+  else if (b >= 0xE1 && b <= 0xEF) need = 2;
+  else if (b == 0xF0) { need = 3; lo = 0x90; }
+  else if (b == 0xF4) { need = 3; hi = 0x8F; }
+  else if (b >= 0xF1 && b <= 0xF3) need = 3;
+  else return 0;
+  if (i + need >= n) return 0;
+  for (size_t k = 1; k <= need; ++k) {
+    const unsigned char c = static_cast<unsigned char>(s[i + k]);
+    if (c < (k == 1 ? lo : 0x80u) || c > (k == 1 ? hi : 0xBFu)) return 0;
+  }
+  return need + 1;
+}
+
+// A JSON string. The device never sends invalid UTF-8 (R-L1): a byte that is not part of a well-formed
+// sequence is written as the escape \ufffd, so the frame stays ASCII there and a browser keeps the link.
 void jstr(Out* o, const char* s, size_t n) {
   ch(o, '"');
   for (size_t i = 0; i < n; ++i) {
@@ -136,8 +160,16 @@ void jstr(Out* o, const char* s, size_t n) {
       constexpr char hex[] = "0123456789abcdef";
       const char b[6] = {'\\', 'u', '0', '0', hex[c >> 4], hex[c & 15]};
       put(o, b, 6);
-    } else {
+    } else if (c < 0x80) {
       ch(o, char(c));
+    } else {
+      const size_t k = utf8Seq(s, i, n);
+      if (k == 0) {
+        lit(o, "\\ufffd");
+      } else {
+        put(o, s + i, k);
+        i += k - 1;
+      }
     }
   }
   ch(o, '"');
@@ -901,4 +933,4 @@ void onLine(Session* s, const Host& h, const char* line, size_t n) {
   kHandlers[size_t(v)](s, h);   // through a table, so that no handler's frame is added to this one
 }
 
-}  // namespace link
+}  // namespace linkp

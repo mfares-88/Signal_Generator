@@ -6,7 +6,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-namespace link {
+namespace linkp {
 
 constexpr size_t kMaxLine = 2048;    // bytes of a line without its "\n" (protocol 2, advertised in caps)
 
@@ -26,4 +26,4 @@ void lineInit(LineAsm* a, char* buf, size_t cap);
 // describe the NUL-terminated text, valid until the next call. Call again with the rest of the input.
 LineEv lineFeed(LineAsm* a, const uint8_t* in, size_t n, size_t* used, const char** line, size_t* line_len);
 
-}  // namespace link
+}  // namespace linkp

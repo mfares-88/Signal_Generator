@@ -5,7 +5,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-namespace link {
+namespace linkp {
 
 constexpr size_t b64EncodedLen(size_t n) { return (n + 2) / 3 * 4; }
 
@@ -18,4 +18,4 @@ size_t b64Encode(const uint8_t* src, size_t n, char* dst, size_t cap);
 // long" by out_len > cap. dst may be null when cap is 0.
 bool b64Decode(const char* s, size_t n, uint8_t* dst, size_t cap, size_t* out_len);
 
-}  // namespace link
+}  // namespace linkp

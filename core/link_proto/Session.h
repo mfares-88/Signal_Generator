@@ -15,7 +15,7 @@
 #include "sig_model/EdgeEvent.h"
 #include "sig_model/Profile.h"
 
-namespace link {
+namespace linkp {
 
 constexpr size_t kMembers = 16;     // members of a client frame that are kept; the rest are checked and skipped
 constexpr size_t kListBatch = 4;    // rows fetched from the store per call while a page is written
@@ -78,4 +78,4 @@ void onLine(Session* s, const Host& h, const char* line, size_t n);
 // A TCP line that exceeded kMaxLine was dropped: ack ok:false code:BAD_FRAME, without id.
 void onOverflow(Session* s, const Host& h);
 
-}  // namespace link
+}  // namespace linkp

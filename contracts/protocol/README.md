@@ -22,6 +22,9 @@ python3 -I contracts/protocol/check_protocol.py contracts/protocol.json contract
 - A protocol-2 verb without a usable `id` (an integer 0..2,147,483,647) gets `BAD_ARGS` without `id` and is not
   executed. A frame whose `id` is unusable is otherwise treated as having no `id`.
 - `max_line` = 2,048 bytes without the `\n`. TCP: `BAD_FRAME` and the line is dropped; WebSocket: close 1009.
+- `max_members` = 16 (`framing.max_members`): a client frame has at most 16 members that the device reads, in
+  order; a member after the 16th (a nested value included: that is still `BAD_FRAME`) is ignored, so an `id` placed
+  17th is not seen. The largest client frame has 8 members.
 - `crc` in `put`, `get`, `list` rows and `apply` is the record's own CRC field (CRC-32/ISO-HDLC of bytes
   0..N-5, little-endian in the last four bytes). `ecrc` is the CRC-32 of the event bytes, as in
   `builtin_events.json`. `gen` is the store generation (`contracts/profile_store/README.md`).

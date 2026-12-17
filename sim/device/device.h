@@ -1,7 +1,7 @@
 // sim/device/device.h - the simulated device (cycle 20 gate L4, plan 20 section 6.7).
 // The core as a PC program: the record store on a stdio file, the profile library, the command
 // executor with a simulated engine, and the protocol-1 control verbs. Transport independent:
-// main.cpp owns the sockets and gives every client a link::Session over this device.
+// main.cpp owns the sockets and gives every client a linkp::Session over this device.
 #pragma once
 #include <stddef.h>
 #include <stdint.h>
@@ -29,11 +29,11 @@ struct Opts {
   std::string store;            // pack file; empty: a private temporary file, removed at exit
 };
 
-// One complete frame, "\n" included (the convention of link::Host::emit).
+// One complete frame, "\n" included (the convention of linkp::Host::emit).
 typedef std::function<void(const char*, size_t)> Emit;
 
 class Device;
-// The ctx of a link::Host: the device and where this call's frames go.
+// The ctx of a linkp::Host: the device and where this call's frames go.
 struct Conn {
   Device* dev;
   Emit emit;
@@ -46,13 +46,13 @@ class Device {
   Device(const Device&) = delete;
   Device& operator=(const Device&) = delete;
 
-  const link::Caps& caps() const { return caps_; }
+  const linkp::Caps& caps() const { return caps_; }
   const Opts& opts() const { return o_; }
   sig::EdgeEvent* events() { return ev_.data(); }
   size_t eventCap() const { return ev_.size(); }
 
-  // The host side of a link::Session. `emit` receives the frames of the call in progress.
-  link::Host host(Conn* c);
+  // The host side of a linkp::Session. `emit` receives the frames of the call in progress.
+  linkp::Host host(Conn* c);
   // Executes a protocol-1 frame (hello, list, the control verbs); frames go to `emit`.
   void legacy(const char* line, const Emit& emit);
 
@@ -97,7 +97,7 @@ class Device {
   app::Host dhost_;
   app::AppState state_;
   const Emit* cur_ = nullptr;
-  link::Caps caps_;
+  linkp::Caps caps_;
   std::string verbs_;
 };
 

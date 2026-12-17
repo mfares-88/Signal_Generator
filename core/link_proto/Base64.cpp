@@ -1,7 +1,7 @@
 // core/link_proto/Base64.cpp - see Base64.h.
 #include "link_proto/Base64.h"
 
-namespace link {
+namespace linkp {
 namespace {
 
 constexpr char kAlpha[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
@@ -77,4 +77,4 @@ bool b64Decode(const char* s, size_t n, uint8_t* dst, size_t cap, size_t* out_le
   return true;
 }
 
-}  // namespace link
+}  // namespace linkp

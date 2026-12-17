@@ -49,6 +49,12 @@ def check_schema(p):
             v("protocol.json: missing %s" % k)
     if p.get("version") != 2:
         v("protocol.json: version must be 2")
+    fr = p.get("framing", {})
+    mm = fr.get("max_members")
+    if isinstance(mm, bool) or not isinstance(mm, int) or mm != 16:
+        v("protocol.json: framing.max_members must be the integer 16 (R-L3)")
+    elif any(len(f.get("members", {})) + 1 > mm for f in p.get("frames", {}).values() if f.get("dir") == "c2d"):
+        v("protocol.json: a client frame declares more members than framing.max_members")
     if len(p.get("errors", [])) != len(set(p.get("errors", []))):
         v("protocol.json: duplicate error code")
     for name, f in p.get("frames", {}).items():
@@ -80,6 +86,9 @@ def check_frame(p, fr, where, direction, send, partial=False):
     if spec["dir"] != direction:
         v("%s: frame %s has direction %s" % (where, t, spec["dir"]))
         return
+    mm = p.get("framing", {}).get("max_members")
+    if direction == "c2d" and isinstance(mm, int) and len(fr) > mm:
+        v("%s: %s has %d members, the device reads %d (framing.max_members)" % (where, t, len(fr), mm))
     for m, ms in spec["members"].items():
         if ms.get("req") and m not in fr and not partial:
             v("%s: %s misses required member %s" % (where, t, m))

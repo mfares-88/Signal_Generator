@@ -1,5 +1,7 @@
 // sim/device/sysio.h - the operating-system calls of the simulator, kept out of the files that include the
-// link headers: <unistd.h> declares a global function `link`, and the core has a namespace `link`.
+// link headers. It began as a workaround: <unistd.h> declares a global function `link`, which collided with the
+// core's namespace `link`. The namespace is now `linkp` (ruling R-L5), so the collision is gone; the split is kept
+// because it also keeps the OS headers out of the protocol files.
 #pragma once
 #include <stddef.h>
 #include <stdint.h>

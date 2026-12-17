@@ -632,6 +632,22 @@ void execInit(Exec* x) {
   linkInit(&x->net.link);
 }
 
+namespace {
+const char kPlayTag = 0;   // the identity (PatternDesc::handle) of a PlayTable pattern: no directory entry has it
+}
+
+EngErr execPlayTable(Exec* x, const ExecPorts& p, const PlayTable& t) {
+  const Run r{*x, p};
+  const PatternDesc d{&kPlayTag, t.key, EngineTable{t.slots, t.slot_count, t.degrees}, t.channel_mask, -1};
+  EngErr err = EngErr::Ok;
+  (void)r.applyPatternRef(d, x->cfg_rpm, &err);
+  if (err != EngErr::Ok) return err;
+  r.uiClearError();
+  return EngErr::Ok;
+}
+
+bool execProfileActive(const Exec* x) { return x->has_active && x->active.handle == &kPlayTag; }
+
 void execLoad(Exec* x, const ExecPorts& p, const Settings& loaded) {
   x->settings = loaded;
   Run{*x, p}.publishState();

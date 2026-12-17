@@ -276,4 +276,14 @@ void execCommand(Exec* x, const ExecPorts& p, const Command& c, CallResult* resu
 // poll, STAT, debounce tick, loopback.
 void execTick(Exec* x, const ExecPorts& p);
 
+// ---- the table player (cycle 20 gate G1b, plan 20 section 20.3.6) -------------------------------
+// A caller-owned table: `key` and `slots` stay valid until the next execPlayTable or pattern change.
+struct PlayTable { const char* key; const uint8_t* slots; uint16_t slot_count; uint16_t degrees; uint8_t channel_mask; };
+// Makes the table the active pattern at the present RPM, through the executor's one engine apply.
+// The key is shown and reported (state, table record) but not saved as the boot pattern. An engine
+// refusal leaves the previous pattern playing and is returned (the apply path's own rollback).
+EngErr execPlayTable(Exec* x, const ExecPorts& p, const PlayTable& t);
+// True when the active pattern is the last PlayTable.
+bool execProfileActive(const Exec* x);
+
 }  // namespace app

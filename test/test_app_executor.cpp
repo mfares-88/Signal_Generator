@@ -58,6 +58,7 @@ struct Fake {
   char abuf[kDslSourceCap + 1] = {0};
   TableInfo last_ti{};
   const uint8_t* last_tab = reinterpret_cast<const uint8_t*>(1);
+  const uint8_t* applied_slots = nullptr;   // the table pointer the engine apply received last
 };
 
 static void L(Fake* f, const char* fmt, ...) {
@@ -83,6 +84,7 @@ static ExecPorts makePorts(Fake* f) {
     [](void* c, const EngineTable& t, uint32_t r) {
       Fake* f = F(c);
       L(f, "apply(%u,%u);", (unsigned)t.slot_count, (unsigned)r);
+      f->applied_slots = t.slots;
       EngErr e = f->apply_err;
       if (f->apply_fail_count == 0) e = EngErr::Ok;
       else if (f->apply_fail_count > 0) --f->apply_fail_count;
@@ -190,6 +192,7 @@ struct Rig {
   void cmdVal(CmdType t, int32_t v) { Command c{}; c.type = t; c.u.val = v; run(c, nullptr); }
   void run(const Command& c, CallResult* r) { f.log.clear(); execCommand(&x, p, c, r); }
   void tick() { f.log.clear(); execTick(&x, p); }
+  EngErr play(const PlayTable& t) { f.log.clear(); return execPlayTable(&x, p, t); }
 };
 
 int main() {
@@ -458,6 +461,47 @@ int main() {
     CHECK(r.x.net.link.busy == 0 && r.x.net.link.last_err == NetErr::Unsupported); }
   { Rig r; Command c{}; c.type = CmdType::LinkReport; r.run(c, nullptr); r.tick();
     CHECK(r.f.log.find("o.") == std::string::npos); }   // null take/publish members: no call, no crash
+
+  // ---- gate G1b: the table player (plan 20 section 20.3.6, A-FW2) ----
+  static const uint8_t kPlay[8] = {1, 1, 0, 0, 3, 3, 2, 0};
+  static const uint8_t kPlay2[6] = {1, 0, 1, 0, 1, 0};
+  { Rig r; const PlayTable t{"prof_a", kPlay, 8, 720, 0x03};
+    CHECK(!execProfileActive(&r.x));
+    const EngErr e = r.play(t);
+    CHECK(e == EngErr::Ok);
+    // the engine's one apply path, then the table record, the state and the saved list, then the UI
+    eq("execPlayTable ok", r.f.log, "apply(8,1000);table(8);state(r=1000,run=0,inv=0);pub;u.ch(03,00);u.err();");
+    CHECK(r.f.applied_slots == kPlay);                        // A-FW2: the caller's own table reached the engine
+    CHECK(r.f.last_tab == kPlay && r.f.last_ti.degrees == 720 && r.f.last_ti.channel_mask == 0x03 && r.f.last_ti.slot_count == 8);
+    CHECK(strcmp(r.f.state.pattern_key, "prof_a") == 0 && r.f.state.has_pattern == 1);   // shown and reported ...
+    CHECK(r.f.log.find("n.key") == std::string::npos);        // ... never written as the boot pattern
+    CHECK(strcmp(r.x.settings.pattern_key, "b0") == 0);
+    CHECK(execProfileActive(&r.x));
+    // another pattern replaces it: no longer a profile
+    Command c{}; c.type = CmdType::SelectNamed; c.u.key = "b1"; r.run(c, nullptr);
+    CHECK(!execProfileActive(&r.x));
+    CHECK(strcmp(r.x.settings.pattern_key, "b1") == 0); }
+  { Rig r; r.f.running = true;                                // runs at the present RPM, running engine untouched
+    r.x.cfg_rpm = 3300;
+    const PlayTable t{"prof_a", kPlay, 8, 720, 0x03};
+    CHECK(r.play(t) == EngErr::Ok);
+    CHECK(r.f.log.find("apply(8,3300);") == 0); }
+  { Rig r; const PlayTable t{"prof_a", kPlay, 8, 720, 0x03};   // an engine refusal: returned, the old pattern stays
+    r.f.apply_err = EngErr::PeriodTooShort; r.f.apply_fail_count = 1;   // only the first apply fails; the rollback succeeds
+    const EngErr e = r.play(t);
+    CHECK(e == EngErr::PeriodTooShort);
+    CHECK(!execProfileActive(&r.x));
+    CHECK(r.x.has_active && strcmp(r.x.active.key, "b0") == 0);
+    CHECK(r.f.log.find("table(8)") == std::string::npos && r.f.log.find("n.key") == std::string::npos); }
+  { Rig r; const PlayTable a{"prof_a", kPlay, 8, 720, 0x03}, b{"prof_b", kPlay2, 6, 360, 0x01};
+    CHECK(r.play(a) == EngErr::Ok);
+    r.f.apply_err = EngErr::PeriodTooShort; r.f.apply_fail_count = 1;
+    CHECK(r.play(b) == EngErr::PeriodTooShort);               // the earlier PlayTable stays the active pattern
+    CHECK(execProfileActive(&r.x) && strcmp(r.x.active.key, "prof_a") == 0);
+    CHECK(r.f.applied_slots == kPlay);                        // the rollback re-applied the first caller table
+    r.f.apply_err = EngErr::Ok;
+    CHECK(r.play(b) == EngErr::Ok && r.f.applied_slots == kPlay2 && strcmp(r.x.active.key, "prof_b") == 0); }
+  { Rig r; CHECK(!execProfileActive(&r.x)); r.x.has_active = false; CHECK(!execProfileActive(&r.x)); }
 
   printf("checks=%d fail=%d\n", g_checks, g_fail);
   return g_fail ? 1 : 0;

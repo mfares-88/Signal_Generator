@@ -218,6 +218,33 @@ struct Opts {
   size_t ev_cap = 163840;
 };
 
+// Strict UTF-8 (RFC 3629): no overlong form, no surrogate, nothing above U+10FFFF, no truncated sequence.
+// Written here on purpose: it must not be the code under test.
+static bool strictUtf8(const std::string& s) {
+  size_t i = 0;
+  while (i < s.size()) {
+    const unsigned char b = static_cast<unsigned char>(s[i]);
+    size_t need = 0;
+    unsigned lo = 0x80, hi = 0xBF;
+    if (b < 0x80) { ++i; continue; }
+    else if (b >= 0xC2 && b <= 0xDF) need = 1;
+    else if (b == 0xE0) { need = 2; lo = 0xA0; }
+    else if (b == 0xED) { need = 2; hi = 0x9F; }
+    else if (b >= 0xE1 && b <= 0xEF) need = 2;
+    else if (b == 0xF0) { need = 3; lo = 0x90; }
+    else if (b == 0xF4) { need = 3; hi = 0x8F; }
+    else if (b >= 0xF1 && b <= 0xF3) need = 3;
+    else return false;
+    if (i + need >= s.size()) return false;
+    for (size_t k = 1; k <= need; ++k) {
+      const unsigned char c = static_cast<unsigned char>(s[i + k]);
+      if (c < (k == 1 ? lo : 0x80u) || c > (k == 1 ? hi : 0xBFu)) return false;
+    }
+    i += need + 1;
+  }
+  return true;
+}
+
 struct Dev {
   rectest::RamFile rf;
   std::unique_ptr<rectest::Store> store;
@@ -226,16 +253,16 @@ struct Dev {
   std::vector<sig::EdgeEvent> ev;
   app_profile::State ps;
   bool running = false;
-  link::Caps caps;
-  link::Session sess;
-  link::Host host;
+  linkp::Caps caps;
+  linkp::Session sess;
+  linkp::Host host;
   std::vector<std::string> emitted;                                // frames, each without its "\n"
   std::function<bool(const app::Command&, app::CallResult*)> call_override;
   int calls = 0;
   bool bad_emit = false;
 
   explicit Dev(const Opts& o = Opts(), const std::vector<uint8_t>* pack = nullptr)
-      : rec_buf(1300), scratch(1300), line_buf(link::kMaxLine + 8), out_buf(link::kMaxLine + 8), ev(o.ev_cap) {
+      : rec_buf(1300), scratch(1300), line_buf(linkp::kMaxLine + 8), out_buf(linkp::kMaxLine + 8), ev(o.ev_cap) {
     if (pack) rf.f[0] = *pack;
     store.reset(new rectest::Store(&rf, o.records, o.max_bytes));
     app_profile::Config c;
@@ -267,16 +294,16 @@ struct Dev {
     caps.player_slots_360 = o.slots;
     caps.store_write_running = o.write_running;
     caps.verbs = "hello,list,rpm,start,stop,invert,selBuiltin,selNamed,sweep,capStart,capStop";
-    link::Buffers b;
+    linkp::Buffers b;
     b.rec = rec_buf.data(); b.rec_cap = rec_buf.size();
-    b.out = out_buf.data(); b.out_cap = link::kMaxLine;
+    b.out = out_buf.data(); b.out_cap = linkp::kMaxLine;
     b.ev = ev.data(); b.ev_cap = ev.size();
-    b.line = reinterpret_cast<char*>(line_buf.data()); b.line_cap = link::kMaxLine + 1;
-    link::sessionInit(&sess, caps, b);
+    b.line = reinterpret_cast<char*>(line_buf.data()); b.line_cap = linkp::kMaxLine + 1;
+    linkp::sessionInit(&sess, caps, b);
     host.ctx = this;
     host.emit = [](void* x, const char* p, size_t n) {
       Dev* d = static_cast<Dev*>(x);
-      if (n < 2 || n > link::kMaxLine + 1 || p[n - 1] != '\n' || memchr(p, '\n', n - 1) != nullptr) d->bad_emit = true;
+      if (n < 2 || n > linkp::kMaxLine + 1 || p[n - 1] != '\n' || memchr(p, '\n', n - 1) != nullptr) d->bad_emit = true;
       d->emitted.push_back(std::string(p, n ? n - 1 : 0));
     };
     host.call = [](void* x, const app::Command& cmd, app::CallResult* res) {
@@ -310,7 +337,7 @@ struct Dev {
   std::vector<std::string> legacy_lines;
   void legacy(const char* line) {
     legacy_lines.push_back(line);
-    if (strlen(line) > link::kMaxLine) bad_emit = true;
+    if (strlen(line) > linkp::kMaxLine) bad_emit = true;
     bool ok = false;
     const J o = parse(line, &ok);
     const std::string t = o.str("t");
@@ -338,24 +365,24 @@ struct Dev {
   // Sends one request as the transport would deliver it. Returns false when the connection would be closed
   // (WebSocket): the close code is appended to `emitted` as {"$close":code}.
   void sendTcp(const std::string& text) {
-    link::LineAsm la;
-    std::vector<char> buf(link::kMaxLine + 1);
-    link::lineInit(&la, buf.data(), buf.size());
+    linkp::LineAsm la;
+    std::vector<char> buf(linkp::kMaxLine + 1);
+    linkp::lineInit(&la, buf.data(), buf.size());
     const std::string wire = text + "\n";
     size_t at = 0;
     while (at < wire.size()) {
       size_t used = 0;
       const char* ln = nullptr;
       size_t ll = 0;
-      const link::LineEv e = link::lineFeed(&la, reinterpret_cast<const uint8_t*>(wire.data()) + at, wire.size() - at, &used, &ln, &ll);
+      const linkp::LineEv e = linkp::lineFeed(&la, reinterpret_cast<const uint8_t*>(wire.data()) + at, wire.size() - at, &used, &ln, &ll);
       at += used;
-      if (e == link::LineEv::Line) link::onLine(&sess, host, ln, ll);
-      else if (e == link::LineEv::Overflow) link::onOverflow(&sess, host);
+      if (e == linkp::LineEv::Line) linkp::onLine(&sess, host, ln, ll);
+      else if (e == linkp::LineEv::Overflow) linkp::onOverflow(&sess, host);
       else if (used == 0) break;
     }
   }
   void sendWs(const std::string& text) {
-    std::vector<uint8_t> mb(link::kMaxLine);
+    std::vector<uint8_t> mb(linkp::kMaxLine);
     ws::Decoder d;
     ws::decoderInit(&d, mb.data(), mb.size());
     std::vector<uint8_t> f;
@@ -373,7 +400,7 @@ struct Dev {
       const char* t = nullptr;
       const ws::Feed e = ws::feed(&d, f.data() + at, f.size() - at, &used, &t, &tl);
       at += used;
-      if (e == ws::Feed::Text) link::onLine(&sess, host, t, tl);
+      if (e == ws::Feed::Text) linkp::onLine(&sess, host, t, tl);
       else if (e == ws::Feed::TooBig) { emitted.push_back("{\"$close\":1009}"); return; }
       else if (e == ws::Feed::Bad || e == ws::Feed::Close) { emitted.push_back("{\"$close\":" + std::to_string(d.close_code) + "}"); return; }
       else if (used == 0) break;
@@ -383,7 +410,7 @@ struct Dev {
   // The frames the last send produced, parsed.
   std::vector<J> take() {
     std::vector<J> v;
-    for (const auto& e : emitted) { bool ok = false; J j = parse(e, &ok); CHECK(ok); v.push_back(j); }
+    for (const auto& e : emitted) { bool ok = false; J j = parse(e, &ok); CHECK(ok); CHECK(strictUtf8(e)); v.push_back(j); }
     emitted.clear();
     return v;
   }
@@ -564,9 +591,9 @@ struct LineRun { std::vector<std::string> lines; int overflows = 0; };
 
 static LineRun feedLines(const std::string& wire, size_t chunk) {
   LineRun r;
-  link::LineAsm la;
-  std::vector<char> buf(link::kMaxLine + 1);
-  link::lineInit(&la, buf.data(), buf.size());
+  linkp::LineAsm la;
+  std::vector<char> buf(linkp::kMaxLine + 1);
+  linkp::lineInit(&la, buf.data(), buf.size());
   size_t at = 0;
   while (at < wire.size()) {
     const size_t take = chunk < wire.size() - at ? chunk : wire.size() - at;
@@ -574,10 +601,10 @@ static LineRun feedLines(const std::string& wire, size_t chunk) {
     while (pos < take) {
       size_t used = 0, ll = 0;
       const char* ln = nullptr;
-      const link::LineEv e = link::lineFeed(&la, reinterpret_cast<const uint8_t*>(wire.data()) + at + pos, take - pos, &used, &ln, &ll);
+      const linkp::LineEv e = linkp::lineFeed(&la, reinterpret_cast<const uint8_t*>(wire.data()) + at + pos, take - pos, &used, &ln, &ll);
       pos += used;
-      if (e == link::LineEv::Line) { CHECK(ln[ll] == 0); r.lines.push_back(std::string(ln, ll)); }
-      else if (e == link::LineEv::Overflow) ++r.overflows;
+      if (e == linkp::LineEv::Line) { CHECK(ln[ll] == 0); r.lines.push_back(std::string(ln, ll)); }
+      else if (e == linkp::LineEv::Overflow) ++r.overflows;
       else { CHECK_EQ(pos, take); break; }
     }
     at += take;
@@ -595,9 +622,9 @@ static void testLineAssembler() {
     CHECK(r.lines.size() == 1 && r.lines[0] == "abc");
     r = feedLines("abc", chunk);                                          // no terminator yet: nothing
     CHECK(r.lines.empty() && r.overflows == 0);
-    const std::string max(link::kMaxLine, 'x');
+    const std::string max(linkp::kMaxLine, 'x');
     r = feedLines(max + "\nnext\n", chunk);                               // exactly max_line is a line
-    CHECK(r.lines.size() == 2 && r.lines[0].size() == link::kMaxLine && r.lines[1] == "next" && r.overflows == 0);
+    CHECK(r.lines.size() == 2 && r.lines[0].size() == linkp::kMaxLine && r.lines[1] == "next" && r.overflows == 0);
     r = feedLines(max + "y\nnext\n", chunk);                              // one more: dropped, reported once, the next line is read
     CHECK(r.lines.size() == 1 && r.lines[0] == "next" && r.overflows == 1);
     r = feedLines(std::string(10000, 'z') + "\nok\n", chunk);
@@ -647,12 +674,12 @@ static void testFrameParsing() {
     CHECK(isErr(f, "BAD_FRAME"));
     CHECK(f.empty() || f[0].get("id") == nullptr);
   }
-  link::onLine(&d.sess, d.host, "", 0);                                                   // an empty WebSocket message
+  linkp::onLine(&d.sess, d.host, "", 0);                                                   // an empty WebSocket message
   CHECK(isErr(d.take(), "BAD_FRAME"));
   // the same lines before a protocol-2 hello are ignored
   Dev e;
   for (const char* b : bad) { f = ask(&e, b); CHECK(f.empty()); }
-  link::onLine(&e.sess, e.host, "", 0);
+  linkp::onLine(&e.sess, e.host, "", 0);
   CHECK(e.take().empty());
   // ids
   f = ask(&d, "{\"t\":\"profile.status\",\"id\":-0}");
@@ -680,7 +707,7 @@ static void testRouting() {
     const std::string line = std::string("{\"t\":\"") + v + "\",\"id\":3,\"v\":1}";
     std::string buf = line + pad;
     d.legacy_lines.clear();
-    link::onLine(&d.sess, d.host, buf.data(), line.size());
+    linkp::onLine(&d.sess, d.host, buf.data(), line.size());
     CHECK(buf == line + pad);                                // the caller's buffer is not written
     CHECK(d.legacy_lines.size() == 1 && d.legacy_lines[0] == line);   // the whole frame, terminated
     d.take();
@@ -689,7 +716,7 @@ static void testRouting() {
   hello(&d);
   d.legacy_lines.clear();
   const std::string esc = "{\"t\":\"r\\u0070m\",\"v\":5,\"id\":2}";
-  link::onLine(&d.sess, d.host, esc.data(), esc.size());
+  linkp::onLine(&d.sess, d.host, esc.data(), esc.size());
   CHECK(d.legacy_lines.size() == 1 && d.legacy_lines[0] == esc);
   d.take();
   // a protocol-2 verb before the hello is ignored, and so is every other unknown verb
@@ -713,12 +740,12 @@ static void testRouting() {
   CHECK(f.size() == 4 && f[0].str("t") == "link" && f[3].str("t") == "catEnd");
   CHECK(ask(&p1, "{\"t\":\"profile.status\",\"id\":4}").empty());
   // an over-long frame is BAD_FRAME on any session, before or after hello
-  const std::string big = "{\"t\":\"profile.status\",\"id\":3,\"pad\":\"" + std::string(link::kMaxLine, 'x') + "\"}";
+  const std::string big = "{\"t\":\"profile.status\",\"id\":3,\"pad\":\"" + std::string(linkp::kMaxLine, 'x') + "\"}";
   Dev g;
-  link::onLine(&g.sess, g.host, big.data(), big.size());
+  linkp::onLine(&g.sess, g.host, big.data(), big.size());
   f = g.take();
   CHECK(isErr(f, "BAD_FRAME"));
-  link::onOverflow(&g.sess, g.host);
+  linkp::onOverflow(&g.sess, g.host);
   CHECK(isErr(g.take(), "BAD_FRAME"));
 }
 
@@ -795,8 +822,8 @@ static std::vector<uint8_t> mkrec(const char* key, uint16_t teeth, bool cam = fa
 }
 
 static std::string b64(const std::vector<uint8_t>& v) {
-  std::vector<char> o(link::b64EncodedLen(v.size()) + 1);
-  const size_t n = link::b64Encode(v.data(), v.size(), o.data(), o.size());
+  std::vector<char> o(linkp::b64EncodedLen(v.size()) + 1);
+  const size_t n = linkp::b64Encode(v.data(), v.size(), o.data(), o.size());
   return std::string(o.data(), n);
 }
 
@@ -882,7 +909,7 @@ static void testCompile() {
     CHECK(mem(f[0], "cycle_deg") == "360");
     std::vector<uint8_t> chunk(4096);
     size_t n = 0;
-    CHECK(link::b64Decode(f[0].str("ev").data(), f[0].str("ev").size(), chunk.data(), chunk.size(), &n));
+    CHECK(linkp::b64Decode(f[0].str("ev").data(), f[0].str("ev").size(), chunk.data(), chunk.size(), &n));
     CHECK_EQ(n, 4 * strtol(mem(f[0], "n").c_str(), nullptr, 10));
     got.insert(got.end(), chunk.begin(), chunk.begin() + n);
     ++pages;
@@ -992,6 +1019,86 @@ static void testPutAndStatusFrames() {
   CHECK(isErr(ask(&d, "{\"t\":\"profile.list\",\"max\":2.5,\"id\":7}"), "BAD_ARGS"));
 }
 
+// R-L1 (ruling on L3-d): the device never sends invalid UTF-8; a browser closes the link on such a frame.
+static void testNeverSendsInvalidUtf8() {
+  CHECK(strictUtf8("plain") && strictUtf8("\xC3\xA9\xE2\x82\xAC\xF0\x9F\x98\x80"));   // the checker itself
+  CHECK(!strictUtf8("\xFF") && !strictUtf8("a\xC3") && !strictUtf8("\xE2\x82") && !strictUtf8("\xC0\x80") &&
+        !strictUtf8("\xED\xA0\x80") && !strictUtf8("\xF4\x90\x80\x80") && !strictUtf8("\x80"));
+  // 1. A stored record cannot carry such a name: decodeProfile (and so put) refuses it, with a valid CRC.
+  {
+    Dev d;
+    hello(&d);
+    auto r = mkrec("alpha", 6);
+    CHECK_EQ(r[3], 5);                                      // key length; the name (also 5 bytes) follows the key
+    r[6 + 5] = 0xFF;                                        // first byte of the name
+    const uint32_t crc = sig::crc32(r.data(), r.size() - 4);
+    for (int k = 0; k < 4; ++k) r[r.size() - 4 + k] = uint8_t(crc >> (8 * k));
+    sig::Profile probe;
+    CHECK(sig::decodeProfile(r.data(), r.size(), &probe) == sig::Status::BadText);
+    auto f = ask(&d, "{\"t\":\"profile.put\",\"rec\":\"" + b64(r) + "\",\"id\":2}");
+    CHECK(f.size() == 1 && !flag(f[0], "ok"));
+    CHECK_EQ(rec::stats(&d.store->ps).records, 0);
+    CHECK(ask(&d, "{\"t\":\"profile.put\",\"rec\":\"" + b64(mkrec("beta", 6)) + "\",\"id\":3}").size() == 1);
+    d.send("{\"t\":\"profile.list\",\"id\":4}", false);
+    for (const auto& e : d.emitted) CHECK(strictUtf8(e));   // raw frames
+    CHECK_EQ(d.take().size(), 2);
+  }
+  // 2. A host that hands over bad bytes (a damaged store, another host) still produces valid frames: every
+  //    invalid byte becomes U+FFFD, valid multi-byte text is untouched.
+  {
+    Dev d;
+    hello(&d);
+    CHECK(ask(&d, "{\"t\":\"profile.put\",\"rec\":\"" + b64(mkrec("beta", 6)) + "\",\"id\":3}").size() == 1);
+    static const char* names[] = {"a\xFF" "b", "tail\xE2\x82", "\xC0\x80x", "\xED\xA0\x80", "\xC3\xA9\xE2\x82\xAC\xF0\x9F\x98\x80",
+                                  "\x80\x80", "q\xF4\x90\x80\x80"};
+    static const char* want[] = {"a\\ufffdb", "tail\\ufffd\\ufffd", "\\ufffd\\ufffdx", "\\ufffd\\ufffd\\ufffd",
+                                 "\xC3\xA9\xE2\x82\xAC\xF0\x9F\x98\x80", "\\ufffd\\ufffd", "q\\ufffd\\ufffd\\ufffd\\ufffd"};
+    static int which = 0;
+    d.host.name = [](void*, const char*, char out[64]) { memset(out, 0, 64); strcpy(out, names[which]); return true; };
+    for (which = 0; which < 7; ++which) {
+      d.send("{\"t\":\"profile.list\",\"id\":4}", false);
+      CHECK(d.emitted.size() == 2);
+      for (const auto& e : d.emitted) CHECK(strictUtf8(e));
+      const std::string row = d.emitted.empty() ? std::string() : d.emitted[0];
+      CHECK(row.find(std::string("\"name\":\"") + want[which] + "\"") != std::string::npos);
+      d.emitted.clear();
+    }
+    // a name cut in the middle of a sequence at byte 63 (the host's 63-byte limit)
+    d.host.name = [](void*, const char*, char out[64]) { memset(out, 'x', 62); out[62] = char(0xE2); out[63] = 0; return true; };
+    d.send("{\"t\":\"profile.list\",\"id\":4}", false);
+    CHECK(d.emitted.size() == 2);
+    for (const auto& e : d.emitted) CHECK(strictUtf8(e));
+    CHECK(d.emitted[0].find("x\\ufffd\"") != std::string::npos);
+    d.emitted.clear();
+  }
+}
+
+// R-L3 (ruling on L3-g): the member limit of a client frame is part of the contract.
+static void testMemberLimitIsTheContract() {
+  bool ok = false;
+  const J proto = parse(readFile("contracts/protocol.json"), &ok);
+  CHECK(ok);
+  const J* fr = proto.get("framing");
+  CHECK(fr != nullptr);
+  const J* mm = fr ? fr->get("max_members") : nullptr;
+  CHECK(mm != nullptr && mm->isInt());
+  const long long max = mm ? strtoll(mm->s.c_str(), nullptr, 10) : -1;
+  CHECK_EQ(max, 16);
+  CHECK_EQ(max, (long long)linkp::kMembers);                                // the code and the contract agree
+  Dev d;
+  hello(&d);
+  // a frame of exactly `max` members: the last one is read
+  std::string a = "{\"t\":\"profile.status\"";
+  for (long long i = 0; i < max - 2; ++i) a += ",\"m" + std::to_string(i) + "\":1";
+  auto f = ask(&d, a + ",\"id\":5}");
+  CHECK(f.size() == 1 && mem(f[0], "id") == "5");
+  // one more member before it: `id` is the member max + 1 and is not read
+  f = ask(&d, a + ",\"x\":1,\"id\":5}");
+  CHECK(f.size() == 1 && mem(f[0], "id") == "<none>");
+  // the members beyond the limit are still checked: a nested value is BAD_FRAME
+  CHECK(isErr(ask(&d, a + ",\"x\":1,\"y\":[1]}"), "BAD_FRAME"));
+}
+
 int main() {
   testLineAssembler();
   testFrameParsing();
@@ -1001,5 +1108,7 @@ int main() {
   testCompile();
   testPutAndStatusFrames();
   testFixtures();
+  testNeverSendsInvalidUtf8();
+  testMemberLimitIsTheContract();
   return sigtest::finish("test_link_session");
 }

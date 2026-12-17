@@ -1,7 +1,7 @@
 // core/link_proto/Line.cpp - see Line.h.
 #include "link_proto/Line.h"
 
-namespace link {
+namespace linkp {
 
 void lineInit(LineAsm* a, char* buf, size_t cap) {
   a->buf = buf;
@@ -49,4 +49,4 @@ LineEv lineFeed(LineAsm* a, const uint8_t* in, size_t n, size_t* used, const cha
   return LineEv::None;
 }
 
-}  // namespace link
+}  // namespace linkp

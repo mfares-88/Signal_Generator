@@ -112,7 +112,7 @@ struct Device::Impl {
   static char* hAlloc(void*, size_t n) { return static_cast<char*>(malloc(n)); }
   static void hFree(void*, const char* p) { free(const_cast<char*>(p)); }
 
-  // ---- link::Host ----
+  // ---- linkp::Host ----
   static bool lCall(void* x, const app::Command& cmd, app::CallResult* res) {
     Device* d = static_cast<Conn*>(x)->dev;
     res->status = app::CallStatus::Ok;
@@ -293,8 +293,8 @@ bool Device::damage(std::string* err) {
   return true;
 }
 
-link::Host Device::host(Conn* c) {
-  link::Host h;
+linkp::Host Device::host(Conn* c) {
+  linkp::Host h;
   memset(&h, 0, sizeof h);
   h.ctx = c;
   h.emit = Impl::lEmit;

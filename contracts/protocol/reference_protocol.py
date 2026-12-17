@@ -41,6 +41,8 @@ _spec.loader.exec_module(rm)
 
 PROTO_MIN, PROTO_MAX = 1, 2
 MAX_LINE = 2048
+with open(os.path.join(ROOT, "contracts", "protocol.json"), encoding="utf-8") as _fh:
+    MAX_MEMBERS = json.load(_fh)["framing"]["max_members"]   # R-L3: members of a client frame that are read
 LIST_PAGE, COMPILE_PAGE = 32, 256
 REC_MIN, REC_MAX = 16, 1247
 ID_MAX = 2147483647
@@ -376,6 +378,18 @@ def ok(id_, **kw):
 CATALOG = {"$catalog": True}
 
 
+class _Frame(dict):
+    """The members the device reads (the first MAX_MEMBERS; a repeated name: the last wins) and the values of
+    the later ones, which are still checked for nesting."""
+    later = ()
+
+
+def _first_members(pairs):
+    f = _Frame(pairs[:MAX_MEMBERS])
+    f.later = [v for _, v in pairs[MAX_MEMBERS:]]
+    return f
+
+
 class Session:
     """One connection. handle(raw_line_text) -> list of frames, or [{'$close': code}]."""
 
@@ -392,11 +406,12 @@ class Session:
         if len(text.encode("utf-8")) > MAX_LINE:
             return [{"$close": 1009}] if self.t == "ws" else [err("BAD_FRAME")]
         try:
-            obj = json.loads(text)
+            obj = json.loads(text, object_pairs_hook=_first_members)
         except ValueError:
             obj = None
         bad = (not isinstance(obj, dict) or not isinstance(obj.get("t"), str)
-               or any(isinstance(v, (dict, list)) for v in obj.values()))
+               or any(isinstance(v, (dict, list)) for v in obj.values())
+               or any(isinstance(v, (dict, list)) for v in getattr(obj, "later", ())))
         if bad:
             return [err("BAD_FRAME")] if self.v2 else []
         id_ = obj.get("id")
@@ -1178,6 +1193,16 @@ def anchors():
     chk(caps["max_line"] == 2048 and caps["limits"]["events_max"] == 163840 and caps["limits"]["store_bytes"] == 262144
         and caps["limits"]["store_records"] == 1000 and caps["limits"]["list_page"] == 32, "caps limits")
     chk(len(ERRORS) == 19 and ERRORS[-1] == "PLAYER_LIMIT", "19 error codes")
+    chk(MAX_MEMBERS == 16, "framing.max_members is 16")
+    fill = "".join(',"m%d":1' % i for i in range(MAX_MEMBERS - 2))   # {"t",14 fillers,...}: 15 members
+    s2 = Session(Device(), "tcp")
+    s2.handle('{"t":"hello","proto":2,"id":1}')
+    r = s2.handle('{"t":"profile.status"' + fill + ',"id":5}')            # the 16th member: read
+    chk(len(r) == 1 and r[0].get("id") == 5, "member 16 is read")
+    r = s2.handle('{"t":"profile.status"' + fill + ',"x":1,"id":5}')      # the 17th: ignored, so no id
+    chk(len(r) == 1 and "id" not in r[0] and r[0].get("code") == "BAD_ARGS", "member 17 is ignored")
+    r = s2.handle('{"t":"profile.status"' + fill + ',"x":1,"y":[1]}')     # still checked for nesting
+    chk(len(r) == 1 and r[0].get("code") == "BAD_FRAME", "nested value after member 16 is BAD_FRAME")
     rec = GOLD["sixty_minus_two"]
     r = s.handle(jdump({"t": "profile.put", "rec": b64e(rec), "id": 2}))
     chk(r[0]["ok"] and r[0]["key"] == "sixty_minus_two" and r[0]["len"] == len(rec) and r[0]["gen"] == 1, "put reply")

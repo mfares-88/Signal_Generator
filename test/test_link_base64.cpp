@@ -11,7 +11,7 @@
 #include "link_proto/Base64.h"
 #include "sig_test_util.h"
 
-using namespace link;
+using namespace linkp;
 
 static std::string enc(const std::vector<uint8_t>& v) {
   std::vector<char> o(b64EncodedLen(v.size()) + 8, '#');

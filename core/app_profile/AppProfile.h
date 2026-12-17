@@ -6,6 +6,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "app_core/Executor.h"
 #include "app_core/ProfileCmd.h"
 #include "rec_store/PackStore.h"
 #include "sig_model/EdgeEvent.h"
@@ -24,6 +25,14 @@ struct Player {
   // (720 slots with a camshaft channel): replies carry slots and q_units, and two edges closer than one
   // slot answer PlayerLimit. The raster itself is the player's (gate G1b, FW3).
   uint16_t slots_per_360;
+  // The board's table player (gate G1b). Used when slots_per_360 != 0 and this is not null; then `play` is
+  // not called. The profile is rastered by sig::eventsToTable into the idle one of Config::tables and handed
+  // over; the table stays valid until the next successful call. A refusal leaves the previous table playing
+  // and is returned (PeriodTooShort, ...). A null `playTable` with slots_per_360 != 0 uses `play` (events).
+  app::ProfErr (*playTable)(void* ctx, const app::PlayTable& t);
+  // True while the last PlayTable is still the active pattern; another pattern selected makes it false and
+  // nothing is applied (status, phase.set). Null means true.
+  bool (*active)(void* ctx);
 };
 
 struct Config {
@@ -32,6 +41,7 @@ struct Config {
   uint8_t* rec;        uint16_t rec_cap;     // scratch, at least 1,247 bytes: a stored record is read here to be applied
   sig::EdgeEvent* ev;  size_t ev_cap;        // the device's one compile buffer (shared with the link's profile.compile)
   uint32_t events_max;                       // the largest edge list; more answers TooManyEvents
+  uint8_t* tables[2];                        // two 720-byte tables lent by the composition root, for playTable; null: Unsupported
 };
 
 struct State {
@@ -43,6 +53,7 @@ struct State {
   uint32_t crc, ecrc, events;
   uint16_t cycle_deg;
   char key[64];
+  uint8_t idle;              // index into cfg.tables of the table that is not playing
 };
 
 void init(State* st, const Config& cfg);

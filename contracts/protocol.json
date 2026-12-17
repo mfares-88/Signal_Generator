@@ -7,7 +7,9 @@
   "ignore": "\\r",
   "client_frames": "flat",
   "max_line": 2048,
-  "max_line_counts": "bytes without the terminator"
+  "max_line_counts": "bytes without the terminator",
+  "max_members": 16,
+  "max_members_counts": "members of a client frame that the device reads, in order; later members are checked for nesting and then ignored"
  },
  "limits": {
   "proto_min": 1,

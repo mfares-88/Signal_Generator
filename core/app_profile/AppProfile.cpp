@@ -40,6 +40,9 @@ uint32_t recordCrc(const uint8_t* r, size_t n) {   // the record's own CRC is it
   return uint32_t(r[n - 4]) | (uint32_t(r[n - 3]) << 8) | (uint32_t(r[n - 2]) << 16) | (uint32_t(r[n - 1]) << 24);
 }
 
+// False when the table player's last table is no longer the active pattern.
+bool stillActive(const State* st) { return st->cfg.player.active == nullptr || st->cfg.player.active(st->cfg.player.ctx); }
+
 bool running(const State* st) { return st->cfg.player.running != nullptr && st->cfg.player.running(st->cfg.player.ctx); }
 
 void fail(app::ProfileCall* c, ProfErr e, Status s = Status::Ok) {
@@ -99,9 +102,22 @@ void playWork(State* st, app::ProfileCall* c, bool scratch, uint32_t crc) {
     fail(c, ProfErr::PlayerLimit);
     return;
   }
-  if (st->cfg.player.play == nullptr) { fail(c, ProfErr::Unsupported); return; }
-  const ProfErr pe = st->cfg.player.play(st->cfg.player.ctx, st->work, st->cfg.ev, n, info.cycle_deg);
-  if (pe != ProfErr::None) { fail(c, pe); return; }
+  const bool table = st->cfg.player.slots_per_360 != 0 && st->cfg.player.playTable != nullptr;
+  if (table) {
+    uint8_t* tab = st->cfg.tables[st->idle];
+    if (tab == nullptr) { fail(c, ProfErr::Unsupported); return; }
+    if (sig::eventsToTable(st->cfg.ev, n, info.cycle_deg, tab) != Status::Ok) { fail(c, ProfErr::Compile); return; }
+    uint8_t mask = 0;
+    for (int i = 0; i < 3; ++i) if (st->work.ch[i].enabled) mask = uint8_t(mask | (1u << i));
+    const app::PlayTable pt = {st->work.key, tab, info.cycle_deg, info.cycle_deg, mask};
+    const ProfErr te = st->cfg.player.playTable(st->cfg.player.ctx, pt);
+    if (te != ProfErr::None) { fail(c, te); return; }
+    st->idle = uint8_t(st->idle ^ 1u);
+  } else {
+    if (st->cfg.player.play == nullptr) { fail(c, ProfErr::Unsupported); return; }
+    const ProfErr pe = st->cfg.player.play(st->cfg.player.ctx, st->work, st->cfg.ev, n, info.cycle_deg);
+    if (pe != ProfErr::None) { fail(c, pe); return; }
+  }
   memcpy(&st->applied, &st->work, sizeof st->applied);
   st->has_applied = 1;
   st->scratch = scratch ? 1 : 0;
@@ -175,7 +191,7 @@ void doApply(State* st, app::ProfileCall* c) {
 
 void doPhase(State* st, app::ProfileCall* c) {
   if (c->channel > 2) { fail(c, ProfErr::BadArgs); return; }
-  if (!st->has_applied) { fail(c, ProfErr::NoProfile); return; }
+  if (!st->has_applied || !stillActive(st)) { fail(c, ProfErr::NoProfile); return; }
   if (!st->applied.ch[c->channel].enabled) { fail(c, ProfErr::BadArgs); return; }
   memcpy(&st->work, &st->applied, sizeof st->work);
   st->work.ch[c->channel].phase = c->units;
@@ -204,7 +220,7 @@ void exec(State* st, app::CmdType type, app::ProfileCall* call) {
 
 void status(const State* st, app::ProfileStatus* out) {
   memset(out, 0, sizeof *out);
-  if (!st->has_applied) return;
+  if (!st->has_applied || !stillActive(st)) return;
   out->applied = 1;
   out->scratch = st->scratch;
   memcpy(out->key, st->key, sizeof out->key);

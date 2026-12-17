@@ -131,28 +131,28 @@ struct Client {
   std::vector<uint8_t> msg, linebuf, recbuf, outbuf;
   std::vector<char> sessline;
   ws::Decoder dec;
-  link::LineAsm la;
-  link::Session sess;
+  linkp::LineAsm la;
+  linkp::Session sess;
   Conn conn;
-  link::Host host;
+  linkp::Host host;
   // the frames of the request in hand, for the coverage rule
   bool last_ack_ok = false, saw_caps = false;
 
   Client(Device* d, int f, bool is_ws) : dev(d), fd(f), ws(is_ws) {
     ready = !ws;
-    msg.resize(link::kMaxLine);
-    linebuf.resize(link::kMaxLine + 1);
+    msg.resize(linkp::kMaxLine);
+    linebuf.resize(linkp::kMaxLine + 1);
     recbuf.resize(1300);
-    outbuf.resize(link::kMaxLine + 8);
-    sessline.resize(link::kMaxLine + 8);
+    outbuf.resize(linkp::kMaxLine + 8);
+    sessline.resize(linkp::kMaxLine + 8);
     ws::decoderInit(&dec, msg.data(), msg.size());
-    link::lineInit(&la, reinterpret_cast<char*>(linebuf.data()), linebuf.size());
-    link::Buffers b;
+    linkp::lineInit(&la, reinterpret_cast<char*>(linebuf.data()), linebuf.size());
+    linkp::Buffers b;
     b.rec = recbuf.data(); b.rec_cap = recbuf.size();
-    b.out = reinterpret_cast<char*>(outbuf.data()); b.out_cap = link::kMaxLine;
+    b.out = reinterpret_cast<char*>(outbuf.data()); b.out_cap = linkp::kMaxLine;
     b.ev = d->events(); b.ev_cap = d->eventCap();
-    b.line = sessline.data(); b.line_cap = link::kMaxLine + 1;
-    link::sessionInit(&sess, d->caps(), b);
+    b.line = sessline.data(); b.line_cap = linkp::kMaxLine + 1;
+    linkp::sessionInit(&sess, d->caps(), b);
     conn.dev = d;
     conn.emit = [this](const char* p, size_t n) { this->emitFrame(p, n); };
     host = d->host(&conn);
@@ -197,9 +197,9 @@ struct Coverage {
 };
 
 // The verb of the request the session just read (unescaped, so a spelled-out verb is not counted).
-std::string verbOf(const link::Session& s) {
+std::string verbOf(const linkp::Session& s) {
   for (size_t i = 0; i < s.nm; ++i) {
-    const link::Member& m = s.m[i];
+    const linkp::Member& m = s.m[i];
     if (m.key_len == 1 && m.key[0] == 't' && m.type == 1 && m.esc == 0 && m.val != nullptr) return std::string(m.val, m.val_len);
   }
   return std::string();
@@ -218,7 +218,7 @@ void handleLine(Client* c, Coverage* cov, const char* line, size_t n) {
   const bool had_hello = c->hello_seen;
   c->saw_caps = false;
   c->last_ack_ok = false;
-  link::onLine(&c->sess, c->host, line, n);
+  linkp::onLine(&c->sess, c->host, line, n);
   countRequest(c, cov, had_hello);
 }
 
@@ -229,10 +229,10 @@ void feedTcp(Client* c, Coverage* cov, const uint8_t* p, size_t n) {
   while (at < n && c->open) {
     size_t used = 0, ll = 0;
     const char* ln = nullptr;
-    const link::LineEv e = link::lineFeed(&c->la, p + at, n - at, &used, &ln, &ll);
+    const linkp::LineEv e = linkp::lineFeed(&c->la, p + at, n - at, &used, &ln, &ll);
     at += used;
-    if (e == link::LineEv::Line) handleLine(c, cov, ln, ll);
-    else if (e == link::LineEv::Overflow) link::onOverflow(&c->sess, c->host);
+    if (e == linkp::LineEv::Line) handleLine(c, cov, ln, ll);
+    else if (e == linkp::LineEv::Overflow) linkp::onOverflow(&c->sess, c->host);
     else if (used == 0) break;
   }
 }
