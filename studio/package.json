@@ -1,0 +1,14 @@
+{
+  "name": "siggen-studio",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Signal Generator Studio: editor page over the WASM editing core (no device link in cycle 18)",
+  "scripts": {
+    "start": "node tools/serve.mjs",
+    "test": "playwright test"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.66.0"
+  }
+}

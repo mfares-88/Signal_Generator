@@ -23,3 +23,6 @@
 /.codex/
 /.github/agents/
 /.agents/
+
+studio/node_modules/
+studio/test-results/
