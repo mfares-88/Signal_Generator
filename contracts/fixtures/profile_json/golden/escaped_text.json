@@ -1,0 +1,12 @@
+{
+  "format": "siggen.profile",
+  "version": 1,
+  "key": "escaped_text",
+  "name": "say \"60-2\" \\ <é> / ok",
+  "tags": "a\\b,\"c\"",
+  "channels": [
+    {"mode": "symmetric", "sensor": "hall", "polarity": "normal", "invert": false, "phase": 0, "teeth": 60, "duty": [1, 2]},
+    null,
+    null
+  ]
+}

@@ -14,3 +14,7 @@ captures/**/*.csv
 captures/**/*.npz
 captures/**/*.bin
 captures/**/*.elf
+
+# Studio (cycle 18)
+studio/test-results/
+studio/playwright-report/

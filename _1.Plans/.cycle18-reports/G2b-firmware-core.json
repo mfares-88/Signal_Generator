@@ -1,0 +1,16 @@
+{"status":"ok",
+"edits":["core/sig_edit/Ops.cpp","core/sig_edit/Session.cpp","core/sig_edit/View.cpp","core/sig_edit/Tool.cpp","test/test_sig_edit_ops.cpp","test/test_sig_edit_session.cpp","test/sig_edit_fixture.h"],
+"interfaces_consumed":["core/sig_edit/{Ops,Session,View,Tool}.h (frozen)","core/sig_model Profile/Angle/Status","core/sig_codec Record/Crc32","core/sig_compile Compile","contracts/fixtures/edit_ops/edit_ops.json","test/sig_golden_profiles.h (goldens, Xorshift32, randomProfile)","test/sig_test_util.h"],
+"deviations":["domainEdges: out==nullptr with cap>0 is BadArgument; out==nullptr with cap==0 is a count-only call returning TooManyEvents (or Ok when 0 edges). The contract says only 'null pointer -> BadArgument'; no fixture row pins the cap-0 case. Used internally by SetMode->windows.","Manifest entries NOT added (told not to edit test/native_tests.manifest); proposed entries below."],
+"risks":["vrCheck-after-paint is asserted only when vrCheck was Ok before the op (a loaded profile may fail VR on another channel); holds in 20,000 generated ops.","Conversion claim covered by 11 golden channels (>= 8 required); the plan lists extra base profiles (SEVEN, TWOT, ...) in the reference that this test does not rebuild.","Whole-pipeline loop C not run (barrier rule D21); manifest landing is the orchestrator's B2 step."],
+"manifest_entries":[
+"test_sig_edit_ops      | -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -Icore -Itest | test/test_sig_edit_ops.cpp core/sig_model/Profile.cpp core/sig_codec/Crc32.cpp core/sig_codec/Record.cpp core/sig_compile/Events.cpp core/sig_compile/Compile.cpp core/sig_edit/Ops.cpp core/sig_edit/Session.cpp core/sig_edit/View.cpp core/sig_edit/Tool.cpp",
+"test_sig_edit_session  | -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -Icore -Itest | test/test_sig_edit_session.cpp core/sig_model/Profile.cpp core/sig_codec/Crc32.cpp core/sig_codec/Record.cpp core/sig_compile/Events.cpp core/sig_compile/Compile.cpp core/sig_edit/Ops.cpp core/sig_edit/Session.cpp core/sig_edit/View.cpp core/sig_edit/Tool.cpp"],
+"verification":[
+"RED first: with stub .cpp files, test_sig_edit_ops -> 'edit_ops: ... failures=1914' rc=1; test_sig_edit_session -> 'failures=31122' rc=1 (assertion failures, not build errors)",
+"acceptance.sh U2b (run twice): 'edit_ops: fixtures=202 views=83 conversions=11 random_ops=20000 refused=15603 unchanged_on_refusal=15603 failures=0' rc=0; 'edit_session: drags=37 sessions=6 random_steps=10000 failures=0' rc=0; 'core-purity: 21 files, 0 violation(s)' (both runs)",
+"acceptance.sh E2.4 (no long/ssize_t/ptrdiff_t in sig_edit): count=0",
+"python3 -I -S test/check_core_purity.py (whole tree incl. other agents' files): 'core-purity: 39 files, 0 violation(s)'",
+"mutation spot checks on scratch copy, all killed by assertions: M1 (failures=900), M2 (4), M3 (55), M4 (19680), M5 (22393), M8 (6)",
+"tools/run_pipeline.sh, loop C, WASM: NOT-RUN (barrier rule D21; WASM is G3)",
+"hardware: nothing applicable (core is host-only)"]}

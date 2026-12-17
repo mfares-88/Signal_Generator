@@ -1,0 +1,12 @@
+{
+  "format": "siggen.profile",
+  "version": 1,
+  "key": "sixty_minus_two",
+  "name": "60-2",
+  "tags": "",
+  "channels": [
+    {"mode": "missing", "sensor": "hall", "polarity": "normal", "invert": false, "phase": 0, "teeth": 60, "duty": [1, 2], "runs": [["t", 58], ["m", 2]]},
+    null,
+    null
+  ]
+}

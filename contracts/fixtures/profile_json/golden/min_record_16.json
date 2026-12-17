@@ -1,0 +1,12 @@
+{
+  "format": "siggen.profile",
+  "version": 1,
+  "key": "a",
+  "name": "",
+  "tags": "",
+  "channels": [
+    {"mode": "windows", "sensor": "hall", "polarity": "normal", "invert": false, "phase": 0, "initial_high": false, "edges": []},
+    null,
+    null
+  ]
+}

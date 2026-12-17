@@ -3,9 +3,10 @@
 #   Loop C (--logic)    native tests listed in test/native_tests.manifest
 #   Loop D (--firmware) PlatformIO build; app size from the BUILT partition table
 #   Loop A (--sim)      sim/lvgl/run_sim.sh (plan 17 §5.10); exit 0 PASS, 1 FAIL, 3 NOT-RUN
-#   Loop B (--studio)   not built yet (NOT-RUN)
+#   Loop B (--studio)   editor scope only; reports PARTIAL, never PASS, until the device link exists (Phase 5)
 # Exit codes: 0 every requested loop PASS; 1 a loop FAILED; 3 nothing failed but a loop is
 # NOT-RUN; 2 usage error. Each loop runs in a subshell; an unexpected exit becomes a FAIL line.
+# Exit code 4: nothing failed, nothing is NOT-RUN, but a loop is PARTIAL (part of its contract is not built).
 set -u
 set -o pipefail
 
@@ -135,6 +136,7 @@ if [ -n "${PIPELINE_SELFTEST_APP_LIMIT+x}" ]; then
 fi
 
 n_req=0; n_lines=0; n_pass=0; n_fail=0; n_notrun=0
+n_partial=0
 L_STATUS=FAIL; L_EXIT=1; L_KEYS=""; L_ARTIFACT="-"; L_MSG=""
 
 # Replaces double quotes, flattens line breaks, cuts to 160 characters.
@@ -207,6 +209,7 @@ report() {  # line
     PASS) n_pass=$((10#$n_pass + 1)) ;;
     FAIL) n_fail=$((10#$n_fail + 1)) ;;
     NOT-RUN) n_notrun=$((10#$n_notrun + 1)) ;;
+    PARTIAL) n_partial=$((10#$n_partial + 1)) ;;
   esac
 }
 
@@ -237,6 +240,7 @@ run_loop() {  # id name function artifact-dir
     report "$(emit_line "$id" "$name")"; return 0
   fi
   case $st in
+    PARTIAL) report "$line" ;;
     PASS|FAIL|NOT-RUN) report "$line" ;;
     *) L_MSG="loop $name printed an unknown status"; report "$(emit_line "$id" "$name")" ;;
   esac
@@ -662,6 +666,38 @@ run_loop_a() {
   fi
 }
 
+# ---------------------------------------------------------------- loop B
+# Editor scope only (cycle 18). The link scope (sim/device, protocol) is not built: the best
+# result is PARTIAL. This function never sets PASS.
+run_loop_b() {
+  local dir="$OUT/studio" abs rc=0 st
+  rm -rf -- "$dir"
+  mkdir -p -- "$dir"
+  L_ARTIFACT=$dir; L_STATUS=FAIL; L_EXIT=1; L_MSG=""; L_KEYS=" scope=editor link=NOT-RUN"
+  if [ ! -f studio/tools/loop_b.sh ]; then
+    L_STATUS=NOT-RUN; L_EXIT=-; L_MSG="loop not built (studio/tools/loop_b.sh missing)"; return 0
+  fi
+  abs=$(cd -- "$dir" && pwd) || { L_MSG="cannot resolve $dir"; return 0; }
+  if ! command -v emcc >/dev/null 2>&1 && [ -f "$HOME/emsdk/emsdk_env.sh" ]; then
+    . "$HOME/emsdk/emsdk_env.sh" >/dev/null 2>&1 || true
+  fi
+  bash studio/tools/loop_b.sh "$abs" > "$dir/runner.log" 2>&1 || rc=$?
+  if [ "$rc" -ne 0 ] || [ ! -f "$dir/summary.txt" ]; then
+    [ "$rc" -ne 0 ] && L_EXIT=$rc
+    L_MSG="studio runner aborted: $(last_nonempty "$dir/runner.log")"; return 0
+  fi
+  st=$(sed -n 's/^status=//p' "$dir/summary.txt" | head -n 1)
+  L_KEYS=" scope=editor link=NOT-RUN$(sed -n 's/^keys=/ /p' "$dir/summary.txt" | head -n 1)"
+  L_MSG=$(sed -n 's/^msg=//p' "$dir/summary.txt" | head -n 1)
+  case $st in
+    PARTIAL) L_STATUS=PARTIAL; L_EXIT=0; L_MSG="editor scope only: the device link is not built (Phase 5)" ;;
+    NOT-RUN) L_STATUS=NOT-RUN; L_EXIT=- ;;
+    FAIL) L_EXIT=$(sed -n 's/^exit=//p' "$dir/summary.txt" | head -n 1)
+          case $L_EXIT in ''|0|*[!0-9]*) L_EXIT=1 ;; esac ;;
+    *) L_MSG="studio runner wrote an unknown status" ;;
+  esac
+}
+
 # ---------------------------------------------------------------- main
 if [ "$want_c" -eq 1 ]; then n_req=$((n_req + 1)); fi
 if [ "$want_d" -eq 1 ]; then n_req=$((n_req + 1)); fi
@@ -678,8 +714,7 @@ if [ "$want_a" -eq 1 ]; then
   run_loop A sim run_loop_a "$OUT/sim"
 fi
 if [ "$want_b" -eq 1 ]; then
-  L_STATUS=NOT-RUN; L_EXIT=-; L_KEYS=""; L_ARTIFACT=-; L_MSG="loop not built (Phases 5-6)"
-  report "$(emit_line B studio)"
+  run_loop B studio run_loop_b "$OUT/studio"
 fi
 
 # Exactly one LOOP line per requested loop; any other count is a failure.
@@ -692,6 +727,8 @@ if [ "$n_fail" -gt 0 ]; then
   overall=FAIL; final_rc=1
 elif [ "$n_notrun" -gt 0 ]; then
   overall=NOT-PASS; final_rc=3
+elif [ "$n_partial" -gt 0 ]; then
+  overall=PARTIAL; final_rc=4
 else
   overall=PASS; final_rc=0
 fi

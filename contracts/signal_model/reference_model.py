@@ -56,6 +56,7 @@ ST = {
     "VrToothTooNarrow": 30, "VrOverlap": 31,
     "RecTooShort": 40, "RecBadMagic": 41, "RecBadVersion": 42, "RecBadCrc": 43,
     "RecBadLayout": 44, "RecTooLong": 45,
+    "JsonSyntax": 50, "JsonShape": 51, "JsonVersion": 52, "JsonTooLong": 53,
 }
 
 MODE_SYM, MODE_MISS, MODE_WIN = 0, 1, 2

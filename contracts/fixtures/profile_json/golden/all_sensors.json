@@ -1,0 +1,12 @@
+{
+  "format": "siggen.profile",
+  "version": 1,
+  "key": "all_sensors",
+  "name": "Hall, VR, optical",
+  "tags": "sensors",
+  "channels": [
+    {"mode": "symmetric", "sensor": "vr", "polarity": "inverted", "invert": false, "phase": 0, "teeth": 36, "duty": [1, 2]},
+    {"mode": "windows", "sensor": "hall", "polarity": "normal", "invert": false, "phase": 0, "initial_high": false, "edges": [0, 16384]},
+    {"mode": "missing", "sensor": "optical", "polarity": "inverted", "invert": true, "phase": 0, "teeth": 4, "duty": [1, 4], "runs": [["t", 3], ["h", 1]]}
+  ]
+}
