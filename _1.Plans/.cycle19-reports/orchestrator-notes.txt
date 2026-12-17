@@ -18,3 +18,8 @@ B-U0b.4 PASS: bench_s01.sh vs C17-S1.log: live values only; 0 alloc/abort lines 
 B-U0b.5r PASS: restored; after reset [NVS] loaded key='four_minus_one_with_cam' rpm=1000 inv=0x01 sweep=(600,6000,m=0,2000000); STAT run=1 rpm=1000 stk=7044.
 Board left on c19-U0b (boots, WiFi up, settings exact) pending the B-U0b.3 ruling.
 G10 --all run #1 on c19-R3b INVALID: overlapped with G9 fix agents' edits (sim build failed on mid-edit files, loop C tracked-file guard, image 1,635,408 != 1,634,192). To be rerun in a clean worktree after the G9 fix commit.
+G10 --all run #2 (clean worktree at c19-G9f): PIPELINE PARTIAL rc=4 — C PASS 52/52; D PASS image 1,635,952 ram 74,608 0 warnings; A PASS 12 scenarios 0 findings waived 41 pool 47 % smoke ok; B PARTIAL 86/86 fixtures 648/648 (link NOT-RUN, Phase 5). ELF: onAlarm 403754d0/0x7a, .iram0.text 83,071.
+B-U0b.6 PASS (forced internal pool image, sha 3fd05700..., app-only write at 0x10000): 1 boot in 60 s, pool=internal free_internal 69,080 after UI, "[boot] wifi: skipped", no SoftAP, 0 crash lines, STAT run=1 (C19-B-U0b.6-boot.log).
+B-FIN PASS (c19-G9f, sha 666267d3...): 1 boot in 60 s, SoftAP up, 0 crash lines, heap free_internal 281,036, pool=psram, ui_internal_cost 109,568 (<= 117,760), lvgl free_internal 171,468 (>= 153,240), psram_drop 101,524; boot log equal to C17-S-BOOT except the new [boot] lvgl line. S1 equal to C17-S1 except live values (C19-FIN-S1.log).
+B-FIN.r PASS: after reset [NVS] loaded key='four_minus_one_with_cam' rpm=1000 inv=0x01 sweep=(600,6000,m=0,2000000); STAT run=1 rpm=1000 stk=7052. Board left on c19-G9f.
+Follow-up for the architect: plan §5.7 / B-S3.4x must describe the G9-fixed script behaviour (REF validity, CYCLE-START line, exit 0 requires a valid reference, cycle-start fallback).
