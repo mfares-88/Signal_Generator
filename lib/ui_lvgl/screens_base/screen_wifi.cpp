@@ -178,7 +178,13 @@ void kb_attach() {
   if (!kb) return;
   kb_detach();
   lv_keyboard_set_textarea(kb, nullptr);
+  // key_cb must run BEFORE the keyboard's own handler: that one swaps the key map for a mode key
+  // (lv_keyboard.c:309), after which the selected index names a different key ("1#" would read
+  // as "1", and "abc" as the key at the same index of the lower-case map). So the default
+  // handler is taken off and put back behind ours.
+  lv_obj_remove_event_cb(kb, lv_keyboard_def_event_cb);
   lv_obj_add_event_cb(kb, key_cb, LV_EVENT_ALL, nullptr);
+  lv_obj_add_event_cb(kb, lv_keyboard_def_event_cb, LV_EVENT_VALUE_CHANGED, nullptr);
   lv_obj_move_foreground(kb);
   lv_obj_clear_flag(kb, LV_OBJ_FLAG_HIDDEN);
 }

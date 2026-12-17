@@ -1728,6 +1728,39 @@ void wifi_closed_during_join_no_crash() {
   closePage();
 }
 
+// Keyboard mode keys change the mode only: "1#" must not type "1", "abc" must not delete.
+void wifi_kbd_modes() {
+  openPage("wifi", "WIFI");
+  tapText("SET PASSWORD");
+  wait(150);
+  const char *txt = nullptr, *disp = nullptr; size_t cap = 0;
+  ::uiint::wifi_test_buffers(&txt, &disp, &cap);
+  typeLetters("abc");
+  tapText("1#");
+  wait(100);
+  expectTrue("kbd_mode_key_types_nothing", !strcmp(txt, "abc"), "switching to numbers changed the text");
+  // no checkpoint here: the numbers/symbols map of the shared keyboard has its 22 px keys unwaived
+  // in audit_baseline.txt (shared-keyboard debt); a checkpoint would add unlisted findings.
+  typeLetters("12");
+  expectTrue("kbd_digits_typed", !strcmp(txt, "abc12"), "digits were not typed as pressed");
+  tapText("abc");
+  wait(100);
+  expectTrue("kbd_back_to_letters_deletes_nothing", !strcmp(txt, "abc12"), "switching back to letters changed the text");
+  typeLetters("de");
+  expectTrue("kbd_letters_after_switch", !strcmp(txt, "abc12de"), "letters after the round trip are wrong");
+  tapText("ABC");
+  wait(100);
+  expectTrue("kbd_upper_key_types_nothing", !strcmp(txt, "abc12de"), "the shift key changed the text");
+  tapText("1#");
+  wait(100);
+  tapText("abc");
+  wait(100);
+  expectTrue("kbd_second_round_trip", !strcmp(txt, "abc12de"), "a second round trip changed the text");
+  checkpoint("wifi_kbd_letters");
+  closeKeyboard();
+  closePage();
+}
+
 const std::vector<Scenario>& scenarios() {
   static const std::vector<Scenario> v = {
     {"audit_all_screens", audit_all_screens}, {"sweep_roundtrip", sweep_roundtrip},
@@ -1735,7 +1768,7 @@ const std::vector<Scenario>& scenarios() {
     {"keypad_readout", keypad_readout}, {"keypad_edges", keypad_edges}, {"saved_stored", saved_stored},
     {"picker_select", picker_select}, {"home_rpm_entry", home_rpm_entry}, {"stored_refused", stored_refused},
     {"wave_cursors", wave_cursors}, {"wave_flush_area", wave_flush_area},
-    {"wifi_page_ap", wifi_page_ap}, {"wifi_page_sta", wifi_page_sta}, {"wifi_page_fallback", wifi_page_fallback},
+    {"wifi_kbd_modes", wifi_kbd_modes}, {"wifi_page_ap", wifi_page_ap}, {"wifi_page_sta", wifi_page_sta}, {"wifi_page_fallback", wifi_page_fallback},
     {"wifi_retry_now", wifi_retry_now}, {"wifi_unavailable", wifi_unavailable}, {"wifi_starting", wifi_starting},
     {"wifi_ap_pass_new", wifi_ap_pass_new}, {"wifi_ap_pass_set", wifi_ap_pass_set},
     {"wifi_ap_pass_invalid", wifi_ap_pass_invalid}, {"wifi_join_scan", wifi_join_scan},
