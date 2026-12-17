@@ -9,12 +9,52 @@
 <body>
 <header>
   <h1>Signal Generator Studio</h1>
-  <span id="mode">editor only, no device link</span>
+  <span id="mode">editor and device link</span>
 </header>
 <main>
   <section id="bar">
     <span>status: <output data-testid="status" id="status">loading</output></span>
     <output data-testid="summary" id="summary"></output>
+  </section>
+  <section id="device">
+    <h2>Device</h2>
+    <div class="row">
+      <label>address <input data-testid="dev-url" type="text" size="30" value="ws://127.0.0.1:3334/ws" autocomplete="off"></label>
+      <button data-testid="dev-connect" type="button">Connect</button>
+      <button data-testid="dev-disconnect" type="button" disabled>Disconnect</button>
+      <span>link: <output data-testid="dev-state" data-state="idle">idle</output></span>
+      <output data-testid="dev-caps" class="caps"></output>
+    </div>
+    <div class="row">
+      <button data-testid="dev-refresh" type="button" disabled>Refresh list</button>
+      <button data-testid="dev-more" type="button" disabled>More</button>
+      <output data-testid="dev-count"></output>
+      <button data-testid="dev-save" type="button" disabled>Save to device</button>
+      <button data-testid="dev-open" type="button" disabled>Open from device</button>
+      <button data-testid="dev-delete" type="button" disabled>Delete</button>
+      <button data-testid="dev-backup" type="button" disabled>Backup</button>
+      <button data-testid="dev-restore" type="button" disabled>Restore</button>
+      <input data-testid="dev-restore-file" type="file" accept=".json,application/json" hidden>
+    </div>
+    <ul data-testid="dev-list" class="devlist"></ul>
+    <div class="row">
+      <button data-testid="dev-apply" type="button" disabled>Apply (scratch)</button>
+      <button data-testid="dev-apply-stored" type="button" disabled>Apply selected</button>
+      <label><input data-testid="dev-live" type="checkbox" disabled> live apply</label>
+      <button data-testid="dev-compare" type="button" disabled>Compare</button>
+      <button data-testid="dev-edges" type="button" disabled>Show device edges</button>
+      <label>phase 0 <input data-testid="dev-phase-0" type="text" size="7" autocomplete="off" disabled></label>
+      <label>1 <input data-testid="dev-phase-1" type="text" size="7" autocomplete="off" disabled></label>
+      <label>2 <input data-testid="dev-phase-2" type="text" size="7" autocomplete="off" disabled></label>
+    </div>
+    <div class="row">
+      <span>device plays: <output data-testid="dev-status"></output></span>
+      <span>compare: <output data-testid="dev-compare-out"></output></span>
+    </div>
+    <div class="row"><output data-testid="dev-note"></output></div>
+    <div class="row"><output data-testid="dev-error" class="warn"></output></div>
+    <div data-testid="dev-overlay" id="dev-overlay"></div>
+    <svg id="dev-lane-template" class="preview-lane" width="1024" height="40" hidden><polyline fill="none" stroke="#a40" points=""></polyline></svg>
   </section>
   <section id="file">
     <button data-testid="btn-new" type="button">New</button>
