@@ -4,12 +4,6 @@
 #
 # target_min / gap lines: HOME, SWEEP, WAVEFORM (absolute-layout screens R1-R3 replace), the old
 # numeric keypad (G6 replaces it: `keypad` lines go away then) and the shared text keyboard.
-gap home|dropdown&textarea|-&-|4x0
-target_min home|btn|INVERT OFF|95x30
-target_min home|btn|START|113x30
-target_min home|btn|STOP|113x30
-target_min home|dropdown|-|212x34
-target_min home|textarea|-|212x30
 target_min keyboard|btnmatrix:key| |166x23
 target_min keyboard|btnmatrix:key|,|34x22
 target_min keyboard|btnmatrix:key|-|34x22
@@ -55,10 +49,3 @@ target_min wave|btn|PAUSE|80x36
 target_min wave|btn|PLAY|80x36
 target_min wave|btn|ZOOM+|80x36
 target_min wave|btn|ZOOM-|80x36
-
-# NOT A PLAN-ALLOWED RULE (the plan lets this file hold only target_min and gap lines). The open
-# pattern list of HOME is as wide as its longest option (475 px) and starts at x=232, so it runs
-# off the right edge of the 480x272 panel. That is a real defect of the cycle-16 list, found by the
-# `offscreen` rule; the picker page of R2 replaces the list. Listed here so the loop can run; the
-# architect must approve or reject this exception (reported as a deviation).
-offscreen home|dropdown-list|-|475x182

@@ -4,10 +4,14 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include <algorithm>
 #include <string>
+#include <vector>
 
 #include "Metrics.h"
 #include "PatternLibrary.h"
+#include "PickerModel.h"
+#include "Stepper.h"
 #include "app_core/UiPolicy.h"
 #include "fake_bus.h"
 #include "harness.h"
@@ -43,16 +47,89 @@ lv_obj_t* cardValue(const char* caption) {
 }
 long labelNum(lv_obj_t* l) { return l ? atol(lv_label_get_text(l)) : -1; }
 
-// HOME: every tab, every page, and HOME with its pattern list open (plan §5.10).
+// The HOME pattern button: the first button of the HOME page, ahead of the tab bar's.
+lv_obj_t* patternButton() { return findObj("btn", 0); }
+
+// Open the picker from HOME and name the page for the audit.
+void openPicker() {
+  tapObj("btn", 0);
+  wait(300);
+  setPageName("picker");
+}
+
+lv_obj_t* tableObj() { return findObj("table", 0); }
+
+// The text of the table row that is a target with this exact text, or "" when there is none.
+bool hasRow(const char* text) {
+  for (const Target& t : collectTargets(findRoot()))
+    if (t.cls == "table:row" && t.text == text) return true;
+  return false;
+}
+
+// The owner's active row carries the OK mark in the second column.
+bool rowMarked(const char* name) {
+  lv_obj_t* t = tableObj();
+  if (!t) return false;
+  for (uint32_t r = 0; r < lv_table_get_row_count(t); ++r) {
+    const char* c0 = lv_table_get_cell_value(t, r, 0);
+    const char* c1 = lv_table_get_cell_value(t, r, 1);
+    if (c0 && !strcmp(c0, name)) return c1 && !strcmp(c1, LV_SYMBOL_OK);
+  }
+  return false;
+}
+
+// The shared text keyboard, found on the top layer (hidden or not).
+lv_obj_t* keyboardObj() {
+  lv_obj_t* top = lv_layer_top();
+  for (uint32_t i = 0; i < lv_obj_get_child_count(top); ++i) {
+    lv_obj_t* c = lv_obj_get_child(top, i);
+    if (!strcmp(clsName(c), "keyboard")) return c;
+  }
+  return nullptr;
+}
+
+lv_obj_t* targetObj(const char* text) {
+  for (const Target& t : collectTargets(findRoot()))
+    if (t.text == text) return t.obj;
+  return nullptr;
+}
+
+// SetRpm values a held stepper key sends, from the stepper model: the first step of a hold, then
+// each repeat; a step that does not change the value sends nothing.
+std::vector<int> heldSequence(int start, int dir, int steps, int lo, int hi) {
+  ui::Stepper s;
+  ui::stepBegin(&s, lo, hi, start);
+  std::vector<int> v;
+  int prev = s.value;
+  int cur = ui::stepApply(&s, dir, false);
+  if (cur != prev) v.push_back(cur);
+  prev = cur;
+  for (int i = 1; i < steps; ++i) {
+    cur = ui::stepApply(&s, dir, true);
+    if (cur != prev) v.push_back(cur);
+    prev = cur;
+  }
+  return v;
+}
+
+int cmdRpm(const std::string& line) { return line.rfind("SetRpm ", 0) == 0 ? atoi(line.c_str() + 7) : -1; }
+
+// HOME with its picker open, every tab, every page (plan 19 §4.6).
 void audit_all_screens() {
   checkpoint("home");
-  const Rect dd = rectOf(findObj("dropdown", 0));
-  tapObj("dropdown", 0);
-  wait(300);
-  checkpoint("home_list_open");
-  tap((dd.x1 + dd.x2) / 2, (dd.y1 + dd.y2) / 2);   // the closed box stays visible: closes the list
-  wait(300);
-  checkpoint("home_list_closed");
+  openPicker();
+  checkpoint("picker_open");
+  tapText("Dist.");
+  wait(100);
+  checkpoint("picker_dist");
+  const Rect back = rectOf(findLabel(LV_SYMBOL_LEFT " Back"));
+  tapObj("textarea", 0);
+  wait(200);
+  checkpoint("picker_search_keyboard");
+  tap((back.x1 + back.x2) / 2, (back.y1 + back.y2) / 2);   // the keyboard hides with the picker
+  wait(100);
+  setPageName("");
+  checkpoint("home_after_picker");
   tapText("ADVANCED");
   wait(100);
   checkpoint("advanced");
@@ -154,40 +231,30 @@ void wave_smoke() {
   closePage();
 }
 
-// P7 (addendum §7): the closed box shows the playing pattern's name, and is redrawn when it
-// changes. Order matters: the first failing assertion on today's code is closed_name_after_filter.
+// P7 (addendum §7), on the pattern button: it shows the playing pattern's name, and is redrawn when
+// the owner announces another one.
 void home_closed_text() {
   const size_t n = PatternLibrary::builtinCount();
-  const size_t a = 3, b = n > 40 ? 5 : 4, other = n - 1;
-  const std::string na = builtinLabel(a), nb = builtinLabel(b), no = builtinLabel(other);
-  // a filter made of the letters of `other`'s name: it hides the rows of a and b
-  std::string filter;
-  for (char c : no) if ((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z')) { filter += (char)(c | 0x20); if (filter.size() == 5) break; }
-  printf("home_closed_text: a='%s' b='%s' other='%s' filter='%s'\n", na.c_str(), nb.c_str(), no.c_str(), filter.c_str());
+  const size_t a = 3, b = n > 40 ? 5 : 4;
+  const std::string na = builtinLabel(a), nb = builtinLabel(b);
+  printf("home_closed_text: a='%s' b='%s'\n", na.c_str(), nb.c_str());
 
-  lv_obj_t* dd = findObj("dropdown", 0);
+  lv_obj_t* btn = patternButton();
   checkpoint("home_start");
-  snapshot(dd);
+  snapshot(btn);
   ui_update_pattern((uint8_t)a);
   wait(300);
-  expectShown("closed_name_after_announce", dd, na.c_str());
-  expectPixelsChanged("closed_pixels_after_announce", dd);
+  expectText("closed_name_after_announce", na.c_str());
+  expectPixelsChanged("closed_pixels_after_announce", btn);
   checkpoint("home_announced");
 
-  tapObj("textarea", 0);           // the filter box
-  wait(200);
-  typeKeys(filter.c_str());
-  wait(200);
-  checkpoint("home_filtered");
-  expectShown("closed_name_after_filter", dd, na.c_str());
-
-  // announce a built-in whose row the filter hides: nothing but the closed-box refresh redraws
-  snapshot(dd);
+  snapshot(btn);
   ui_update_pattern((uint8_t)b);
   wait(300);
-  expectShown("closed_name_hidden_row", dd, nb.c_str());
-  expectPixelsChanged("closed_pixels_hidden_row", dd);
-  checkpoint("home_hidden_row");
+  expectText("closed_name_follows", nb.c_str());
+  expectTrue("closed_name_replaced", findLabel(na.c_str()) == nullptr, "the old name is still shown");
+  expectPixelsChanged("closed_pixels_follow", btn);
+  checkpoint("home_announced_again");
 }
 
 // P8 (addendum §7): the keypad's readout is not covered by any key; keys are touch-sized.
@@ -301,7 +368,7 @@ void keypad_edges() {
   closePage();
 }
 
-// G6: stored DSL sources listed under SAVED, loaded by name, followed by the closed box.
+// G6: stored DSL sources listed under SAVED in the picker, loaded by name, followed by the button.
 void saved_stored() {
   fakebus::World& w = fakebus::world();
   app::savedAdd(&w.saved, "alpha_saved", 360, 720, 1);
@@ -310,27 +377,26 @@ void saved_stored() {
   app::storedAdopt(&w.stored, 2, true);   // more files exist than are listed
   ui_update_saved();
   wait(300);
-  lv_obj_t* dd = findObj("dropdown", 0);
+  lv_obj_t* btn = patternButton();
   checkpoint("saved_home");
-  tapObj("dropdown", 0);
-  wait(300);
-  const char* opts = lv_dropdown_get_options(dd);
-  expectTrue("saved_title_more", opts && strstr(opts, "-- SAVED (more on device) --") != nullptr,
-             "the SAVED header lacks the marker");
-  expectTrue("stored_rows_listed", opts && strstr(opts, "bravo_dsl") && strstr(opts, "charlie_dsl"), "stored names missing");
-  checkpoint("saved_list_open");
+  openPicker();
+  expectText("saved_more_marker", "1/1\nmore on device");
+  expectTrue("stored_rows_listed", hasRow("alpha_saved") && hasRow("bravo_dsl") && hasRow("charlie_dsl"), "saved or stored names missing");
+  checkpoint("saved_picker_open");
   tapText("charlie_dsl");
   wait(200);
   expectCmd("load_stored_sent", "LoadStored charlie_dsl");
   expectNoCmd("nothing_else");
+  setPageName("");
+  expectTrue("picker_closed_by_one_tap", tableObj() == nullptr, "the picker is still shown after one tap");
   expectTrue("no_text_leak", fakebus::textOutstanding() == 0, "owned text was not handed on");
 
   w.stored.active = 1;                     // the owner reports the load
-  snapshot(dd);
+  snapshot(btn);
   ui_update_saved();
   wait(300);
-  expectShown("closed_follows_stored", dd, "charlie_dsl");
-  expectPixelsChanged("closed_stored_pixels", dd);
+  expectText("closed_follows_stored", "charlie_dsl");
+  expectPixelsChanged("closed_stored_pixels", btn);
   checkpoint("saved_active_stored");
 
   ui_show_error("DSL compile error");
@@ -339,15 +405,289 @@ void saved_stored() {
   checkpoint("saved_error");
 
   w.queue_full = true;                     // a refused submit frees the text and says so
-  tapObj("dropdown", 0);
-  wait(300);
+  openPicker();
   tapText("charlie_dsl");
   wait(200);
+  setPageName("");
   w.queue_full = false;
   expectNoCmd("refused_not_recorded");
   expectText("queue_full_error", "Control queue full");
   expectTrue("refused_text_freed", fakebus::textOutstanding() == 0, "text leaked after a refused submit");
   checkpoint("saved_queue_full");
+}
+
+void listsForPicker() {
+  fakebus::World& w = fakebus::world();
+  app::savedAdd(&w.saved, "alpha_saved", 360, 720, 1);
+  const char* names[] = {"bravo_dsl", "charlie_dsl"};
+  for (size_t i = 0; i < 2; ++i) snprintf(w.stored.name[i], sizeof w.stored.name[i], "%s", names[i]);
+  app::storedAdopt(&w.stored, 2, false);
+  ui_update_saved();
+  wait(300);
+}
+
+void pickerStaleCase();
+void pickerRowMinTargetCase();
+void pickerKbAfterCloseCase();
+
+// R2: one tap on a row of each kind sends the right command and closes the picker; the button
+// keeps the old name until the owner publishes the new one.
+void picker_select() {
+  fakebus::World& w = fakebus::world();
+  listsForPicker();
+  const ui::Metrics& m = ui::metricsFor(app::uiClassFor((uint16_t)g_w, (uint16_t)g_h, (uint16_t)g_diag));
+  size_t bi = 0;   // first built-in of the Distributor section
+  for (size_t i = 0; i < PatternLibrary::builtinCount(); ++i) {
+    const PatternRef* p = PatternLibrary::builtinByIndex(i);
+    if (p && ui::pickBuiltinSection(p->name_key, p->channel_mask) == 1) { bi = i; break; }
+  }
+  const std::string bl = builtinLabel(bi);
+
+  openPicker();
+  checkpoint("picker_saved");
+  tapText("alpha_saved");
+  wait(200);
+  setPageName("");
+  expectCmd("saved_row_sends", "SelectSaved alpha_saved");
+  expectTrue("saved_row_closes", tableObj() == nullptr, "the picker is still shown after one tap");
+  expectTrue("button_keeps_old_name", findLabel("alpha_saved") == nullptr, "the button took the tapped name before the owner published it");
+
+  openPicker();
+  tapText("charlie_dsl");
+  wait(200);
+  setPageName("");
+  expectCmd("stored_row_sends", "LoadStored charlie_dsl");
+  expectTrue("stored_row_closes", tableObj() == nullptr, "the picker is still shown after one tap");
+
+  openPicker();
+  tapText("Dist.");
+  wait(100);
+  checkpoint("picker_distributor");
+  expectTrue("chip_lists_builtins", hasRow(bl.c_str()), "the Distributor chip does not list its first built-in");
+  tapText(bl.c_str());
+  wait(200);
+  setPageName("");
+  char want[96];
+  snprintf(want, sizeof want, "SelectBuiltin %u", (unsigned)bi);
+  expectCmd("builtin_row_sends", want);
+  expectTrue("builtin_row_closes", tableObj() == nullptr, "the picker is still shown after one tap");
+  expectNoCmd("nothing_else");
+
+  w.saved.active = 0;                      // the owner reports the saved pattern now playing
+  ui_update_saved();
+  wait(300);
+  expectText("button_follows_owner", "alpha_saved");
+
+  // Search lists matches across the sections and hides the chips.
+  openPicker();
+  const Rect back = rectOf(findLabel(LV_SYMBOL_LEFT " Back"));
+  tapObj("textarea", 0);
+  wait(200);
+  typeKeys("bravo");
+  wait(100);
+  lv_obj_t* kb = keyboardObj();
+  expectTrue("search_binds_keyboard", kb && !lv_obj_has_flag(kb, LV_OBJ_FLAG_HIDDEN) && lv_keyboard_get_textarea(kb) != nullptr,
+             "the search box did not open the shared keyboard");
+  tap((back.x1 + back.x2) / 2, (back.y1 + back.y2) / 2);
+  wait(100);
+  setPageName("");
+  expectTrue("search_close", tableObj() == nullptr, "the picker is still shown");
+  (void)m;
+
+  pickerStaleCase();
+  pickerRowMinTargetCase();
+  pickerKbAfterCloseCase();
+}
+
+// M1: a publish while the picker is open: the next tap acts on the row it shows, not on a stale index.
+void pickerStaleCase() {
+  fakebus::World& w = fakebus::world();
+  listsForPicker();
+  openPicker();
+  expectTrue("stale_before", hasRow("bravo_dsl") && hasRow("charlie_dsl"), "stored rows missing before the publish");
+  app::storedBegin(&w.stored);             // the owner rescans: bravo_dsl is gone
+  snprintf(w.stored.name[0], sizeof w.stored.name[0], "%s", "charlie_dsl");
+  app::storedAdopt(&w.stored, 1, false);
+  ui_update_saved();
+  wait(300);
+  expectTrue("removed_name_gone", !hasRow("bravo_dsl"), "a removed name is still in the table");
+  checkpoint("picker_after_publish");
+  std::string cell;
+  for (const Target& t : collectTargets(findRoot()))
+    if (t.cls == "table:row" && t.text == "charlie_dsl") { const char* c = lv_table_get_cell_value(t.obj, (uint32_t)t.index, 0); cell = c ? c : ""; }
+  expectTrue("stale_row_found", !cell.empty(), "charlie_dsl is not in the table");
+  tapText("charlie_dsl");
+  wait(200);
+  setPageName("");
+  expectCmd("picker_stale_payload", ("LoadStored " + cell).c_str());
+}
+
+// Every row and chip is at least min_target of the running class high, and rows list_row_h.
+void pickerRowMinTargetCase() {
+  listsForPicker();
+  const ui::Metrics& m = ui::metricsFor(app::uiClassFor((uint16_t)g_w, (uint16_t)g_h, (uint16_t)g_diag));
+  int rows = 0, chips = 0, small = 0, short_rows = 0;
+  const char* const chipsTap[] = {"SAVED", "Dist.", "Tooth", "Cr+Cam", "OEM"};
+  openPicker();
+  for (const char* c : chipsTap) {
+    tapText(c);
+    wait(100);
+    for (const Target& t : collectTargets(findRoot())) {
+      if (t.cls == "table:row") { ++rows; if (std::min(rw(t.r), rh(t.r)) < (int)m.min_target) ++small; if (rh(t.r) < (int)m.list_row_h) ++short_rows; }
+      if (t.cls == "btnmatrix:key") { ++chips; if (std::min(rw(t.r), rh(t.r)) < (int)m.min_target) ++small; }
+    }
+  }
+  checkpoint("picker_rows");
+  expectTrue("picker_row_min_target", rows > 0 && chips > 0 && small == 0, "a picker row or chip is below min_target");
+  expectTrue("picker_row_list_height", short_rows == 0, "a picker row is below list_row_h");
+  closePage();
+}
+
+// M2: closing the picker with the search keyboard open unbinds the keyboard first.
+void pickerKbAfterCloseCase() {
+  listsForPicker();
+  openPicker();
+  const Rect back = rectOf(findLabel(LV_SYMBOL_LEFT " Back"));
+  tapObj("textarea", 0);
+  wait(200);
+  lv_obj_t* kb = keyboardObj();
+  expectTrue("kb_bound_to_search", kb && !lv_obj_has_flag(kb, LV_OBJ_FLAG_HIDDEN) && lv_keyboard_get_textarea(kb) != nullptr,
+             "the search box did not bind the keyboard");
+  checkpoint("picker_kb_open");
+  tap((back.x1 + back.x2) / 2, (back.y1 + back.y2) / 2);   // Back, with the keyboard still up
+  wait(150);
+  setPageName("");
+  expectTrue("picker_gone_with_kb", tableObj() == nullptr, "the picker is still shown after Back");
+  expectTrue("picker_kb_after_close", kb && lv_obj_has_flag(kb, LV_OBJ_FLAG_HIDDEN) && lv_keyboard_get_textarea(kb) == nullptr,
+             "the keyboard is still shown or still bound to the deleted search box");
+  tap(g_w / 2, g_h - 20);                   // where a key was
+  wait(100);
+  if (kb) lv_obj_send_event(kb, LV_EVENT_VALUE_CHANGED, nullptr);   // one more key event
+  wait(100);
+  expectTrue("kb_unbound_after_key", kb && lv_keyboard_get_textarea(kb) == nullptr, "the keyboard bound itself again");
+  checkpoint("home_after_kb_close");
+}
+
+// R2: RPM keypad from HOME keeps the arc; the steppers step, repeat, clamp and restore.
+void home_rpm_entry() {
+  fakebus::World& w = fakebus::world();
+  w.state.base_rpm = 1500;
+  ui_update_rpm(1500);
+  wait(300);
+  lv_obj_t* arc = findObj("arc", 0);
+  expectTrue("arc_exists", arc != nullptr, "no RPM arc on HOME");
+  const Rect a0 = rectOf(arc);
+  checkpoint("home_rpm");
+
+  tapText(LV_SYMBOL_KEYBOARD " RPM");
+  wait(150);
+  checkpoint("rpm_keypad_open");
+  typeKeys("2500");
+  tapText("OK");
+  wait(150);
+  expectCmd("keypad_ok_sends", "SetRpm 2500");
+  expectNoCmd("keypad_ok_only");
+  const Rect a1 = rectOf(findObj("arc", 0));
+  expectTrue("arc_after_ok", findObj("arc", 0) == arc && a1.x1 == a0.x1 && a1.y1 == a0.y1 && a1.x2 == a0.x2 && a1.y2 == a0.y2 &&
+             lv_arc_get_value(arc) == 2500, "the arc moved, shrank or lost its value after OK");
+  checkpoint("home_rpm_2500");
+
+  tapText(LV_SYMBOL_KEYBOARD " RPM");
+  wait(150);
+  typeKeys("3000");
+  tapText("Cancel");
+  wait(150);
+  expectNoCmd("keypad_cancel_sends_nothing");
+  const Rect a2 = rectOf(findObj("arc", 0));
+  expectTrue("arc_after_cancel", a2.x1 == a0.x1 && a2.y1 == a0.y1 && a2.x2 == a0.x2 && a2.y2 == a0.y2 && lv_arc_get_value(arc) == 2500,
+             "Cancel changed the arc");
+
+  // One tap: one command, one unit.
+  w.state.base_rpm = 1000;
+  ui_update_rpm(1000);
+  wait(300);
+  tapText(LV_SYMBOL_PLUS);
+  wait(100);
+  expectCmd("plus_tap", "SetRpm 1001");
+  tapText(LV_SYMBOL_MINUS);
+  wait(100);
+  expectCmd("minus_tap", "SetRpm 1000");
+  expectNoCmd("taps_only");
+
+  // Held: 400 ms to the first step, then repeats every 100 ms; ten of 1, then 10s; release stops.
+  lv_obj_t* plus = targetObj(LV_SYMBOL_PLUS);
+  const size_t base = fakebus::commands().size();
+  hold(plus, 400 + 15 * 100 + 20);
+  const size_t n = fakebus::commands().size() - base;
+  const std::vector<int> want = heldSequence(1000, +1, 40, 100, 6000);
+  expectTrue("hold_repeats", n >= 13 && n <= want.size(), "a hold of 400 ms + 15 repeats sent too few or too many steps");
+  for (size_t i = 0; i < n && i < want.size(); ++i) expectCmd("hold_step", ("SetRpm " + std::to_string(want[i])).c_str());
+  wait(500);
+  expectNoCmd("release_stops");
+  expectTrue("hold_tens", n >= 13 && want.size() >= n && want[n - 1] - want[n - 2] == 10, "the steps did not grow to 10 after ten repeats");
+  checkpoint("home_rpm_held");
+
+  // Clamp at the maximum: nothing above it is sent.
+  w.state.base_rpm = 5985;
+  ui_update_rpm(5985);
+  wait(300);
+  const size_t base2 = fakebus::commands().size();
+  hold(targetObj(LV_SYMBOL_PLUS), 3000);
+  int top = 0, bad = 0;
+  for (size_t i = base2; i < fakebus::commands().size(); ++i) { const int v = cmdRpm(fakebus::commands()[i]); if (v > top) top = v; if (v > 6000 || v < 0) ++bad; }
+  expectTrue("clamps_at_max", top == 6000 && bad == 0 && lv_arc_get_value(arc) == 6000, "the stepper did not stop at the maximum");
+  expectText("clamp_label", "6000");
+  const std::vector<int> wantMax = heldSequence(5985, +1, 60, 100, 6000);
+  expectTrue("clamp_steps", fakebus::commands().size() - base2 == wantMax.size(), "the clamped hold sent a different number of steps than the model");
+  for (size_t i = 0; i < wantMax.size(); ++i) expectCmd("clamp_step", ("SetRpm " + std::to_string(wantMax[i])).c_str());
+  expectNoCmd("clamp_done");
+
+  // F-M3: a refused step puts the arc and label back to the owner's RPM, without an error box.
+  w.state.base_rpm = 2000;
+  ui_update_rpm(2000);
+  wait(300);
+  w.state.base_rpm = 2200;               // the owner holds 2200; the screen shows 2000
+  w.queue_full = true;
+  tapText(LV_SYMBOL_PLUS);
+  wait(100);
+  w.queue_full = false;
+  expectNoCmd("refused_step_not_recorded");
+  expectTrue("stepper_refused_owner_rpm", lv_arc_get_value(arc) == 2200 && findLabel("2200") != nullptr,
+             "the arc or the RPM label did not return to the owner's RPM");
+  expectTrue("stepper_refused_no_error", findLabel("Control queue full") == nullptr, "a refused step showed an error box");
+  checkpoint("home_rpm_refused");
+}
+
+// F4: a refused stored load leaves the button on the owner's pattern and can be retried.
+void stored_refused() {
+  fakebus::World& w = fakebus::world();
+  listsForPicker();
+  w.stored.active = 0;                     // bravo_dsl is playing
+  ui_update_saved();
+  wait(300);
+  expectText("refused_start_name", "bravo_dsl");
+
+  openPicker();
+  expectTrue("open_highlights_active", rowMarked("bravo_dsl") && !rowMarked("charlie_dsl"), "the picker did not highlight the playing row");
+  tapText("charlie_dsl");
+  wait(200);
+  setPageName("");
+  expectCmd("refused_load_sent", "LoadStored charlie_dsl");
+  ui_show_error("DSL compile error");       // the owner refuses: error published, active entry unchanged
+  wait(200);
+  expectText("refused_button_unchanged", "bravo_dsl");
+  expectTrue("refused_not_selected", findLabel("charlie_dsl") == nullptr, "the button shows the refused name");
+  expectText("refused_error_shown", "DSL compile error");
+  checkpoint("home_after_refused");
+
+  openPicker();
+  expectTrue("reopen_highlights_active", rowMarked("bravo_dsl") && !rowMarked("charlie_dsl"), "the reopened picker did not highlight the active row");
+  checkpoint("picker_after_refused");
+  tapText("charlie_dsl");
+  wait(200);
+  setPageName("");
+  expectCmd("refused_retry_sent", "LoadStored charlie_dsl");
+  expectNoCmd("retry_only");
 }
 }  // namespace
 
@@ -355,7 +695,8 @@ const std::vector<Scenario>& scenarios() {
   static const std::vector<Scenario> v = {
     {"audit_all_screens", audit_all_screens}, {"sweep_roundtrip", sweep_roundtrip},
     {"wave_smoke", wave_smoke}, {"home_closed_text", home_closed_text},
-    {"keypad_readout", keypad_readout}, {"keypad_edges", keypad_edges}, {"saved_stored", saved_stored}};
+    {"keypad_readout", keypad_readout}, {"keypad_edges", keypad_edges}, {"saved_stored", saved_stored},
+    {"picker_select", picker_select}, {"home_rpm_entry", home_rpm_entry}, {"stored_refused", stored_refused}};
   return v;
 }
 }  // namespace sim

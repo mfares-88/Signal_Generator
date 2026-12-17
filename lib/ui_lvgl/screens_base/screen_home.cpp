@@ -1,5 +1,7 @@
-// HOME tab (plan 16 §6.7): RPM arc, channel LEDs, pattern dropdown with search and the SAVED
-// category, START/STOP and INVERT, error and link lines. Moved from the single-file UI.
+// HOME tab (plan 16 §6.7, redesigned in plan 19 R2 / addendum 17.a §4.6): the RPM arc on the left;
+// on the right the pattern button (opens the full-screen picker), the RPM row [-] [keypad] [+], INVERT and
+// START/STOP, the channel LEDs with the link line, and the error line. Two columns of one grid, a flex
+// column on the right. No pixel size is written here: heights come from Metrics, widths are fractions.
 #include "ui_lvgl.h"
 #include "ui_internal.h"
 
@@ -10,22 +12,21 @@
 #include "AppBus.h"
 #include "PatternLibrary.h"
 #include "PickerModel.h"
+#include "Stepper.h"
 
 namespace uiint {
 
 static lv_obj_t* arc_rpm = nullptr;
 static lv_obj_t* lbl_rpm_value = nullptr;
-static lv_obj_t* lbl_rpm_caption = nullptr;
+static lv_obj_t* btn_pattern = nullptr;
 static lv_obj_t* lbl_pattern = nullptr;
-static lv_obj_t* dd_patterns = nullptr;
 static lv_obj_t* btn_run = nullptr;
 static lv_obj_t* lbl_run = nullptr;
 static lv_obj_t* btn_invert = nullptr;
 static lv_obj_t* lbl_invert = nullptr;
 static lv_obj_t* lbl_error = nullptr;
 
-// Cycle 7: WiFi link-status line (thin caption on the HOME tab) showing the
-// live IP / SSID / mode, e.g. "STA 192.168.1.42" / "AP SignalGen-1A2B".
+// Cycle 7: WiFi link-status line showing the live IP / SSID / mode, e.g. "STA 192.168.1.42".
 static lv_obj_t* lbl_link = nullptr;
 
 // M2.3: channel LEDs (crank, cam1, cam2)
@@ -36,200 +37,213 @@ static lv_obj_t* led_cam2  = nullptr;
 static uint8_t s_visible_channel_mask = 0x01;
 static uint8_t s_visible_invert_mask  = 0x00;
 
-// Pattern dropdown (plan 17 §5.9): its rows come from ui::PickerModel (SAVED = registered then
-// stored sources, then the four built-in categories). The UI keeps its own copies of the two
-// lists, each read with one app_bus call. The closed box shows a fixed text (P7).
-static constexpr size_t kPickItemsCap = app::kSavedMax + app::kStoredMax + 128;
-static ui::PickItem  s_items[kPickItemsCap];
-static ui::PickModel s_model;
-static lv_obj_t* ta_pattern_filter = nullptr;
-static char s_pattern_filter[32] = {0};
-static char s_dd_closed[app::kKeyBufLen];   // the closed-box text; refresh_closed_text() only
-
+// The owner's lists, one app_bus read each; the picker copies what it shows out of them (D19).
 static app::SavedList  s_saved{};
 static app::StoredList s_stored{};
 static uint8_t s_last_pattern = 0;   // last built-in index from ui_update_pattern
 static bool    s_have_pattern = false;
 
 static bool s_suppress_rpm_cb = false;
-static bool s_suppress_pattern_cb = false;
 static bool s_suppress_run_cb = false;
 static bool s_suppress_invert_cb = false;
 
 static uint32_t s_rpm_flash_until_ms = 0;
+static ui::Stepper s_step{};   // the +/- stepper's value and repeat count (D7)
 
 static void on_arc_changed(lv_event_t* e);
-static void on_pattern_changed(lv_event_t* e);
-static void on_pattern_open(lv_event_t* e);
+static void on_pattern_clicked(lv_event_t* e);
+static void on_rpm_key_clicked(lv_event_t* e);
+static void on_step_event(lv_event_t* e);
 static void on_run_clicked(lv_event_t* e);
 static void on_invert_clicked(lv_event_t* e);
 static void refresh_invert_label();
 static void update_rpm_label(int32_t rpm);
-
-static void rebuild_pattern_dropdown_options(const char* filter);
-static void select_saved_row(int k);
-static void load_stored_row(int k);
+static void refresh_pattern_button();
 static void resync_saved();
-static void refresh_closed_text();
-static void on_pattern_filter_changed(lv_event_t* e);
 
-// HOME-tab density (inline, Decision 12a).
-static constexpr int HOME_GAP    = 3;
-static constexpr int HOME_BTN    = 37;
-static constexpr int HOME_RADIUS = 10;
-static constexpr int HOME_ARC    = 18;
+static lv_obj_t* plain_cell(lv_obj_t* parent) {
+  lv_obj_t* o = lv_obj_create(parent);
+  lv_obj_set_style_bg_opa(o, LV_OPA_TRANSP, 0);
+  lv_obj_set_style_border_width(o, 0, 0);
+  lv_obj_set_style_pad_all(o, 0, 0);
+  lv_obj_clear_flag(o, LV_OBJ_FLAG_SCROLLABLE);
+  lv_obj_clear_flag(o, LV_OBJ_FLAG_CLICKABLE);   // it only arranges children; a touch goes through it
+  return o;
+}
+
+static lv_obj_t* make_led(lv_obj_t* parent, uint32_t colour, uint8_t brightness) {
+  const ui::Metrics& m = ui_metrics();
+  lv_obj_t* led = lv_led_create(parent);
+  lv_obj_set_size(led, 2 * m.gap, 2 * m.gap);
+  lv_led_set_color(led, lv_color_hex(colour));
+  lv_led_set_brightness(led, brightness);
+  lv_led_on(led);
+  return led;
+}
+
+// A key of the RPM row or the action row: styled, flex cell, label centred.
+static lv_obj_t* row_key(lv_obj_t* row, const char* text, bool outline, uint32_t font_px_size) {
+  const ui::Metrics& m = ui_metrics();
+  lv_obj_t* b = lv_button_create(row);
+  lv_obj_add_style(b, outline ? &style_btn_outline : &style_btn, 0);
+  lv_obj_set_style_radius(b, m.radius, 0);
+  lv_obj_set_style_shadow_width(b, 0, 0);
+  lv_obj_t* l = lv_label_create(b);
+  lv_label_set_text(l, text);
+  lv_obj_set_style_text_font(l, font_px((uint8_t)font_px_size), 0);
+  lv_obj_center(l);
+  return b;
+}
 
 void build_home_tab(lv_obj_t* page) {
+  const ui::Metrics& m = ui_metrics();
+  static int32_t col_dsc[] = {LV_GRID_FR(1), LV_GRID_FR(1), LV_GRID_TEMPLATE_LAST};
+  static int32_t row_dsc[] = {LV_GRID_FR(1), LV_GRID_TEMPLATE_LAST};
   lv_obj_clear_flag(page, LV_OBJ_FLAG_SCROLLABLE);
-  lv_obj_set_style_pad_all(page, 4, 0);
+  lv_obj_set_style_pad_all(page, m.pad, 0);
+  lv_obj_set_style_pad_column(page, m.gap, 0);
+  lv_obj_set_grid_dsc_array(page, col_dsc, row_dsc);
 
-  // ---- Channel LEDs: top-right row @ (321,15) 55x26 (COMPONENT LAYOUT).
-  // Three 14px LEDs spread across the 55px band, vertically centered (y=21).
-  led_crank = lv_led_create(page);
-  lv_obj_set_size(led_crank, 14, 14);
-  lv_obj_align(led_crank, LV_ALIGN_TOP_LEFT, 321, 21);
-  lv_led_set_color(led_crank, lv_color_hex(COL_ACCENT));
-  lv_led_on(led_crank);
+  // ---- Left cell: the RPM arc with its value and caption in the middle ----
+  lv_obj_t* left = plain_cell(page);
+  lv_obj_set_grid_cell(left, LV_GRID_ALIGN_STRETCH, 0, 1, LV_GRID_ALIGN_STRETCH, 0, 1);
 
-  led_cam1 = lv_led_create(page);
-  lv_obj_set_size(led_cam1, 14, 14);
-  lv_obj_align(led_cam1, LV_ALIGN_TOP_LEFT, 341, 21);
-  lv_led_set_color(led_cam1, lv_color_hex(COL_LED_OFF));
-  lv_led_set_brightness(led_cam1, 60);
-  lv_led_on(led_cam1);
-
-  led_cam2 = lv_led_create(page);
-  lv_obj_set_size(led_cam2, 14, 14);
-  lv_obj_align(led_cam2, LV_ALIGN_TOP_LEFT, 361, 21);
-  lv_led_set_color(led_cam2, lv_color_hex(COL_LED_OFF));
-  lv_led_set_brightness(led_cam2, 60);
-  lv_led_on(led_cam2);
-
-  arc_rpm = lv_arc_create(page);
-  lv_obj_set_size(arc_rpm, 190, 190);
+  arc_rpm = lv_arc_create(left);
+  lv_obj_set_size(arc_rpm, lv_pct(100), lv_pct(100));
   lv_arc_set_rotation(arc_rpm, 135);
   lv_arc_set_bg_angles(arc_rpm, 0, 270);
   lv_arc_set_mode(arc_rpm, kArcReverse ? LV_ARC_MODE_REVERSE : LV_ARC_MODE_NORMAL);
   lv_arc_set_range(arc_rpm, 100, 6000);
   lv_arc_set_value(arc_rpm, 1000);
   lv_obj_add_style(arc_rpm, &style_arc_main, LV_PART_MAIN);
-  lv_obj_set_style_arc_width(arc_rpm, HOME_ARC, LV_PART_MAIN);
   lv_obj_add_style(arc_rpm, &style_arc_indic, LV_PART_INDICATOR);
-  lv_obj_set_style_arc_width(arc_rpm, HOME_ARC, LV_PART_INDICATOR);
   lv_obj_set_style_bg_opa(arc_rpm, LV_OPA_TRANSP, LV_PART_KNOB);
   lv_obj_set_style_border_width(arc_rpm, 0, LV_PART_KNOB);
   lv_obj_add_flag(arc_rpm, LV_OBJ_FLAG_ADV_HITTEST);
-  lv_obj_align(arc_rpm, LV_ALIGN_LEFT_MID, 14, 8);
   lv_obj_add_event_cb(arc_rpm, on_arc_changed, LV_EVENT_VALUE_CHANGED, NULL);
   lv_obj_add_event_cb(arc_rpm, on_arc_changed, LV_EVENT_RELEASED, NULL);
 
-  lbl_rpm_value = lv_label_create(page);
-  lv_obj_add_style(lbl_rpm_value, &style_value, 0);
+  lv_obj_t* centre = plain_cell(left);
+  lv_obj_set_size(centre, lv_pct(100), lv_pct(100));
+  lv_obj_set_flex_flow(centre, LV_FLEX_FLOW_COLUMN);
+  lv_obj_set_flex_align(centre, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+  lbl_rpm_value = lv_label_create(centre);
   lv_label_set_text(lbl_rpm_value, "1000");
-  lv_obj_align_to(lbl_rpm_value, arc_rpm, LV_ALIGN_CENTER, 0, -6);
+  lv_obj_set_style_text_font(lbl_rpm_value, font_px(m.font_value), 0);
+  lv_obj_set_style_text_color(lbl_rpm_value, lv_color_hex(COL_ACCENT), 0);
+  lv_obj_t* caption = lv_label_create(centre);
+  lv_label_set_text(caption, "RPM");
+  lv_obj_set_style_text_font(caption, font_px(m.font_label), 0);
+  lv_obj_set_style_text_color(caption, lv_color_hex(COL_MUTED), 0);
 
-  lbl_rpm_caption = lv_label_create(page);
-  lv_obj_add_style(lbl_rpm_caption, &style_caption, 0);
-  lv_label_set_text(lbl_rpm_caption, "RPM");
-  lv_obj_align_to(lbl_rpm_caption, arc_rpm, LV_ALIGN_CENTER, 0, 16);
+  // ---- Right cell: pattern button, RPM row, actions, LEDs and link, error ----
+  lv_obj_t* right = plain_cell(page);
+  lv_obj_set_grid_cell(right, LV_GRID_ALIGN_STRETCH, 1, 1, LV_GRID_ALIGN_STRETCH, 0, 1);
+  lv_obj_set_flex_flow(right, LV_FLEX_FLOW_COLUMN);
+  lv_obj_set_flex_align(right, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
+  lv_obj_set_style_pad_row(right, m.gap, 0);
 
-  // ---- RIGHT: pattern + filter + actions ----
-  lbl_pattern = lv_label_create(page);
-  lv_obj_add_style(lbl_pattern, &style_caption, 0);
-  lv_label_set_text(lbl_pattern, "FG Electronics Signal Generator");
-  lv_obj_align(lbl_pattern, LV_ALIGN_TOP_LEFT, 120, 2);
-
-  // D15: nudged down to (232,52) to clear the relocated LED row @ (321,15).
-  dd_patterns = lv_dropdown_create(page);
   app_bus::readSaved(&s_saved);
   app_bus::readStored(&s_stored);
-  rebuild_pattern_dropdown_options(nullptr);
-  lv_dropdown_set_text(dd_patterns, s_dd_closed);
-  lv_obj_align(dd_patterns, LV_ALIGN_TOP_LEFT, 232, 52);
-  lv_obj_set_size(dd_patterns, 212, 34);
-  lv_obj_set_style_radius(dd_patterns, HOME_RADIUS, 0);
-  lv_obj_add_style(dd_patterns, &style_dropdown, LV_PART_MAIN);
-  lv_obj_t* list = lv_dropdown_get_list(dd_patterns);
-  if (list) {
-    lv_obj_add_style(list, &style_dropdown, LV_PART_MAIN);
-    // Re-tuned for the 44px bottom tab bar (no 116px keyboard overlap):
-    // the dropdown opens near y~50; cap so it clears the keyboard band.
-    lv_obj_set_height(list, 110);
+
+  // Pattern button: always the owner's playing pattern; never the row that was tapped (D6).
+  btn_pattern = lv_button_create(right);
+  lv_obj_set_size(btn_pattern, lv_pct(100), m.primary_target);
+  lv_obj_add_style(btn_pattern, &style_dropdown, 0);
+  lv_obj_set_style_pad_hor(btn_pattern, m.gap, 0);
+  lv_obj_set_style_pad_ver(btn_pattern, 0, 0);
+  lv_obj_set_style_radius(btn_pattern, m.radius, 0);
+  lv_obj_set_style_shadow_width(btn_pattern, 0, 0);
+  lv_obj_set_style_bg_color(btn_pattern, lv_color_hex(COL_SURFACE), LV_STATE_PRESSED);
+  lv_obj_add_event_cb(btn_pattern, on_pattern_clicked, LV_EVENT_CLICKED, NULL);
+  lbl_pattern = lv_label_create(btn_pattern);
+  lv_obj_set_width(lbl_pattern, lv_pct(100));
+  lv_label_set_long_mode(lbl_pattern, LV_LABEL_LONG_WRAP);   // the whole name, over two lines when long
+  lv_obj_set_style_text_align(lbl_pattern, LV_TEXT_ALIGN_CENTER, 0);
+  lv_obj_set_style_text_font(lbl_pattern, font_px(m.font_label), 0);
+  lv_obj_center(lbl_pattern);
+  refresh_pattern_button();
+
+  // RPM row: [-] [keypad] [+]. The steppers step by one per tap, by one for the first ten
+  // repeats of a hold and by ten after that (ui::stepSize).
+  lv_obj_t* rpm_row = plain_cell(right);
+  lv_obj_set_size(rpm_row, lv_pct(100), m.min_target);
+  lv_obj_set_flex_flow(rpm_row, LV_FLEX_FLOW_ROW);
+  lv_obj_set_style_pad_column(rpm_row, m.gap, 0);
+  lv_obj_t* minus = row_key(rpm_row, LV_SYMBOL_MINUS, true, m.font_body);
+  lv_obj_set_size(minus, m.min_target, m.min_target);
+  lv_obj_t* kp = row_key(rpm_row, LV_SYMBOL_KEYBOARD " RPM", false, m.font_label);
+  lv_obj_set_flex_grow(kp, 1);
+  lv_obj_set_height(kp, lv_pct(100));
+  lv_obj_add_event_cb(kp, on_rpm_key_clicked, LV_EVENT_CLICKED, NULL);
+  lv_obj_t* plus = row_key(rpm_row, LV_SYMBOL_PLUS, true, m.font_body);
+  lv_obj_set_size(plus, m.min_target, m.min_target);
+  lv_obj_t* steppers[2] = {minus, plus};
+  for (int i = 0; i < 2; ++i) {
+    void* dir = (void*)(intptr_t)(i == 0 ? -1 : 1);
+    lv_obj_add_event_cb(steppers[i], on_step_event, LV_EVENT_SHORT_CLICKED, dir);
+    lv_obj_add_event_cb(steppers[i], on_step_event, LV_EVENT_LONG_PRESSED, dir);
+    lv_obj_add_event_cb(steppers[i], on_step_event, LV_EVENT_LONG_PRESSED_REPEAT, dir);
   }
-  lv_obj_add_event_cb(dd_patterns, on_pattern_changed, LV_EVENT_VALUE_CHANGED, NULL);
-  lv_obj_add_event_cb(dd_patterns, on_pattern_open, LV_EVENT_CLICKED, NULL);
-  refresh_closed_text();
 
-  // D15: nudged to (232,90), directly below the reflowed dropdown.
-  ta_pattern_filter = lv_textarea_create(page);
-  lv_textarea_set_one_line(ta_pattern_filter, true);
-  lv_textarea_set_placeholder_text(ta_pattern_filter, "filter...");
-  lv_obj_align(ta_pattern_filter, LV_ALIGN_TOP_LEFT, 232, 90);
-  lv_obj_set_size(ta_pattern_filter, 212, 30);
-  lv_obj_add_style(ta_pattern_filter, &style_dropdown, 0);
-  lv_obj_add_event_cb(ta_pattern_filter, on_pattern_filter_changed,
-                      LV_EVENT_VALUE_CHANGED, NULL);
-  lv_obj_add_event_cb(ta_pattern_filter, on_ta_focused, LV_EVENT_FOCUSED, NULL);
-  lv_obj_add_event_cb(ta_pattern_filter, on_ta_focused, LV_EVENT_CLICKED, NULL);
-  lv_obj_add_event_cb(ta_pattern_filter, on_ta_defocused, LV_EVENT_DEFOCUSED, NULL);
-  lv_obj_add_event_cb(ta_pattern_filter, on_ta_defocused, LV_EVENT_READY, NULL);
-  lv_obj_add_event_cb(ta_pattern_filter, on_ta_defocused, LV_EVENT_CANCEL, NULL);
-
-  // INVERT @ (353,157) 95x16 + START/STOP @ (342,184) 113x30 (COMPONENT
-  // LAYOUT). Both are primary actions -> inline cyan glow (D11).
-  btn_invert = lv_btn_create(page);
-  lv_obj_align(btn_invert, LV_ALIGN_TOP_LEFT, 353, 143);
-  lv_obj_set_size(btn_invert, 95, 30);
-  lv_obj_add_style(btn_invert, &style_btn, 0);
-  lv_obj_set_style_radius(btn_invert, HOME_RADIUS, 0);
-  lv_obj_set_style_shadow_width(btn_invert, 8, 0);
-  lv_obj_set_style_shadow_color(btn_invert, lv_color_hex(COL_ACCENT), 0);
-  lv_obj_set_style_shadow_opa(btn_invert, LV_OPA_50, 0);
+  // Actions: INVERT | START/STOP
+  lv_obj_t* act_row = plain_cell(right);
+  lv_obj_set_size(act_row, lv_pct(100), m.primary_target);
+  lv_obj_set_flex_flow(act_row, LV_FLEX_FLOW_ROW);
+  lv_obj_set_style_pad_column(act_row, m.gap, 0);
+  btn_invert = row_key(act_row, "", true, m.font_label);
+  lv_obj_set_flex_grow(btn_invert, 1);
+  lv_obj_set_height(btn_invert, lv_pct(100));
   lv_obj_add_event_cb(btn_invert, on_invert_clicked, LV_EVENT_CLICKED, NULL);
-  lbl_invert = lv_label_create(btn_invert);
+  lbl_invert = lv_obj_get_child(btn_invert, 0);
   refresh_invert_label();
-  lv_obj_center(lbl_invert);
-
-  btn_run = lv_btn_create(page);
-  lv_obj_align(btn_run, LV_ALIGN_TOP_LEFT, 342, 184);
-  lv_obj_set_size(btn_run, 113, 30);
-  lv_obj_add_style(btn_run, &style_btn, 0);
-  lv_obj_set_style_radius(btn_run, HOME_RADIUS, 0);
-  lv_obj_set_style_shadow_width(btn_run, 8, 0);
-  lv_obj_set_style_shadow_color(btn_run, lv_color_hex(COL_ACCENT), 0);
-  lv_obj_set_style_shadow_opa(btn_run, LV_OPA_50, 0);
+  btn_run = row_key(act_row, s_running ? "STOP" : "START", false, m.font_body);
+  lv_obj_set_flex_grow(btn_run, 1);
+  lv_obj_set_height(btn_run, lv_pct(100));
   lv_obj_add_event_cb(btn_run, on_run_clicked, LV_EVENT_CLICKED, NULL);
-  lbl_run = lv_label_create(btn_run);
-  lv_label_set_text(lbl_run, s_running ? "STOP" : "START");
-  lv_obj_center(lbl_run);
+  lbl_run = lv_obj_get_child(btn_run, 0);
 
-  // Error label — bottom-left under the arc.
-  lbl_error = lv_label_create(page);
-  lv_obj_add_style(lbl_error, &style_caption, 0);
-  lv_label_set_text(lbl_error, "");
-  lv_obj_align(lbl_error, LV_ALIGN_BOTTOM_LEFT, 2, -2);
-  lv_obj_set_size(lbl_error, 220, 18);
-  lv_label_set_long_mode(lbl_error, LV_LABEL_LONG_DOT);
-  lv_obj_add_flag(lbl_error, LV_OBJ_FLAG_HIDDEN);
-
-  // Cycle 7: WiFi link-status line — thin caption, bottom-right under the
-  // action buttons. Shows IP/SSID/mode so the manual-IP discovery fallback
-  // physically exists. Reuses style_caption (montserrat_12, muted text).
-  lbl_link = lv_label_create(page);
+  // Channel LEDs and the link line.
+  lv_obj_t* status = plain_cell(right);
+  lv_obj_set_width(status, lv_pct(100));
+  lv_obj_set_height(status, LV_SIZE_CONTENT);
+  lv_obj_set_flex_flow(status, LV_FLEX_FLOW_ROW);
+  lv_obj_set_flex_align(status, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+  lv_obj_set_style_pad_column(status, m.gap, 0);
+  led_crank = make_led(status, COL_ACCENT, 255);
+  led_cam1  = make_led(status, COL_LED_OFF, 60);
+  led_cam2  = make_led(status, COL_LED_OFF, 60);
+  lbl_link = lv_label_create(status);
   lv_obj_add_style(lbl_link, &style_caption, 0);
+  lv_obj_set_style_text_font(lbl_link, font_px(m.font_label), 0);
   lv_label_set_text(lbl_link, "WiFi ...");
-  lv_obj_set_size(lbl_link, 230, 18);
+  lv_obj_set_flex_grow(lbl_link, 1);
   lv_label_set_long_mode(lbl_link, LV_LABEL_LONG_DOT);
   lv_obj_set_style_text_align(lbl_link, LV_TEXT_ALIGN_RIGHT, 0);
-  lv_obj_align(lbl_link, LV_ALIGN_BOTTOM_RIGHT, -2, -2);
+
+  lbl_error = lv_label_create(right);
+  lv_obj_add_style(lbl_error, &style_caption, 0);
+  lv_obj_set_style_text_font(lbl_error, font_px(m.font_label), 0);
+  lv_obj_set_width(lbl_error, lv_pct(100));
+  lv_label_set_text(lbl_error, "");
+  lv_label_set_long_mode(lbl_error, LV_LABEL_LONG_DOT);
+  lv_obj_add_flag(lbl_error, LV_OBJ_FLAG_HIDDEN);
 
   update_rpm_label(lv_arc_get_value(arc_rpm));
 }
 
-
 static void update_rpm_label(int32_t rpm) {
   if (!lbl_rpm_value) return;
   lv_label_set_text_fmt(lbl_rpm_value, "%ld", (long)rpm);
+}
+
+// The arc and the label take a value without sending it.
+static void show_rpm(int32_t rpm) {
+  if (!arc_rpm) return;
+  s_suppress_rpm_cb = true;
+  lv_arc_set_value(arc_rpm, rpm);
+  update_rpm_label(lv_arc_get_value(arc_rpm));
+  s_suppress_rpm_cb = false;
 }
 
 static void on_arc_changed(lv_event_t* e) {
@@ -253,35 +267,112 @@ static void on_arc_changed(lv_event_t* e) {
   }
 }
 
-static void on_pattern_changed(lv_event_t* e) {
-  lv_obj_t* dd = lv_event_get_target_obj(e);
-  if (s_suppress_pattern_cb) return;
-  int row = (int)lv_dropdown_get_selected(dd);
-  if (row >= (int)s_model.count) return;
+// ---- RPM keypad (D8): OK sends the value, Cancel sends nothing; the arc stays as it is ----
 
-  // A header row selects the next real row.
-  if (s_model.rows[row].kind == ui::RowKind::Header) {
-    const int next = ui::pickNextSelectable(&s_model, row);
-    if (next < 0) return;
-    s_suppress_pattern_cb = true;
-    lv_dropdown_set_selected(dd, (uint16_t)next);
-    s_suppress_pattern_cb = false;
-    row = next;
-  }
-  const ui::PickRow& r = s_model.rows[row];
-  switch (r.kind) {
-    case ui::RowKind::Builtin:    if (s_on_pattern) s_on_pattern((uint8_t)r.index); break;
-    case ui::RowKind::Registered: select_saved_row(r.index); break;
-    case ui::RowKind::Stored:     load_stored_row(r.index); break;
-    default: break;
-  }
+static void on_rpm_keypad_commit(void* ctx, int32_t v) {
+  LV_UNUSED(ctx);
+  show_rpm(v);
+  if (s_on_rpm) s_on_rpm((uint32_t)v);
 }
 
+static void on_rpm_key_clicked(lv_event_t* e) {
+  LV_UNUSED(e);
+  if (!arc_rpm) return;
+  KeypadReq r{"RPM", "RPM", lv_arc_get_min_value(arc_rpm), lv_arc_get_max_value(arc_rpm),
+              lv_arc_get_value(arc_rpm), 0, on_rpm_keypad_commit, nullptr};
+  open_keypad(r);
+}
 
-static void on_pattern_open(lv_event_t* e) {
-  lv_obj_t* dd = lv_event_get_target_obj(e);
-  lv_obj_t* list = lv_dropdown_get_list(dd);
-  if (list) lv_obj_move_foreground(list);
+// ---- Steppers (D7): LVGL's own tap / hold events and ui::stepApply; each step submits SetRpm
+// itself. A refused submit puts the arc, the label and the stepper back to the owner's RPM, with
+// no error box, so the screen never keeps a value the owner did not accept. ----
+
+static void step_restore_from_owner() {
+  app::AppState st{};
+  app_bus::readState(&st);
+  show_rpm((int32_t)st.base_rpm);
+  ui::stepBegin(&s_step, lv_arc_get_min_value(arc_rpm), lv_arc_get_max_value(arc_rpm), lv_arc_get_value(arc_rpm));
+}
+
+static void on_step_event(lv_event_t* e) {
+  if (!arc_rpm) return;
+  const int dir = (int)(intptr_t)lv_event_get_user_data(e);
+  const lv_event_code_t code = lv_event_get_code(e);
+  // A tap and the first step of a hold start from what the arc shows; a repeat continues.
+  const bool held = code == LV_EVENT_LONG_PRESSED_REPEAT;
+  if (!held) ui::stepBegin(&s_step, lv_arc_get_min_value(arc_rpm), lv_arc_get_max_value(arc_rpm), lv_arc_get_value(arc_rpm));
+  const int32_t before = s_step.value;
+  const int32_t v = ui::stepApply(&s_step, dir, held);
+  if (v == before) return;   // at a limit: nothing to send
+  app::Command c{};
+  c.type = app::CmdType::SetRpm;
+  c.u.val = v;
+  if (app_bus::submit(c, true)) show_rpm(v);
+  else step_restore_from_owner();
+}
+
+// ---- Pattern button and picker (D5, D6, D19) ----
+
+static const char* builtin_label(size_t i) {
+  const PatternRef* p = PatternLibrary::builtinByIndex(i);
+  if (!p) return "";
+  const char* f = PatternLibrary::friendlyName(p->name_key);
+  return f ? f : (p->name_key ? p->name_key : "");
+}
+
+// The only writer of the button's text: the owner's playing pattern.
+static void refresh_pattern_button() {
+  if (!lbl_pattern) return;
+  const char* stored = (s_stored.active >= 0 && s_stored.active < (int8_t)s_stored.count) ? s_stored.name[s_stored.active] : "";
+  const char* saved = (s_saved.active >= 0 && s_saved.active < (int8_t)s_saved.count) ? s_saved.entry[s_saved.active].key : "";
+  const char* built = s_have_pattern ? builtin_label(s_last_pattern) : "";
+  const char* name = ui::pickActiveName(stored, saved, built);
+  lv_label_set_text(lbl_pattern, name[0] ? name : "Select pattern");
+}
+
+// Send `key` as owned text in a command of type `t`. Any failure frees the text, reports the
+// full queue and re-reads the lists.
+static void send_owned_name(app::CmdType t, const char* key) {
+  const size_t len = strlen(key);
+  char* txt = app_bus::textAlloc(len + 1);
+  if (txt) {
+    memcpy(txt, key, len + 1);
+    app::Command c{};
+    c.type = t;
+    c.u.text = txt;
+    if (app_bus::submit(c, true)) return;
+    app_bus::textFree(txt);
+  }
+  ui_show_error("Control queue full");
+  resync_saved();
+}
+
+// Runs after the picker closed. The row arrives by value; nothing here indexes HOME's arrays.
+static void on_picked(ui::RowKind kind, int16_t builtin_index, const char* key) {
+  switch (kind) {
+    case ui::RowKind::Builtin:    if (builtin_index >= 0 && s_on_pattern) s_on_pattern((uint8_t)builtin_index); break;
+    case ui::RowKind::Registered: if (key && key[0]) send_owned_name(app::CmdType::SelectSaved, key); break;
+    case ui::RowKind::Stored:     if (key && key[0]) send_owned_name(app::CmdType::LoadStored, key); break;
+    default: break;
+  }
+  refresh_pattern_button();   // still the owner's pattern until the owner publishes another
+}
+
+static PickerCfg picker_cfg() {
+  return PickerCfg{&s_saved, &s_stored, s_have_pattern ? (int16_t)s_last_pattern : (int16_t)-1, on_picked};
+}
+
+static void on_pattern_clicked(lv_event_t* e) {
+  LV_UNUSED(e);
+  open_picker(picker_cfg());
+}
+
+// Saved or stored lists changed: one read each, then the button and an open picker follow.
+static void resync_saved() {
+  app_bus::readSaved(&s_saved);
+  app_bus::readStored(&s_stored);
+  refresh_pattern_button();
+  if (picker_is_open()) picker_refresh(picker_cfg());
 }
 
 void refresh_run_label() {
@@ -292,6 +383,11 @@ void refresh_run_label() {
 static void refresh_invert_label() {
   if (!lbl_invert) return;
   lv_label_set_text(lbl_invert, s_inverted ? "INVERT ON" : "INVERT OFF");
+  if (!btn_invert) return;
+  // ON is the filled key, OFF the outline key.
+  lv_obj_remove_style(btn_invert, &style_btn, 0);
+  lv_obj_remove_style(btn_invert, &style_btn_outline, 0);
+  lv_obj_add_style(btn_invert, s_inverted ? &style_btn : &style_btn_outline, 0);
 }
 
 static void on_run_clicked(lv_event_t* e) {
@@ -368,11 +464,8 @@ void home_apply(const ui::Updates& u) {
   }
 
   if (hasRpm && arc_rpm) {
-    s_suppress_rpm_cb = true;
-    lv_arc_set_value(arc_rpm, (int32_t)rpm);
-    update_rpm_label((int32_t)rpm);
-    s_suppress_rpm_cb = false;
-
+    show_rpm((int32_t)rpm);
+    ui::stepBegin(&s_step, lv_arc_get_min_value(arc_rpm), lv_arc_get_max_value(arc_rpm), lv_arc_get_value(arc_rpm));
     if (lbl_rpm_value) {
       lv_obj_set_style_text_color(lbl_rpm_value, lv_color_hex(COL_WARN), 0);
       s_rpm_flash_until_ms = lv_tick_get() + 600;
@@ -380,19 +473,14 @@ void home_apply(const ui::Updates& u) {
   }
 
   if (hasPattern) { s_last_pattern = pattern; s_have_pattern = true; }
-  if (hasPattern && dd_patterns) {
-    const int row = ui::pickFind(&s_model, ui::RowKind::Builtin, (int16_t)pattern);
-    if (row >= 0) {
-      s_suppress_pattern_cb = true;
-      lv_dropdown_set_selected(dd_patterns, (uint16_t)row);
-      s_suppress_pattern_cb = false;
-    }
-    refresh_closed_text();   // also when the filter hides the announced row
-  }
 
-  // Saved list or active saved pattern changed: one read, rebuild, reselect.
-  // After the built-in reselect above, so an active saved row wins.
+  // Saved list or active saved pattern changed: one read, then the button and an open picker.
+  // A built-in announcement refreshes the button and an open picker's highlight the same way.
   if (hasSaved) resync_saved();
+  else if (hasPattern) {
+    refresh_pattern_button();
+    if (picker_is_open()) picker_refresh(picker_cfg());
+  }
 
   if (hasRunning) {
     s_suppress_run_cb = true;
@@ -424,110 +512,6 @@ void home_apply(const ui::Updates& u) {
     lv_obj_set_style_text_color(lbl_rpm_value, lv_color_hex(COL_ACCENT), 0);
     s_rpm_flash_until_ms = 0;
   }
-}
-
-// =====================================================
-// Pattern dropdown on PickerModel
-// =====================================================
-
-static const char* builtin_label(size_t i) {
-  const PatternRef* p = PatternLibrary::builtinByIndex(i);
-  if (!p) return "";
-  const char* f = PatternLibrary::friendlyName(p->name_key);
-  return f ? f : (p->name_key ? p->name_key : "");
-}
-
-// The only writer of the closed-box text. LVGL does not repaint a dropdown whose text pointer is
-// unchanged, so the box is invalidated every time.
-static void refresh_closed_text() {
-  const char* stored = (s_stored.active >= 0 && s_stored.active < (int8_t)s_stored.count) ? s_stored.name[s_stored.active] : "";
-  const char* saved = (s_saved.active >= 0 && s_saved.active < (int8_t)s_saved.count) ? s_saved.entry[s_saved.active].key : "";
-  const char* built = s_have_pattern ? builtin_label(s_last_pattern) : "";
-  snprintf(s_dd_closed, sizeof s_dd_closed, "%s", ui::pickActiveName(stored, saved, built));
-  if (dd_patterns) lv_obj_invalidate(dd_patterns);
-}
-
-static void rebuild_pattern_dropdown_options(const char* filter) {
-  if (!dd_patterns) return;
-  static char opts[4096];
-  const char* titles[5] = { s_stored.full ? "SAVED (more on device)" : "SAVED",
-                            "Distributor", "Missing-tooth", "Crank+Cam", "Angular OEM" };
-  size_t n = 0;
-  for (int k = 0; k < (int)s_saved.count && k < (int)app::kSavedMax && n < kPickItemsCap; ++k)
-    s_items[n++] = ui::PickItem{0, ui::RowKind::Registered, (int16_t)k, s_saved.entry[k].key, nullptr};
-  for (int k = 0; k < (int)s_stored.count && k < (int)app::kStoredMax && n < kPickItemsCap; ++k)
-    s_items[n++] = ui::PickItem{0, ui::RowKind::Stored, (int16_t)k, s_stored.name[k], nullptr};
-  const size_t bn = PatternLibrary::builtinCount();
-  for (size_t i = 0; i < bn && n < kPickItemsCap; ++i) {
-    const PatternRef* p = PatternLibrary::builtinByIndex(i);
-    if (!p) continue;
-    const char* friendly = PatternLibrary::friendlyName(p->name_key);
-    const char* label = friendly ? friendly : p->name_key;
-    if (!label) continue;
-    s_items[n++] = ui::PickItem{ui::pickBuiltinSection(p->name_key, p->channel_mask), ui::RowKind::Builtin,
-                                (int16_t)i, label, p->name_key};
-  }
-  ui::pickBuild(&s_model, s_items, n, titles, 5, filter);
-  ui::pickOptions(&s_model, titles, opts, sizeof opts);
-  lv_dropdown_set_options(dd_patterns, opts);
-}
-
-static void on_pattern_filter_changed(lv_event_t* e) {
-  lv_obj_t* ta = lv_event_get_target_obj(e);
-  const char* txt = lv_textarea_get_text(ta);
-  strncpy(s_pattern_filter, txt ? txt : "", sizeof(s_pattern_filter) - 1);
-  s_pattern_filter[sizeof(s_pattern_filter) - 1] = '\0';
-  rebuild_pattern_dropdown_options(s_pattern_filter);
-}
-
-// Row that shows the current pattern: the active stored source, else the active saved entry,
-// else the last built-in the owner announced; -1 when the filter hides it.
-static int current_pattern_row() {
-  if (s_stored.active >= 0 && s_stored.active < (int8_t)s_stored.count)
-    return ui::pickFind(&s_model, ui::RowKind::Stored, s_stored.active);
-  if (s_saved.active >= 0 && s_saved.active < (int8_t)s_saved.count)
-    return ui::pickFind(&s_model, ui::RowKind::Registered, s_saved.active);
-  if (!s_have_pattern) return -1;   // nothing announced yet: the list stays at its top
-  return ui::pickFind(&s_model, ui::RowKind::Builtin, (int16_t)s_last_pattern);
-}
-
-static void resync_saved() {
-  app_bus::readSaved(&s_saved);
-  app_bus::readStored(&s_stored);
-  if (!dd_patterns) return;
-  s_suppress_pattern_cb = true;
-  rebuild_pattern_dropdown_options(s_pattern_filter);
-  const int row = current_pattern_row();
-  if (row >= 0) lv_dropdown_set_selected(dd_patterns, (uint16_t)row);
-  s_suppress_pattern_cb = false;
-  refresh_closed_text();
-}
-
-// Send `key` as owned text in a command of type `t`. Any failure frees the text, reports the
-// full queue and restores the list.
-static void send_owned_name(app::CmdType t, const char* key) {
-  const size_t len = strlen(key);
-  char* txt = app_bus::textAlloc(len + 1);
-  if (txt) {
-    memcpy(txt, key, len + 1);
-    app::Command c{};
-    c.type = t;
-    c.u.text = txt;
-    if (app_bus::submit(c, true)) return;
-    app_bus::textFree(txt);
-  }
-  ui_show_error("Control queue full");
-  resync_saved();
-}
-
-static void select_saved_row(int k) {
-  if (k < 0 || k >= (int)s_saved.count || k >= (int)app::kSavedMax) return;
-  send_owned_name(app::CmdType::SelectSaved, s_saved.entry[k].key);
-}
-
-static void load_stored_row(int k) {
-  if (k < 0 || k >= (int)s_stored.count || k >= (int)app::kStoredMax) return;
-  send_owned_name(app::CmdType::LoadStored, s_stored.name[k]);
 }
 
 }  // namespace uiint

@@ -5,7 +5,10 @@
 #include <stdint.h>
 
 #include "Metrics.h"
+#include "PickerModel.h"
 #include "Registry.h"
+
+namespace app { struct SavedList; struct StoredList; }
 
 // =====================================================
 // Unified cyan-accent HUD palette (Implementation-5, D11).
@@ -24,16 +27,6 @@
 namespace uiint {
 
 static constexpr bool kArcReverse = false;
-
-// Main-screen pane constants of the 480x272 layout (the screen size itself is s_screen_w/h).
-static constexpr int LEFT_X = 8;
-static constexpr int LEFT_Y = 32;
-static constexpr int LEFT_W = 224;
-static constexpr int LEFT_H = 224;
-static constexpr int RIGHT_X = 240;
-static constexpr int RIGHT_Y = 12;
-static constexpr int RIGHT_W = 232;
-static constexpr int RIGHT_H = 252;
 
 // ---- State owned by the shell (ui_shell.cpp) ----
 extern lv_obj_t* screen_main;
@@ -103,6 +96,23 @@ void kb_show_for(lv_obj_t* ta);
 void kb_hide();
 void on_ta_focused(lv_event_t* e);
 void on_ta_defocused(lv_event_t* e);
+
+// ---- Pattern picker (ui_picker.cpp): full-screen modal opened from HOME (plan 19 D5, D19, D20) ----
+// The picker copies every name it shows out of the two lists at open and at each picker_refresh,
+// so a row is identified by value (kind, built-in index, name), never by an index into HOME's
+// arrays. `on_pick` runs after the picker is closed; `key` is the picker's copy of the tapped
+// name for Registered and Stored rows, "" for built-in rows (`builtin_index` is the library index
+// there, -1 otherwise). `builtin_active` is the announced built-in, -1 when none.
+struct PickerCfg {
+  const app::SavedList*  saved;
+  const app::StoredList* stored;
+  int16_t builtin_active;
+  void (*on_pick)(ui::RowKind kind, int16_t builtin_index, const char* key);
+};
+void open_picker(const PickerCfg& cfg);
+void picker_refresh(const PickerCfg& cfg);   // rebuilds the shown section in place; no-op when closed
+void close_picker();                         // kb_hide(), release wait, then delete
+bool picker_is_open();
 
 // ---- HOME (screen_home.cpp) ----
 void refresh_run_label();
