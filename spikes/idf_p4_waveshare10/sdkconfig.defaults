@@ -1,0 +1,30 @@
+# Cycle 19 Track P, P4 spike: Waveshare ESP32-P4-WIFI6-Touch-LCD-10.1 (chip rev v1.3).
+# Plan 19 rev 2 sections 5.3, 5.4. Every symbol checked against the ESP-IDF v6.0.2 Kconfig files
+# and those of the downloaded components; the generated sdkconfig is the proof (row P.4).
+CONFIG_IDF_TARGET="esp32p4"
+
+# Silicon group: chip v1.3 is below v3.0 (F7). Generated: REV_MIN_FULL=100, REV_MAX_FULL=199.
+CONFIG_ESP32P4_SELECTS_REV_LESS_V3=y
+CONFIG_ESP32P4_REV_MIN_100=y
+
+# 32 MB NOR flash; IDF default partition table (factory app 1 MiB, F20, D27).
+CONFIG_ESPTOOLPY_FLASHSIZE_32MB=y
+CONFIG_PARTITION_TABLE_SINGLE_APP=y
+
+# In-package PSRAM, hex mode, 200 MHz (F13, as the IDF MIPI-DSI example).
+CONFIG_SPIRAM=y
+CONFIG_SPIRAM_MODE_HEX=y
+CONFIG_SPIRAM_SPEED_200M=y
+
+# Console on UART0, the board's USB-UART bridge (A-P5).
+CONFIG_ESP_CONSOLE_UART_DEFAULT=y
+
+CONFIG_FREERTOS_HZ=1000
+
+# LVGL (lvgl/lvgl Kconfig): RGB565, Montserrat 14 and 28.
+CONFIG_LV_COLOR_DEPTH_16=y
+CONFIG_LV_FONT_MONTSERRAT_14=y
+CONFIG_LV_FONT_MONTSERRAT_28=y
+CONFIG_LV_FONT_DEFAULT_MONTSERRAT_14=y
+# LVGL pool as include/lv_conf.h after cycle 19 U0 (96 KiB).
+CONFIG_LV_MEM_SIZE_KILOBYTES=96

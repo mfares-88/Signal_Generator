@@ -18,3 +18,8 @@ captures/**/*.elf
 # Studio (cycle 18)
 studio/test-results/
 studio/playwright-report/
+spikes/*/build/
+spikes/*/managed_components/
+spikes/*/sdkconfig
+spikes/*/sdkconfig.old
+spikes/.out/

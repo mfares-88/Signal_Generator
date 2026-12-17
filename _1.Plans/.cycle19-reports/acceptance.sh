@@ -69,7 +69,11 @@ RE_P4_SIGNAL='^[[:space:]]*#[[:space:]]*define[[:space:]]+PIN_[A-Z0-9_]+[[:space
 RE_MAINTREE_INC='#[[:space:]]*include[[:space:]]*[<"]([./]*/)?(core|ports|lib|src|boards|include|contracts|sim)/'
 # Rev 2 (board M4): a build or configuration file of a spike that reaches out of spikes/.
 RE_BUILDESC='\.\./\.\.|/home/|\$ENV\{'
-RE_BUILDESC_OK='^[^:]*:[0-9]+:CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="\.\./\.\./partitions_signalgen\.csv"[[:space:]]*$'
+RE_OK_CSV='^[^:]*:[0-9]+:CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="\.\./\.\./partitions_signalgen\.csv"[[:space:]]*$'
+# Architect ruling (plan 19 section 17, P.7-R1): the standard ESP-IDF project line points into the
+# IDF install, not the main tree. Exempt only as a whole line of a spike's top-level CMakeLists.txt.
+RE_OK_IDF='^spikes/[^/:]+/CMakeLists\.txt:[0-9]+:include\(\$ENV\{IDF_PATH\}/tools/cmake/project\.cmake\)[[:space:]]*$'
+RE_BUILDESC_OK="$RE_OK_CSV|$RE_OK_IDF"
 # Gate file lists (plan 7), for row O.1.
 OK_U0='^include/lv_conf\.h$'
 OK_UI='^(lib/ui_lvgl/(ui_widgets\.cpp|ui_internal\.h|ui_keypad\.cpp|ui_picker\.cpp|screens_base/screen_(sweep|home|wave)\.cpp)|sim/lvgl/(scenarios/[^/]+|scenarios\.h|audit_baseline\.txt|harness\.(h|cpp)|fake_bus\.(h|cpp))|boards/host_sim/[^/]+)$'
@@ -86,6 +90,7 @@ nocomment() { sed -E 's@//.*$@@; s@/\*.*\*/@@g' "$@"; }           # C/C++ line c
 nopct() { sed -E 's/(lv_pct|LV_PCT|LV_GRID_FR)\([0-9]+\)/PCT/g; s/\b[0-9][[:space:]]*\*[[:space:]]*([A-Za-z_])/\1/g'; }
 # ../../common/ is the spikes' own shared directory when written in a main/ component file.
 cfg_esc() { sed -E 's@(^|[^./])\.\./\.\./common/@\1COMMON/@g' | grep -E "$RE_BUILDESC"; }
+esc_lines() { grep -n '' "$1" | cfg_esc | sed "s|^|$2:|" | grep -vE "$RE_BUILDESC_OK"; }  # <file> <shown name>: lines that leave spikes/, minus the two allowed lines
 hits() { nocomment "$1" 2>/dev/null | nopct | grep -cE "$2"; }      # <file> <regex>: matching code lines (0 when the file is absent)
 grid_lits() { # <file>: grid descriptor arrays that hold a bare number
   nocomment "$1" 2>/dev/null | tr '\n' ' ' | grep -oE '[A-Za-z_0-9]*dsc[A-Za-z_0-9]*\[[^]]*\][[:space:]]*=[[:space:]]*\{[^}]*\}' | nopct | grep -cE "$RE_GRIDLIT"; }
@@ -217,7 +222,8 @@ case "$id" in
          else echo "NO-ARTIFACT $f"; over=$((over+1)); fi; done
        echo "over_or_missing=$over" ;;
   P.7) { for f in $(spike_src $SP); do grep -nE "$RE_MAINTREE_INC" "$f" | sed "s|^|$f:|"; done; } | wc -l | sed 's/^/main_tree_includes=/'
-       { for f in $(spike_cfg $SP); do grep -n '' "$f" | cfg_esc | sed "s|^|$f:|"; done; } | grep -vE "$RE_BUILDESC_OK" | wc -l | sed 's/^/build_escapes=/'
+       { for f in $(spike_cfg $SP); do esc_lines "$f" "$f"; done; } | wc -l | sed 's/^/build_escapes=/'
+       { for f in $(spike_cfg $SP); do grep -n '' "$f" | sed "s|^|$f:|" | grep -E "$RE_OK_IDF"; done; } | wc -l | sed 's/^/idf_project_includes=/'
        grep -rnE '\bspikes/' platformio.ini tools/run_pipeline.sh $SIM/CMakeLists.txt $SIM/run_sim.sh test/native_tests.manifest 2>/dev/null | wc -l | sed 's/^/refs_from_main_tree=/'
        { for f in $(spike_src $SP); do case "$f" in */spike_pins.h) ;; *) nocomment "$f" | grep -nE "$RE_GPIOLIT|$RE_PINDEF" | sed "s|^|$f:|" ;; esac; done; } | wc -l | sed 's/^/gpio_outside_pins=/'
        { for f in $(spike_src $SP); do nocomment "$f" | grep -nE "$RE_GPIOFIELD" | sed "s|^|$f:|"; done; } | wc -l | sed 's/^/gpio_field_literals=/'
@@ -290,6 +296,13 @@ case "$id" in
     eqv esc.deeper "$(printf '%s\n' 'set(X "../../../common/x.c")' 'set(Y ../../commonx/y.c)' | cfg_esc | wc -l)" 2
     ctl esc.ok.csv      "$RE_BUILDESC_OK" 'spikes/idf_s3_jc4827w543/sdkconfig.defaults:5:CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="../../partitions_signalgen.csv"'
     neg esc.ok.other    "$RE_BUILDESC_OK" 'spikes/idf_s3_jc4827w543/CMakeLists.txt:3:set(EXTRA_COMPONENT_DIRS ../../lib/ui_model)'
+    ctl esc.ok.idf      "$RE_BUILDESC_OK" 'spikes/idf_s3_jc4827w543/CMakeLists.txt:4:include($ENV{IDF_PATH}/tools/cmake/project.cmake)'
+    neg esc.idf.home    "$RE_BUILDESC_OK" 'spikes/idf_s3_jc4827w543/CMakeLists.txt:4:include($ENV{HOME}/project/core/x.cmake)'
+    neg esc.idf.tail    "$RE_BUILDESC_OK" 'spikes/idf_s3_jc4827w543/CMakeLists.txt:4:include($ENV{IDF_PATH}/tools/cmake/project.cmake) # ../../lib'
+    neg esc.idf.up      "$RE_BUILDESC_OK" 'spikes/idf_s3_jc4827w543/CMakeLists.txt:6:set(EXTRA_COMPONENT_DIRS $ENV{IDF_PATH}/../../lib/ui_model)'
+    neg esc.idf.other   "$RE_BUILDESC_OK" 'spikes/idf_s3_jc4827w543/CMakeLists.txt:6:include($ENV{IDF_PATH}/tools/cmake/other.cmake)'
+    neg esc.idf.nested  "$RE_BUILDESC_OK" 'spikes/idf_s3_jc4827w543/main/CMakeLists.txt:2:include($ENV{IDF_PATH}/tools/cmake/project.cmake)'
+    neg esc.idf.yml     "$RE_BUILDESC_OK" 'spikes/idf_s3_jc4827w543/main/idf_component.yml:2:include($ENV{IDF_PATH}/tools/cmake/project.cmake)'
     ctl px.lit          "$RE_PXLIT19" '  lv_obj_set_size(o, 120, 40);'
     ctl px.table        "$RE_PXLIT19" '  lv_table_set_column_width(t, 0, 464);'
     neg px.metric       "$RE_PXLIT19" '  lv_obj_set_height(o, m.primary_target);'
@@ -311,6 +324,13 @@ case "$id" in
     eqv dim.metric "$(hits "$t" "$RE_DIMLIT")" 0
     printf '  const int cw = (int)s_screen_w - 2 * 8;\n  const int ch = 144;\n' > "$t"
     eqv dim.literal "$(hits "$t" "$RE_DIMLIT")" 2
+    # the whole P.7 path: the two allowed lines are not counted, every other escape still is
+    printf '%s\n' 'cmake_minimum_required(VERSION 3.22)' 'include($ENV{IDF_PATH}/tools/cmake/project.cmake)' 'project(x)' > "$t"
+    eqv esc.path.clean "$(esc_lines "$t" spikes/idf_x/CMakeLists.txt | wc -l)" 0
+    printf '%s\n' 'include($ENV{IDF_PATH}/tools/cmake/project.cmake)' 'set(A $ENV{HOME}/proj/core)' 'set(EXTRA_COMPONENT_DIRS ../../lib/ui_model)' \
+      'include($ENV{IDF_PATH}/tools/cmake/project.cmake) # x' 'set(B $ENV{IDF_PATH}/../../include)' 'set(C "../../common/spike_screen.c")' > "$t"
+    eqv esc.path.counted "$(esc_lines "$t" spikes/idf_x/CMakeLists.txt | wc -l)" 4
+    eqv esc.path.nested "$(esc_lines "$t" spikes/idf_x/main/CMakeLists.txt | wc -l)" 5
     rm -f "$t"
     echo "selftest pass=$pass fail=$fail"; [ "$fail" = 0 ] ;;
 

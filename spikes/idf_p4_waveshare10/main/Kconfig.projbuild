@@ -1,0 +1,25 @@
+# Cycle 19 Track P, P4 spike (plan 19 rev 2 section 5.9). SPIKE_DSI_MODE is added in P2, from the
+# downloaded esp_lvgl_port source.
+menu "Signal generator spike (P4)"
+
+    choice SPIKE_ROTATION_CHOICE
+        prompt "Display rotation (software, in the LVGL port)"
+        default SPIKE_ROTATION_90
+        help
+            The JD9365 panel is 800x1280 portrait. 90 and 270 give 1280x800 landscape.
+
+        config SPIKE_ROTATION_0
+            bool "0 (native portrait)"
+        config SPIKE_ROTATION_90
+            bool "90 (landscape)"
+        config SPIKE_ROTATION_270
+            bool "270 (landscape, other long edge up)"
+    endchoice
+
+    config SPIKE_ROTATION
+        int
+        default 0 if SPIKE_ROTATION_0
+        default 90 if SPIKE_ROTATION_90
+        default 270 if SPIKE_ROTATION_270
+
+endmenu
