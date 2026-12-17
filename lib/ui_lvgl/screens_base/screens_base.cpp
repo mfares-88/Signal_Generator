@@ -20,4 +20,6 @@ void ui_base_register() {
                                 ScreenKind::Page, compact, nullptr, uiint::sweep_open, nullptr});
   ui::registerScreen(ScreenDesc{"wave", "WAVEFORM", LV_SYMBOL_IMAGE, "Live 3-lane scope",
                                 ScreenKind::Page, compact, nullptr, uiint::wave_open, nullptr});
+  ui::registerScreen(ScreenDesc{"wifi", "WIFI", LV_SYMBOL_WIFI, "Network and password",
+                                ScreenKind::Page, compact, nullptr, uiint::wifi_open, nullptr});
 }

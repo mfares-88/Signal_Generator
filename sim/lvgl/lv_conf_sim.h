@@ -5,6 +5,8 @@
 #include "../../include/lv_conf.h"
 #undef LV_USE_OS
 #define LV_USE_OS LV_OS_NONE
+#undef LV_USE_QRCODE
+#define LV_USE_QRCODE 1
 #undef LV_BUILD_EXAMPLES
 #define LV_BUILD_EXAMPLES 0
 // An LVGL assertion aborts the run (the device handler halts in a loop).

@@ -149,6 +149,11 @@ void audit_all_screens() {
   wait(150);
   checkpoint("wave_cursors_on");
   closePage();
+  tapText("WIFI");
+  wait(150);
+  setPageName("wifi");
+  checkpoint("wifi");
+  closePage();
   tapText("HOME");
   wait(100);
   checkpoint("home_again");
@@ -1126,13 +1131,576 @@ void wave_flush_area() {
 }
 }  // namespace
 
+
+// ---------------------------------------------------------------------------------------------
+// WIFI page (cycle 20 gate W2, plan 20 §6.10 and §20.3.7). The scenario plays the owner and the
+// WiFi task: it sets the link report and the scan result, the page reads them like the device does.
+// ---------------------------------------------------------------------------------------------
+app::LinkState& wl() { return fakebus::world().link; }
+app::LinkReport& wr() { return fakebus::world().link.r; }
+
+void publishWait() { fakebus::linkPublish(); wait(400); }
+void ownerDone(app::NetErr e) { fakebus::netDone(e); wait(400); }
+
+void setSta() {
+  app::LinkReport& r = wr();
+  r.mode = app::LinkMode::Sta; r.ap_on = 0; r.sta_saved = 1; r.fallback = app::FallbackReason::None;
+  snprintf(r.sta_ssid, sizeof r.sta_ssid, "Workshop-5G");
+  snprintf(r.sta_ip, sizeof r.sta_ip, "192.168.1.57");
+  r.ap_ip[0] = '\0';
+  r.rssi = -52;
+}
+void setFallback(app::FallbackReason why, uint16_t retry_s, uint8_t clients) {
+  app::LinkReport& r = wr();
+  r.mode = app::LinkMode::Fallback; r.ap_on = 1; r.sta_saved = 1; r.fallback = why; r.retry_s = retry_s;
+  r.ap_clients = clients; r.sta_ip[0] = '\0';
+  snprintf(r.sta_ssid, sizeof r.sta_ssid, "Workshop-5G");
+}
+
+bool labelHas(const char* sub) {
+  for (lv_obj_t* o : shownObjects(findRoot()))
+    if (!strcmp(clsName(o), "label") && strstr(lv_label_get_text(o), sub)) return true;
+  return false;
+}
+bool hasQr() {
+  for (lv_obj_t* o : shownObjects(findRoot()))
+    if (lv_obj_check_type(o, &lv_qrcode_class)) return true;
+  return false;
+}
+// The button whose label reads exactly `text`.
+lv_obj_t* wifiBtn(const char* text) {
+  for (const Target& t : collectTargets(findRoot()))
+    if (t.cls == "btn" && t.text == text) return t.obj;
+  return nullptr;
+}
+bool btnOn(const char* text) {
+  lv_obj_t* b = wifiBtn(text);
+  return b && !lv_obj_has_state(b, LV_STATE_DISABLED) && lv_obj_get_style_opa(b, LV_PART_MAIN) == LV_OPA_COVER;   // a dimmed button counts as off
+}
+// Buttons other than Back on the shown page.
+int actionButtons() {
+  int n = 0;
+  for (const Target& t : collectTargets(findRoot()))
+    if (t.cls == "btn" && t.text.find("Back") == std::string::npos) ++n;
+  return n;
+}
+// Letters typed on the shared keyboard, one tap each.
+void typeLetters(const char* s) {
+  for (const char* p = s; *p; ++p) { char k[2] = {*p, 0}; tapText(k); }
+  wait(100);
+}
+void closeKeyboard() { tapText(LV_SYMBOL_OK); wait(450); }   // long enough for the state transitions to end
+void setScan(int n, uint8_t seq) {
+  static const char* const names[] = {"Workshop-5G", "HomeNet-2G", "Cafe Guest", "Neighbour_with_a_very_long_name_32c",
+                                      "TP-Link_A1B2", "Office", "Garage", "iPhone"};
+  app::NetScan& s = fakebus::world().scan;
+  memset(&s, 0, sizeof s);
+  s.seq = seq; s.count = (uint8_t)n;
+  for (int i = 0; i < n && i < (int)app::kNetScanMax; ++i) {
+    snprintf(s.nets[i].ssid, sizeof s.nets[i].ssid, "%s", names[i]);
+    s.nets[i].rssi = (int8_t)(-40 - 6 * i);
+    s.nets[i].secured = (uint8_t)(i != 6);   // "Garage" is open
+  }
+  s.generation = wl().generation + 1;
+}
+
+void wifi_page_ap() {
+  openPage("wifi", "WIFI");
+  checkpoint("wifi_ap");
+  expectText("ap_no_network_saved", "No network saved");
+  expectTrue("ap_password_shown", labelHas("Password sim0-sim0-sim0"), "the SoftAP password is not on the page");
+  expectTrue("wifi_qr_only_in_ap", hasQr(), "no QR code in Ap mode");
+  expectTrue("wifi_lan_open_notice", labelHas("Open on this network: any device on it can control the outputs"),
+             "no LAN-open notice");
+  expectTrue("ap_forget_hidden", wifiBtn("FORGET") == nullptr, "FORGET shown with no saved network");
+  expectTrue("ap_actions", btnOn("JOIN NETWORK") && btnOn("NEW PASSWORD") && btnOn("SET PASSWORD"), "an action is missing or disabled");
+  wr().ap_pass_saved = 0;
+  publishWait();
+  checkpoint("wifi_ap_pass_unsaved");
+  expectTrue("ap_pass_not_saved", labelHas("(not saved)"), "no 'not saved' mark");
+  wr().ap_clients = 2;
+  publishWait();
+  expectTrue("ap_clients", labelHas("clients 2"), "no client count");
+  expectNoCmd("ap_no_cmd");
+  closePage();
+}
+
+void wifi_page_sta() {
+  setSta();
+  fakebus::linkPublish();
+  openPage("wifi", "WIFI");
+  checkpoint("wifi_sta");
+  expectText("sta_connected", "Connected to Workshop-5G");
+  expectTrue("sta_ip", labelHas("IP 192.168.1.57"), "no station IP");
+  expectTrue("sta_host", labelHas("siggen.local"), "no host name");
+  expectTrue("sta_softap_off", labelHas("SoftAP off"), "no SoftAP-off line");
+  expectTrue("wifi_qr_only_in_ap", !hasQr(), "a QR code shows in Sta mode");
+  expectTrue("wifi_lan_open_notice", labelHas("Open on this network: any device on it can control the outputs"),
+             "no LAN-open notice in Sta mode");
+  expectTrue("sta_forget_shown", btnOn("FORGET"), "FORGET is missing with a saved network");
+  expectTrue("sta_no_retry", wifiBtn("RETRY NOW") == nullptr, "RETRY NOW outside Fallback");
+  closePage();
+}
+
+void wifi_page_fallback() {
+  setFallback(app::FallbackReason::NoNetwork, 25, 0);
+  fakebus::linkPublish();
+  openPage("wifi", "WIFI");
+  checkpoint("wifi_fallback");
+  expectTrue("wifi_fallback_reason_text", labelHas("Workshop-5G not found"), "no reason text");
+  expectTrue("fallback_next_try", labelHas("next try in 25 s"), "no retry countdown");
+  expectTrue("fallback_softap_block", labelHas("SoftAP SignalGen-5A3C") && labelHas("Password sim0-sim0-sim0"), "no SoftAP block");
+  expectTrue("wifi_qr_only_in_ap", hasQr(), "no QR code in Fallback");
+  expectTrue("fallback_retry_shown", btnOn("RETRY NOW") && btnOn("FORGET"), "RETRY NOW or FORGET missing");
+  struct { app::FallbackReason why; const char* text; } const reasons[] = {
+    {app::FallbackReason::AuthFailed, "Workshop-5G: wrong password"},
+    {app::FallbackReason::JoinTimeout, "Workshop-5G: no answer"},
+    {app::FallbackReason::LinkLost, "Workshop-5G: link lost"}};
+  for (const auto& rs : reasons) {
+    wr().fallback = rs.why;
+    publishWait();
+    expectTrue("wifi_fallback_reason_text", labelHas(rs.text), rs.text);
+  }
+  wr().retry_s = 65535;
+  wr().ap_clients = 1;
+  publishWait();
+  checkpoint("wifi_fallback_postponed");
+  expectTrue("fallback_postponed", labelHas("waiting: a phone is connected"), "no postponed text");
+  expectTrue("fallback_clients", labelHas("clients 1"), "no client count");
+  expectNoCmd("fallback_no_cmd");
+  closePage();
+}
+
+void wifi_retry_now() {
+  setFallback(app::FallbackReason::NoNetwork, 25, 0);
+  fakebus::linkPublish();
+  openPage("wifi", "WIFI");
+  tapText("RETRY NOW");
+  wait(100);
+  expectCmd("retry_sent", "NetRetry");
+  expectNoCmd("wifi_one_command_per_tap");
+  wait(400);
+  checkpoint("wifi_retry_working");
+  expectTrue("retry_working", labelHas("Working..."), "no progress line");
+  expectTrue("retry_buttons_off", !btnOn("RETRY NOW") && !btnOn("JOIN NETWORK"), "a button is enabled while busy");
+  setSta();
+  ownerDone(app::NetErr::None);
+  checkpoint("wifi_retry_done");
+  expectText("retry_now_sta", "Connected to Workshop-5G");
+  expectTrue("retry_buttons_on", btnOn("JOIN NETWORK"), "buttons stay disabled after the result");
+  closePage();
+}
+
+void wifi_unavailable() {
+  wr().mode = app::LinkMode::Unavailable; wr().ap_on = 0;
+  fakebus::linkPublish();
+  openPage("wifi", "WIFI");
+  checkpoint("wifi_unavailable");
+  expectText("unavailable_text", "WiFi off (no PSRAM)");
+  expectTrue("wifi_unavailable_no_buttons", actionButtons() == 0, "a button shows with WiFi unavailable");
+  expectTrue("unavailable_no_qr", !hasQr(), "a QR code shows with WiFi unavailable");
+  closePage();
+}
+
+void wifi_starting() {
+  wr().mode = app::LinkMode::Off; wr().ap_on = 0;
+  fakebus::linkPublish();
+  openPage("wifi", "WIFI");
+  checkpoint("wifi_starting");
+  expectText("starting_text", "Starting...");
+  expectTrue("starting_no_buttons", actionButtons() == 0, "a button shows before the first report");
+  wr().mode = app::LinkMode::Ap; wr().ap_on = 1;
+  publishWait();
+  expectText("starting_then_ap", "No network saved");
+  closePage();
+}
+
+void wifi_ap_pass_new() {
+  openPage("wifi", "WIFI");
+  tapText("NEW PASSWORD");
+  wait(100);
+  expectNoCmd("confirm_no_cmd_yet");
+  wait(400);
+  checkpoint("wifi_ap_pass_new_confirm");
+  expectText("confirm_text", "Devices on SignalGen-5A3C will be disconnected. A new random password replaces the current one.");
+  tapText("CANCEL");
+  wait(100);
+  expectNoCmd("cancel_no_cmd");
+  tapText("NEW PASSWORD");
+  wait(100);
+  tapText("OK");
+  wait(100);
+  expectCmd("new_pass_sent", "NetApPassNew");
+  expectNoCmd("wifi_one_command_per_tap");
+  wait(400);
+  checkpoint("wifi_ap_pass_new_working");
+  snprintf(wr().ap_pass, sizeof wr().ap_pass, "k7m2-q9xd-h4tw");
+  ownerDone(app::NetErr::None);
+  checkpoint("wifi_ap_pass_new_done");
+  expectTrue("new_pass_shown", labelHas("Password k7m2-q9xd-h4tw"), "the new password is not shown");
+  closePage();
+}
+
+void wifi_ap_pass_set() {
+  openPage("wifi", "WIFI");
+  tapText("SET PASSWORD");
+  wait(150);
+  checkpoint("wifi_ap_pass_set_keyboard");
+  typeLetters("abcdefgh");
+  closeKeyboard();
+  checkpoint("wifi_ap_pass_set_typed");
+  expectTrue("set_ok_enabled", btnOn("OK"), "OK is disabled for a valid password");
+  tapText("OK");
+  wait(100);
+  expectCmd("set_pass_sent", "NetApPassSet abcdefgh");
+  expectNoCmd("wifi_one_command_per_tap");
+  wait(400);
+  checkpoint("wifi_ap_pass_set_working");
+  snprintf(wr().ap_pass, sizeof wr().ap_pass, "abcdefgh");
+  ownerDone(app::NetErr::None);
+  checkpoint("wifi_ap_pass_set_done");
+  expectTrue("set_pass_shown", labelHas("Password abcdefgh"), "the new password is not shown");
+
+  // The typed text is overwritten when the view closes (plan §6.10). 40 characters: the bytes past
+  // the allocator's own header words of the freed buffers must be zero, not the typed text.
+  tapText("SET PASSWORD");
+  wait(150);
+  closeKeyboard();
+  lv_obj_t* ta = findObj("textarea", 0);
+  const char* typed = "abcdefghijklmnopqrstuvwxyzabcdefghijklmn";
+  expectTrue("typed_area", ta != nullptr, "no text area");
+  if (ta) {
+    lv_textarea_set_text(ta, typed);
+    tapText("SHOW");
+    wait(100);
+    wait(400);
+  checkpoint("wifi_ap_pass_set_shown");
+    const char* pwd = lv_textarea_get_text(ta);
+    const char* shown = lv_label_get_text(lv_textarea_get_label(ta));
+    expectTrue("typed_in_area", pwd && !strcmp(pwd, typed) && shown && !strcmp(shown, typed),
+               (std::string("area holds '") + (pwd ? pwd : "null") + "' / '" + (shown ? shown : "null") + "'").c_str());
+    const size_t n = strlen(typed), from = 24;
+    tapText("Back");
+    wait(150);
+    setPageName("wifi");
+    bool clean = true;
+    for (size_t i = from; i < n; ++i) {
+      if (pwd[i] == typed[i] || shown[i] == typed[i]) clean = false;
+    }
+    expectTrue("wifi_pass_cleared_on_close", clean, "typed characters survive in the freed buffers");
+  }
+  closePage();
+}
+
+void wifi_ap_pass_invalid() {
+  openPage("wifi", "WIFI");
+  tapText("SET PASSWORD");
+  wait(150);
+  typeLetters("abc");
+  closeKeyboard();
+  checkpoint("wifi_ap_pass_invalid");
+  expectTrue("invalid_ok_disabled", !btnOn("OK"), "OK is enabled for a 3-character password");
+  tapText("OK");
+  wait(100);
+  expectNoCmd("wifi_invalid_pass_no_command");
+  tapObj("textarea", 0);
+  wait(100);
+  typeLetters("defgh");
+  closeKeyboard();
+  expectTrue("valid_ok_enabled", btnOn("OK"), "OK is disabled for an 8-character password");
+  tapText("Back");
+  wait(100);
+  expectNoCmd("back_no_cmd");
+  closePage();
+}
+
+void wifi_join_scan() {
+  setSta();
+  fakebus::linkPublish();
+  openPage("wifi", "WIFI");
+  tapText("JOIN NETWORK");
+  wait(100);
+  wait(400);
+  checkpoint("wifi_join_empty");
+  expectTrue("join_hint", labelHas("Tap SCAN"), "no hint before a scan");
+  tapText("SCAN");
+  wait(100);
+  expectCmd("scan_sent", "NetScan");
+  expectNoCmd("wifi_one_command_per_tap");
+  wait(400);
+  checkpoint("wifi_join_scanning");
+  expectTrue("scanning_text", labelHas("Scanning..."), "no progress text");
+  // A result for another request is not shown.
+  setScan(8, (uint8_t)(wl().req_seq + 3));
+  ownerDone(app::NetErr::None);
+  expectTrue("wifi_stale_scan_ignored", !labelHas("HomeNet-2G") && wifiBtn("HomeNet-2G") == nullptr, "a stale scan result is shown");
+  // The matching result is.
+  setScan(8, wl().req_seq);
+  publishWait();
+  wait(400);
+  checkpoint("wifi_join_list");
+  expectTrue("wifi_scan_seq_match", wifiBtn("HomeNet-2G") != nullptr && wifiBtn("OTHER...") != nullptr, "the scan list is missing");
+  tapText("HomeNet-2G");
+  wait(150);
+  checkpoint("wifi_join_pass_keyboard");
+  typeLetters("abcdefgh");
+  closeKeyboard();
+  checkpoint("wifi_join_pass_typed");
+  expectTrue("join_target_named", labelHas("Network: HomeNet-2G"), "the chosen network is not named");
+  tapText("JOIN");
+  wait(100);
+  expectCmd("join_sent", "NetJoin HomeNet-2G abcdefgh");
+  expectNoCmd("wifi_one_command_per_tap");
+  wait(400);
+  checkpoint("wifi_join_working");
+  setSta();
+  snprintf(wr().sta_ssid, sizeof wr().sta_ssid, "HomeNet-2G");
+  ownerDone(app::NetErr::None);
+  expectText("join_done", "Connected to HomeNet-2G");
+  closePage();
+}
+
+void wifi_join_typed() {
+  openPage("wifi", "WIFI");
+  tapText("JOIN NETWORK");
+  wait(100);
+  tapText("OTHER...");
+  wait(150);
+  checkpoint("wifi_join_ssid_keyboard");
+  lv_obj_t* ta = lv_keyboard_get_textarea(keyboardObj());
+  expectTrue("ssid_area", ta != nullptr, "no text area");
+  if (ta) lv_textarea_set_text(ta, "Cafe WiFi");
+  closeKeyboard();
+  checkpoint("wifi_join_ssid_typed");
+  expectTrue("ssid_next_enabled", btnOn("NEXT"), "NEXT is disabled for a valid name");
+  tapText("NEXT");
+  wait(150);
+  expectNoCmd("ssid_next_no_cmd");
+  closeKeyboard();
+  expectTrue("open_join_enabled", btnOn("JOIN"), "JOIN is disabled for an open network");
+  tapObj("textarea", 0);
+  wait(150);
+  typeLetters("abcdefgh");
+  closeKeyboard();
+  tapText("SHOW");
+  wait(100);
+  wait(400);
+  checkpoint("wifi_join_pass_shown");
+  expectTrue("show_to_hide", wifiBtn("HIDE") != nullptr, "SHOW did not become HIDE");
+  tapText("HIDE");
+  wait(100);
+  wait(400);
+  checkpoint("wifi_join_pass_hidden");
+  expectTrue("hide_to_show", wifiBtn("SHOW") != nullptr, "HIDE did not become SHOW");
+  tapText("JOIN");
+  wait(100);
+  expectCmd("join_typed_sent", "NetJoin Cafe WiFi abcdefgh");
+  expectNoCmd("wifi_one_command_per_tap");
+  ownerDone(app::NetErr::JoinFailed);
+  closePage();
+
+  // The same name, no password: an open network.
+  openPage("wifi", "WIFI");
+  tapText("JOIN NETWORK");
+  wait(100);
+  tapText("OTHER...");
+  wait(150);
+  ta = lv_keyboard_get_textarea(keyboardObj());
+  if (ta) lv_textarea_set_text(ta, "Cafe WiFi");
+  closeKeyboard();
+  tapText("NEXT");
+  wait(150);
+  closeKeyboard();
+  tapText("JOIN");
+  wait(100);
+  expectCmd("join_open_sent", "NetJoin Cafe WiFi <open>");
+  ownerDone(app::NetErr::None);
+  closePage();
+}
+
+void wifi_join_failed() {
+  setSta();
+  fakebus::linkPublish();
+  openPage("wifi", "WIFI");
+  tapText("JOIN NETWORK");
+  wait(100);
+  tapText("OTHER...");
+  wait(150);
+  lv_obj_t* ta = lv_keyboard_get_textarea(keyboardObj());   // the keyboard is up: its text area
+  if (ta) lv_textarea_set_text(ta, "Workshop-5G");
+  closeKeyboard();
+  tapText("NEXT");
+  wait(150);
+  typeLetters("abcdefgh");
+  closeKeyboard();
+  tapText("JOIN");
+  wait(100);
+  expectCmd("join_sent", "NetJoin Workshop-5G abcdefgh");
+  ownerDone(app::NetErr::AuthFailed);
+  checkpoint("wifi_join_failed");
+  expectText("join_failed_text", "Wrong password");
+  expectTrue("join_failed_buttons_on", btnOn("JOIN NETWORK"), "buttons stay disabled after a failure");
+  ta = nullptr;
+  tapText("JOIN NETWORK");
+  wait(100);
+  tapText("SCAN");
+  wait(100);
+  expectCmd("scan_sent", "NetScan");
+  ownerDone(app::NetErr::ScanFailed);
+  checkpoint("wifi_scan_failed");
+  expectText("scan_failed_text", "Scan failed");
+  closePage();
+}
+
+void wifi_join_timeout() {
+  setSta();
+  fakebus::linkPublish();
+  openPage("wifi", "WIFI");
+  tapText("JOIN NETWORK");
+  wait(100);
+  tapText("OTHER...");
+  wait(150);
+  lv_obj_t* ta = lv_keyboard_get_textarea(keyboardObj());   // the keyboard is up: its text area
+  if (ta) lv_textarea_set_text(ta, "Workshop-5G");
+  closeKeyboard();
+  tapText("NEXT");
+  wait(150);
+  typeLetters("abcdefgh");
+  closeKeyboard();
+  tapText("JOIN");
+  wait(100);
+  expectCmd("join_sent", "NetJoin Workshop-5G abcdefgh");
+  wait(400);
+  checkpoint("wifi_join_waiting");
+  wait(3000);
+  expectTrue("still_working", labelHas("Working..."), "the page gave up early");
+  ownerDone(app::NetErr::Timeout);
+  checkpoint("wifi_join_timeout");
+  expectText("join_timeout_text", "No answer from WiFi");
+  closePage();
+}
+
+void wifi_forget() {
+  setSta();
+  fakebus::linkPublish();
+  openPage("wifi", "WIFI");
+  tapText("FORGET");
+  wait(100);
+  expectNoCmd("forget_confirm_no_cmd");
+  wait(400);
+  checkpoint("wifi_forget_confirm");
+  expectText("forget_text", "Forget Workshop-5G? This board leaves that network and starts its own SoftAP.");
+  tapText("OK");
+  wait(100);
+  expectCmd("forget_sent", "NetForget");
+  expectNoCmd("wifi_one_command_per_tap");
+  wait(400);
+  checkpoint("wifi_forget_working");
+  wr().mode = app::LinkMode::Ap; wr().ap_on = 1; wr().sta_saved = 0; wr().sta_ssid[0] = '\0'; wr().sta_ip[0] = '\0';
+  snprintf(wr().ap_ip, sizeof wr().ap_ip, "192.168.4.1");
+  ownerDone(app::NetErr::None);
+  checkpoint("wifi_forget_done");
+  expectText("forget_done", "No network saved");
+  expectTrue("forget_gone", wifiBtn("FORGET") == nullptr, "FORGET stays after the network was forgotten");
+  closePage();
+}
+
+void wifi_forget_while_busy() {
+  setSta();
+  wl().busy = 1;
+  wl().req_seq = 4;
+  fakebus::linkPublish();
+  openPage("wifi", "WIFI");
+  checkpoint("wifi_forget_busy");
+  expectTrue("busy_others_off", !btnOn("JOIN NETWORK") && !btnOn("NEW PASSWORD") && !btnOn("SET PASSWORD"),
+             "an action is enabled while busy");
+  expectTrue("busy_forget_on", btnOn("FORGET"), "FORGET is disabled while busy");
+  tapText("FORGET");
+  wait(100);
+  tapText("OK");
+  wait(100);
+  expectCmd("forget_sent_while_busy", "NetForget");
+  expectNoCmd("wifi_one_command_per_tap");
+  closePage();
+}
+
+void wifi_busy() {
+  setSta();
+  wl().busy = 1;
+  wl().req_seq = 9;
+  fakebus::linkPublish();
+  openPage("wifi", "WIFI");
+  checkpoint("wifi_busy");
+  expectTrue("busy_text", labelHas("Working..."), "no progress line while busy");
+  expectTrue("wifi_busy_disables", !btnOn("JOIN NETWORK") && !btnOn("NEW PASSWORD") && !btnOn("SET PASSWORD"),
+             "an action is enabled while busy");
+  tapText("JOIN NETWORK");
+  tapText("NEW PASSWORD");
+  tapText("SET PASSWORD");
+  wait(100);
+  expectNoCmd("busy_taps_send_nothing");
+  expectText("busy_still_status", "Connected to Workshop-5G");
+  ownerDone(app::NetErr::None);
+  checkpoint("wifi_busy_done");
+  expectTrue("busy_released", btnOn("JOIN NETWORK") && !labelHas("Working..."), "the page stays busy after the result");
+
+  // A command refused by the owner (it was busy when the command arrived) ends as "WiFi busy".
+  tapText("NEW PASSWORD");
+  wait(100);
+  tapText("OK");
+  wait(100);
+  expectCmd("new_pass_sent", "NetApPassNew");
+  wl().busy = 1;                 // the owner is working on something else
+  ++wl().refused;
+  publishWait();
+  expectTrue("refused_text", labelHas("WiFi busy"), "a refused command is not reported");
+  closePage();
+}
+
+void wifi_closed_during_join_no_crash() {
+  setSta();
+  fakebus::linkPublish();
+  openPage("wifi", "WIFI");
+  tapText("JOIN NETWORK");
+  wait(100);
+  tapText("OTHER...");
+  wait(150);
+  lv_obj_t* ta = lv_keyboard_get_textarea(keyboardObj());   // the keyboard is up: its text area
+  if (ta) lv_textarea_set_text(ta, "Workshop-5G");
+  closeKeyboard();
+  tapText("NEXT");
+  wait(150);
+  typeLetters("abcdefgh");
+  closeKeyboard();
+  tapText("JOIN");
+  wait(100);
+  expectCmd("join_sent", "NetJoin Workshop-5G abcdefgh");
+  closePage();                    // Back from the status view, the join is still running
+  wait(300);
+  ownerDone(app::NetErr::JoinFailed);   // the result arrives with no page
+  wait(600);
+  expectTrue("wifi_closed_during_join_no_crash", findObj("btn", 0) != nullptr, "the shell is gone");
+  openPage("wifi", "WIFI");
+  checkpoint("wifi_reopened");
+  expectTrue("reopen_clean", !labelHas("Working...") && !labelHas("Could not join"), "stale progress after reopening");
+  closePage();
+}
+
 const std::vector<Scenario>& scenarios() {
   static const std::vector<Scenario> v = {
     {"audit_all_screens", audit_all_screens}, {"sweep_roundtrip", sweep_roundtrip},
     {"wave_smoke", wave_smoke}, {"home_closed_text", home_closed_text},
     {"keypad_readout", keypad_readout}, {"keypad_edges", keypad_edges}, {"saved_stored", saved_stored},
     {"picker_select", picker_select}, {"home_rpm_entry", home_rpm_entry}, {"stored_refused", stored_refused},
-    {"wave_cursors", wave_cursors}, {"wave_flush_area", wave_flush_area}};
+    {"wave_cursors", wave_cursors}, {"wave_flush_area", wave_flush_area},
+    {"wifi_page_ap", wifi_page_ap}, {"wifi_page_sta", wifi_page_sta}, {"wifi_page_fallback", wifi_page_fallback},
+    {"wifi_retry_now", wifi_retry_now}, {"wifi_unavailable", wifi_unavailable}, {"wifi_starting", wifi_starting},
+    {"wifi_ap_pass_new", wifi_ap_pass_new}, {"wifi_ap_pass_set", wifi_ap_pass_set},
+    {"wifi_ap_pass_invalid", wifi_ap_pass_invalid}, {"wifi_join_scan", wifi_join_scan},
+    {"wifi_join_typed", wifi_join_typed}, {"wifi_join_failed", wifi_join_failed},
+    {"wifi_join_timeout", wifi_join_timeout}, {"wifi_forget", wifi_forget},
+    {"wifi_forget_while_busy", wifi_forget_while_busy}, {"wifi_busy", wifi_busy},
+    {"wifi_closed_during_join", wifi_closed_during_join_no_crash}};
   return v;
 }
 }  // namespace sim

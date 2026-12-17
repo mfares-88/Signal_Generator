@@ -123,5 +123,6 @@ void home_apply(const ui::Updates& u);
 void build_advanced_tab(lv_obj_t* page);
 void sweep_open();
 void wave_open();
+void wifi_open();
 
 }  // namespace uiint

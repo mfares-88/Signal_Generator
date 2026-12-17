@@ -35,6 +35,13 @@ std::string describe(const app::Command& c) {
                                           (unsigned)c.u.sweep.interval_us); break;
     case CmdType::SelectSaved:   snprintf(b, sizeof b, "SelectSaved %s", c.u.text ? c.u.text : ""); break;
     case CmdType::LoadStored:    snprintf(b, sizeof b, "LoadStored %s", c.u.text ? c.u.text : ""); break;
+    case CmdType::NetJoin:       snprintf(b, sizeof b, "NetJoin %s %s", c.u.net.ssid ? c.u.net.ssid : "",
+                                          c.u.net.pass ? c.u.net.pass : "<open>"); break;
+    case CmdType::NetForget:     snprintf(b, sizeof b, "NetForget"); break;
+    case CmdType::NetApPassNew:  snprintf(b, sizeof b, "NetApPassNew"); break;
+    case CmdType::NetApPassSet:  snprintf(b, sizeof b, "NetApPassSet %s", c.u.text ? c.u.text : ""); break;
+    case CmdType::NetScan:       snprintf(b, sizeof b, "NetScan"); break;
+    case CmdType::NetRetry:      snprintf(b, sizeof b, "NetRetry"); break;
     default:                     snprintf(b, sizeof b, "Cmd%d", (int)c.type); break;
   }
   return b;
@@ -54,6 +61,30 @@ void reset() {
   g_cmds.clear();
   g_depth = 0;
   g_held.clear();
+  g_w.net_accept = true;
+  linkDefault();
+}
+void linkDefault() {
+  app::linkInit(&g_w.link);
+  memset(&g_w.scan, 0, sizeof g_w.scan);
+  app::LinkReport& r = g_w.link.r;
+  r.mode = app::LinkMode::Ap;
+  r.ap_on = 1;
+  r.ap_pass_saved = 1;
+  snprintf(r.ap_ssid, sizeof r.ap_ssid, "SignalGen-5A3C");
+  snprintf(r.ap_pass, sizeof r.ap_pass, "sim0-sim0-sim0");
+  snprintf(r.ap_ip, sizeof r.ap_ip, "192.168.4.1");
+  snprintf(r.host, sizeof r.host, "siggen.local");
+  g_w.link.generation = 1;
+  g_w.link.req_seq = 0;
+}
+void linkPublish() { ++g_w.link.generation; }
+void netDone(app::NetErr err) {
+  g_w.link.busy = 0;
+  g_w.link.last_err = err;
+  g_w.link.r.done_seq = g_w.link.req_seq;
+  g_w.link.r.done_err = err;
+  ++g_w.link.generation;
 }
 void setQueueDepth(unsigned n) { g_depth = n; }
 void drain() {
@@ -73,6 +104,21 @@ bool submit(const app::Command& c, bool) {
   if (fakebus::g_w.queue_full) return false;
   if (c.type == CmdType::SetRpm && fakebus::g_depth > 0 && fakebus::g_held.size() >= fakebus::g_depth) return false;
   fakebus::g_cmds.push_back(fakebus::describe(c));
+  switch (c.type) {   // the owner's acceptance of a network command (NetExec rules, simplified)
+    case CmdType::NetJoin: case CmdType::NetForget: case CmdType::NetApPassNew: case CmdType::NetApPassSet:
+    case CmdType::NetScan: case CmdType::NetRetry:
+      if (fakebus::g_w.net_accept) {
+        app::LinkState& l = fakebus::g_w.link;
+        if (l.busy && c.type != CmdType::NetForget) { ++l.refused; }
+        else {
+          l.busy = 1; l.last_err = app::NetErr::None;
+          l.req_seq = (uint8_t)(l.req_seq >= 255 ? 1 : l.req_seq + 1);
+        }
+        ++l.generation;
+      }
+      break;
+    default: break;
+  }
   if (c.type == CmdType::SetRpm) {
     if (fakebus::g_depth > 0) fakebus::g_held.push_back(c.u.val);
     else fakebus::applyRpm(c.u.val);
@@ -81,6 +127,8 @@ bool submit(const app::Command& c, bool) {
     case CmdType::LoadDsl: case CmdType::SelectSaved: case CmdType::LoadStored:
       textFree(c.u.text); break;
     case CmdType::SaveUser: textFree(c.u.save.name); textFree(c.u.save.src); break;
+    case CmdType::NetApPassSet: textFree(c.u.text); break;
+    case CmdType::NetJoin: textFree(c.u.net.ssid); textFree(c.u.net.pass); break;
     default: break;
   }
   return true;
@@ -89,6 +137,10 @@ bool call(const app::Command&, app::CallResult* out) {
   if (out) { out->status = app::CallStatus::Undelivered; out->text = nullptr; }
   return false;
 }
+void readLink(app::LinkState* out) { *out = fakebus::g_w.link; }
+void readNetScan(app::NetScan* out) { *out = fakebus::g_w.scan; }
+void reportLink(const app::LinkReport& r) { fakebus::g_w.link.r = r; ++fakebus::g_w.link.generation; }
+void reportNetScan(const app::NetScan& s) { fakebus::g_w.scan = s; ++fakebus::g_w.scan.generation; }
 char* textAlloc(size_t bytes) { ++fakebus::g_allocs; return (char*)malloc(bytes ? bytes : 1); }
 void textFree(const char* p) { if (p) { ++fakebus::g_frees; free((void*)p); } }
 void readState(app::AppState* out) { *out = fakebus::g_w.state; }

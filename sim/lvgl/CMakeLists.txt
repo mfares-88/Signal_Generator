@@ -22,6 +22,7 @@ file(GLOB MODEL_SRC CONFIGURE_DEPENDS "${REPO}/lib/ui_model/*.cpp")
 set(CORE_SRC
   "${REPO}/core/app_core/AppState.cpp" "${REPO}/core/app_core/Saved.cpp"
   "${REPO}/core/app_core/Stored.cpp" "${REPO}/core/app_core/UiPolicy.cpp"
+  "${REPO}/core/app_core/Net.cpp"
   "${REPO}/lib/patterns/PatternLibrary.cpp")
 file(GLOB BOARD_SRC CONFIGURE_DEPENDS "${REPO}/boards/host_sim/*.cpp")
 file(GLOB_RECURSE SIM_SRC CONFIGURE_DEPENDS "${REPO}/sim/lvgl/*.cpp")
