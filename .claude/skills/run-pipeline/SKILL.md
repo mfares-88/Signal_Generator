@@ -25,7 +25,7 @@ This contract may not be weakened without an `architect` change.
 | C - logic | `--logic` | built (cycle 12) | Every entry of `test/native_tests.manifest`: DSL lexer / validator / compiler, pattern migration, slot-period maths, built-in table golden fixture, capture period-measurement self-test (Python), signal core (model, record codec and its sanitised fuzz, table ⇄ events over the 64 built-ins, profile compiler, VR derivation, DSL ⇄ profile parity, reference-model fixture check, `core/` purity scan). Not yet: the virtual timer (Phase 4) |
 | D - firmware | `--firmware` | built (cycle 12) | `pio run -e esp32-s3-n4r8`; a freshly built `firmware.bin` against the app size in the BUILT `.pio/build/<env>/partitions.bin` (cross-checked with the `app` row of the CSV PlatformIO resolves; a mismatch FAILs). RAM and flash are reported, not gated. The P4 board joins in Phase 2 |
 | A - LVGL sim | `--sim` | NOT-RUN until Phase 2 | - |
-| B - Studio | `--studio` | NOT-RUN until Phases 5-6 | - |
+| B - Studio | `--studio` | PARTIAL (cycle 18): editor scope only; the link scope (device, protocol) is not built (Phase 5). Never PASS until then | `studio/tools/loop_b.sh`: Node 20, `build.sh --verify`, fixtures, Playwright tests |
 
 ## Procedure
 
@@ -39,7 +39,8 @@ This contract may not be weakened without an `architect` change.
    `limit`, `ram` and `flash` values.
 
 Exit code: 0 = every requested loop passed; 1 = a loop failed; 3 = nothing failed but a loop is
-NOT-RUN; 2 = usage error.
+NOT-RUN; 4 = nothing failed and nothing is NOT-RUN, but a loop is PARTIAL (part of its contract
+is not built); 2 = usage error. A PARTIAL loop never prints PASS.
 
 Options (environment): `PIPELINE_CLEAN=1` clean firmware build; `CXX` host compiler;
 `PIPELINE_OUT` artifact directory (default `.pipeline/`, git-ignored);
@@ -68,9 +69,11 @@ A blocked telemetry host (`collector.platformio.org`) is harmless.
 
 ## Pass means
 
-Every requested loop exits 0. NOT-RUN is reported as NOT-RUN, never as passed. With `--all`,
-while loops A and B are not built, the result is NOT-PASS (exit 3) and the report status is
-`blocked` with the reason "loop not built"; state the C and D results separately.
+Every requested loop exits 0. NOT-RUN is reported as NOT-RUN, never as passed. PARTIAL is reported
+as PARTIAL, never as passed; a report quotes the loop B line whole. With `--all`, while loop A is
+not built, the result is NOT-PASS (exit 3) and the report status is `blocked` with the reason "loop
+not built"; state the C and D results separately. `--all` is `PARTIAL` (exit 4) when A, C and D pass
+and B is PARTIAL.
 
 Adding a native test is one line in `test/native_tests.manifest` (owner: `firmware-core`).
 Changing what a loop checks is a gate change and needs the `architect`.
