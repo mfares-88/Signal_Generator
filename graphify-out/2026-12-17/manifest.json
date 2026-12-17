@@ -1,0 +1,1658 @@
+{
+  ".vscode/extensions.json": {
+    "mtime": 1779999978.2309594,
+    "seen": 1797414569.3644965,
+    "ast_hash": "4d723abe6c10305f6cfd5be2d894a3b1",
+    "semantic_hash": "4d723abe6c10305f6cfd5be2d894a3b1"
+  },
+  ".vscode/settings.json": {
+    "mtime": 1797334224.4313931,
+    "seen": 1797414569.3645017,
+    "ast_hash": "271be65c619ac71365fcf0a2f5e32dea",
+    "semantic_hash": ""
+  },
+  "android/app/build.gradle.kts": {
+    "mtime": 1797334224.443393,
+    "seen": 1797414569.3645048,
+    "ast_hash": "3dfd14fda3a0a040d4c8397e63d9cfda",
+    "semantic_hash": "3dfd14fda3a0a040d4c8397e63d9cfda"
+  },
+  "android/app/src/main/java/com/signalgen/companion/MainActivity.kt": {
+    "mtime": 1797334224.443393,
+    "seen": 1797414569.3645074,
+    "ast_hash": "7b46a464aef4b758868d8229849eb5d0",
+    "semantic_hash": "7b46a464aef4b758868d8229849eb5d0"
+  },
+  "android/app/src/main/java/com/signalgen/companion/data/CatalogTypes.kt": {
+    "mtime": 1797334224.443393,
+    "seen": 1797414569.3645093,
+    "ast_hash": "0d56c4dbb70f379bbb4fb4ba0d948409",
+    "semantic_hash": "0d56c4dbb70f379bbb4fb4ba0d948409"
+  },
+  "android/app/src/main/java/com/signalgen/companion/data/DeviceRepository.kt": {
+    "mtime": 1797334224.443393,
+    "seen": 1797414569.3645115,
+    "ast_hash": "f455b11c086c7f9076d8af802014289b",
+    "semantic_hash": "f455b11c086c7f9076d8af802014289b"
+  },
+  "android/app/src/main/java/com/signalgen/companion/data/DiscoveryManager.kt": {
+    "mtime": 1797334224.443393,
+    "seen": 1797414569.3645134,
+    "ast_hash": "60382b200479f92e7461bfa5af7fa91e",
+    "semantic_hash": "60382b200479f92e7461bfa5af7fa91e"
+  },
+  "android/app/src/main/java/com/signalgen/companion/data/ProvisioningManager.kt": {
+    "mtime": 1797334224.443393,
+    "seen": 1797414569.3645155,
+    "ast_hash": "1837cdfba8e3db482d47e314dcafb87c",
+    "semantic_hash": "1837cdfba8e3db482d47e314dcafb87c"
+  },
+  "android/app/src/main/java/com/signalgen/companion/data/SettingsStore.kt": {
+    "mtime": 1797334224.443393,
+    "seen": 1797414569.3645175,
+    "ast_hash": "d89a8b4b0347e98056d67127cf8bc449",
+    "semantic_hash": "d89a8b4b0347e98056d67127cf8bc449"
+  },
+  "android/app/src/main/java/com/signalgen/companion/data/net/NdjsonProtocol.kt": {
+    "mtime": 1797334224.4473932,
+    "seen": 1797414569.3645191,
+    "ast_hash": "b7457e07a9857a0e2435cf8654d3e61f",
+    "semantic_hash": "b7457e07a9857a0e2435cf8654d3e61f"
+  },
+  "android/app/src/main/java/com/signalgen/companion/data/net/TcpClient.kt": {
+    "mtime": 1797334224.4473932,
+    "seen": 1797414569.364521,
+    "ast_hash": "a02e159fe7f12f74fa6d4eae579c47dd",
+    "semantic_hash": "a02e159fe7f12f74fa6d4eae579c47dd"
+  },
+  "android/app/src/main/java/com/signalgen/companion/dsl/DslCompiler.kt": {
+    "mtime": 1797334224.4473932,
+    "seen": 1797414569.364523,
+    "ast_hash": "b4c713d7917f6f848674f598e135f851",
+    "semantic_hash": "b4c713d7917f6f848674f598e135f851"
+  },
+  "android/app/src/main/java/com/signalgen/companion/dsl/DslModel.kt": {
+    "mtime": 1797334224.4473932,
+    "seen": 1797414569.3645248,
+    "ast_hash": "6a02150d5325297bfc368817f9686c50",
+    "semantic_hash": "6a02150d5325297bfc368817f9686c50"
+  },
+  "android/app/src/main/java/com/signalgen/companion/ui/AdvancedScreen.kt": {
+    "mtime": 1797334224.4473932,
+    "seen": 1797414569.3645265,
+    "ast_hash": "f18db3cb2c7e4710c0b071c77c5a6ad3",
+    "semantic_hash": "f18db3cb2c7e4710c0b071c77c5a6ad3"
+  },
+  "android/app/src/main/java/com/signalgen/companion/ui/ConnectionScreen.kt": {
+    "mtime": 1797334224.4473932,
+    "seen": 1797414569.3645287,
+    "ast_hash": "541a44bffc9cf4e23d27c1454d7cbaff",
+    "semantic_hash": "541a44bffc9cf4e23d27c1454d7cbaff"
+  },
+  "android/app/src/main/java/com/signalgen/companion/ui/ConnectionViewModel.kt": {
+    "mtime": 1797334224.4473932,
+    "seen": 1797414569.3645303,
+    "ast_hash": "a3a27ca75f8dd5fcf4c31d2cba38f159",
+    "semantic_hash": "a3a27ca75f8dd5fcf4c31d2cba38f159"
+  },
+  "android/app/src/main/java/com/signalgen/companion/ui/CustomBuilderScreen.kt": {
+    "mtime": 1797334224.4473932,
+    "seen": 1797414569.3645322,
+    "ast_hash": "3fbf7a178cb2ebad7adf54aceffdba7b",
+    "semantic_hash": "3fbf7a178cb2ebad7adf54aceffdba7b"
+  },
+  "android/app/src/main/java/com/signalgen/companion/ui/HomeScreen.kt": {
+    "mtime": 1797334224.4473932,
+    "seen": 1797414569.3645344,
+    "ast_hash": "b9369a15bea93e2b9af1b4d7b9d21e5e",
+    "semantic_hash": "b9369a15bea93e2b9af1b4d7b9d21e5e"
+  },
+  "android/app/src/main/java/com/signalgen/companion/ui/nav/AppNav.kt": {
+    "mtime": 1797334224.4473932,
+    "seen": 1797414569.364536,
+    "ast_hash": "95db94c865cae7fd661ca7c0abb627df",
+    "semantic_hash": "95db94c865cae7fd661ca7c0abb627df"
+  },
+  "android/app/src/main/java/com/signalgen/companion/ui/theme/Color.kt": {
+    "mtime": 1797334224.4473932,
+    "seen": 1797414569.364538,
+    "ast_hash": "3f3937fe6d1f7f551940fddf9fb21fbf",
+    "semantic_hash": "3f3937fe6d1f7f551940fddf9fb21fbf"
+  },
+  "android/app/src/main/java/com/signalgen/companion/ui/theme/SignalGenTheme.kt": {
+    "mtime": 1797334224.4473932,
+    "seen": 1797414569.3645396,
+    "ast_hash": "11789360b957d805279e51138f95a4d4",
+    "semantic_hash": "11789360b957d805279e51138f95a4d4"
+  },
+  "android/app/src/main/java/com/signalgen/companion/ui/theme/Type.kt": {
+    "mtime": 1797334224.4473932,
+    "seen": 1797414569.3645413,
+    "ast_hash": "be7431c7d8828e8341c61e0de6d040de",
+    "semantic_hash": "be7431c7d8828e8341c61e0de6d040de"
+  },
+  "android/app/src/main/java/com/signalgen/companion/waveform/InteractiveWaveform.kt": {
+    "mtime": 1797334224.4473932,
+    "seen": 1797414569.3645432,
+    "ast_hash": "b6b59114105dcc2a7b44bd5fb2743c28",
+    "semantic_hash": "b6b59114105dcc2a7b44bd5fb2743c28"
+  },
+  "android/app/src/main/java/com/signalgen/companion/waveform/WaveformMath.kt": {
+    "mtime": 1797334224.4473932,
+    "seen": 1797414569.3645449,
+    "ast_hash": "232fcf90b61ca1e1399d7acd1e33a2fd",
+    "semantic_hash": "232fcf90b61ca1e1399d7acd1e33a2fd"
+  },
+  "android/app/src/test/java/com/signalgen/companion/DslCompilerTest.kt": {
+    "mtime": 1797334224.4513931,
+    "seen": 1797414569.364547,
+    "ast_hash": "cd03ea07896b29cd8ef49fd4f1e7f0b9",
+    "semantic_hash": "cd03ea07896b29cd8ef49fd4f1e7f0b9"
+  },
+  "android/app/src/test/java/com/signalgen/companion/NdjsonProtocolTest.kt": {
+    "mtime": 1797334224.4513931,
+    "seen": 1797414569.364549,
+    "ast_hash": "96bd6d4fa8076472fcc9ac7cef3b8087",
+    "semantic_hash": "96bd6d4fa8076472fcc9ac7cef3b8087"
+  },
+  "android/build.gradle.kts": {
+    "mtime": 1797334224.4513931,
+    "seen": 1797414569.3645506,
+    "ast_hash": "61f9d05a3728cd88a2352df1db038e1f",
+    "semantic_hash": "61f9d05a3728cd88a2352df1db038e1f"
+  },
+  "android/build.sh": {
+    "mtime": 1797334224.455393,
+    "seen": 1797414569.3645527,
+    "ast_hash": "84efe1bd185beb3600a8c64565391415",
+    "semantic_hash": "84efe1bd185beb3600a8c64565391415"
+  },
+  "android/gradlew": {
+    "mtime": 1797334224.455393,
+    "seen": 1797414569.3645551,
+    "ast_hash": "1db6d150e9a9442ca929c1fa8b2fd25e",
+    "semantic_hash": "1db6d150e9a9442ca929c1fa8b2fd25e"
+  },
+  "android/settings.gradle.kts": {
+    "mtime": 1797334224.455393,
+    "seen": 1797414569.3645573,
+    "ast_hash": "4dd7690e91c3edc8fb7a2b3f030bff22",
+    "semantic_hash": "4dd7690e91c3edc8fb7a2b3f030bff22"
+  },
+  "boards/esp32-s3-n4r8.json": {
+    "mtime": 1797334224.455393,
+    "seen": 1797414569.3645597,
+    "ast_hash": "f73ae4f642c48919afd4b88c78f736d2",
+    "semantic_hash": "f73ae4f642c48919afd4b88c78f736d2"
+  },
+  "include/lv_conf.h": {
+    "mtime": 1797334224.4873931,
+    "seen": 1797414569.3645964,
+    "ast_hash": "1a5931a024eacec820ad382caa795b25",
+    "semantic_hash": "1a5931a024eacec820ad382caa795b25"
+  },
+  "lib/ckp_capture/CaptureRecorder.cpp": {
+    "mtime": 1797334224.4873931,
+    "seen": 1797414569.3645988,
+    "ast_hash": "372264f29baf4b4a0424990efd3b787d",
+    "semantic_hash": "372264f29baf4b4a0424990efd3b787d"
+  },
+  "lib/ckp_capture/CaptureRecorder.h": {
+    "mtime": 1797424193.6313035,
+    "seen": 1797426350.3799508,
+    "ast_hash": "0f4b16f6e3907bb6988df0df7c3ac2a1",
+    "semantic_hash": ""
+  },
+  "lib/ckp_capture/EdgePulseCapture.cpp": {
+    "mtime": 1779999978.2349594,
+    "seen": 1797414569.3646026,
+    "ast_hash": "79b099a378f39c3e26c2638b2d81de20",
+    "semantic_hash": "79b099a378f39c3e26c2638b2d81de20"
+  },
+  "lib/ckp_capture/EdgePulseCapture.h": {
+    "mtime": 1779999978.2349594,
+    "seen": 1797414569.3646047,
+    "ast_hash": "f12a001dd469fcdc7dd828f0d5d6cadf",
+    "semantic_hash": "f12a001dd469fcdc7dd828f0d5d6cadf"
+  },
+  "lib/ckp_gen/CkpGenerator.h": {
+    "mtime": 1797439785.7113082,
+    "seen": 1797450677.770078,
+    "ast_hash": "5e09325f86dd9f82ada1aadefb4212f3",
+    "semantic_hash": ""
+  },
+  "lib/ckp_gen/PatternRef.h": {
+    "mtime": 1797334224.4873931,
+    "seen": 1797414569.3646088,
+    "ast_hash": "f7983621f232d77db3a9c61f557bdb02",
+    "semantic_hash": "f7983621f232d77db3a9c61f557bdb02"
+  },
+  "lib/ckp_gen/TableCkpGenerator.cpp": {
+    "mtime": 1797439785.7113082,
+    "seen": 1797450677.770088,
+    "ast_hash": "d3767593ed7a7c5ac4524cba6262be08",
+    "semantic_hash": ""
+  },
+  "lib/ckp_gen/TableCkpGenerator.h": {
+    "mtime": 1797439785.7113082,
+    "seen": 1797450677.7700891,
+    "ast_hash": "0e995da769c62d4c1fa2910def27d9b6",
+    "semantic_hash": ""
+  },
+  "lib/dsl/Compiler.cpp": {
+    "mtime": 1797334236.387393,
+    "seen": 1797414569.3646197,
+    "ast_hash": "3af4819ae9676b02bc02958dfcd61cce",
+    "semantic_hash": ""
+  },
+  "lib/dsl/Compiler.h": {
+    "mtime": 1797334224.491393,
+    "seen": 1797414569.3646219,
+    "ast_hash": "c1a00156aa8f7ce1e72ab4d786af6eaf",
+    "semantic_hash": "c1a00156aa8f7ce1e72ab4d786af6eaf"
+  },
+  "lib/dsl/Dsl.h": {
+    "mtime": 1797334224.491393,
+    "seen": 1797414569.3646238,
+    "ast_hash": "3b124a1eebf8f32b56ad865f7491f5e4",
+    "semantic_hash": "3b124a1eebf8f32b56ad865f7491f5e4"
+  },
+  "lib/dsl/Lexer.cpp": {
+    "mtime": 1797334224.491393,
+    "seen": 1797414569.3646257,
+    "ast_hash": "628710f0b40f757426638b37a9a51f03",
+    "semantic_hash": "628710f0b40f757426638b37a9a51f03"
+  },
+  "lib/dsl/Lexer.h": {
+    "mtime": 1797334224.491393,
+    "seen": 1797414569.3646274,
+    "ast_hash": "d0f8b4860a2e74a98fe73f6525684b9a",
+    "semantic_hash": "d0f8b4860a2e74a98fe73f6525684b9a"
+  },
+  "lib/dsl/Parser.cpp": {
+    "mtime": 1797334224.491393,
+    "seen": 1797414569.3646293,
+    "ast_hash": "fc72b297b9c9ae8f6e6aa36aed9915eb",
+    "semantic_hash": "fc72b297b9c9ae8f6e6aa36aed9915eb"
+  },
+  "lib/dsl/Parser.h": {
+    "mtime": 1797334236.387393,
+    "seen": 1797414569.364631,
+    "ast_hash": "179f9ddfd240660b0177e40519a61cbc",
+    "semantic_hash": ""
+  },
+  "lib/dsl/Validator.cpp": {
+    "mtime": 1797334224.491393,
+    "seen": 1797414569.3646333,
+    "ast_hash": "1ba86b07ee432540b6bf527f81701300",
+    "semantic_hash": "1ba86b07ee432540b6bf527f81701300"
+  },
+  "lib/dsl/Validator.h": {
+    "mtime": 1797334224.491393,
+    "seen": 1797414569.3646352,
+    "ast_hash": "5bf1281846479cb733e7084ed567d06c",
+    "semantic_hash": "5bf1281846479cb733e7084ed567d06c"
+  },
+  "lib/patterns/PatternLibrary.cpp": {
+    "mtime": 1797334224.491393,
+    "seen": 1797414569.3646367,
+    "ast_hash": "e23b29693033f078ea65cd297cb09fc2",
+    "semantic_hash": "e23b29693033f078ea65cd297cb09fc2"
+  },
+  "lib/patterns/PatternLibrary.h": {
+    "mtime": 1797334224.491393,
+    "seen": 1797414569.3646386,
+    "ast_hash": "bbfe7956d77e989ef62dcf9ffcab0bd9",
+    "semantic_hash": "bbfe7956d77e989ef62dcf9ffcab0bd9"
+  },
+  "lib/patterns/builtin_tables_generated.h": {
+    "mtime": 1797334224.491393,
+    "seen": 1797414569.3646402,
+    "ast_hash": "5701599b229f15755275aded7bde36bc",
+    "semantic_hash": "5701599b229f15755275aded7bde36bc"
+  },
+  "lib/patterns/pattern_legacy_index_generated.h": {
+    "mtime": 1797334224.491393,
+    "seen": 1797414569.3646426,
+    "ast_hash": "d0ce27ce6d78aae5acd5de9a61134264",
+    "semantic_hash": "d0ce27ce6d78aae5acd5de9a61134264"
+  },
+  "lib/patterns/pattern_names_generated.h": {
+    "mtime": 1797334224.491393,
+    "seen": 1797414569.3646445,
+    "ast_hash": "dd14fbe28ad5806b3f7e9c0b07c4fbb1",
+    "semantic_hash": "dd14fbe28ad5806b3f7e9c0b07c4fbb1"
+  },
+  "lib/ui_lvgl/serial_cli.cpp": {
+    "mtime": 1797423313.0273023,
+    "seen": 1797426350.3799996,
+    "ast_hash": "2521f6d426f77d03a4690de723217c0f",
+    "semantic_hash": ""
+  },
+  "lib/ui_lvgl/serial_cli.h": {
+    "mtime": 1797423313.0233023,
+    "seen": 1797426350.380001,
+    "ast_hash": "bd7e1c8e0338af9b857718f96d269559",
+    "semantic_hash": ""
+  },
+  "lib/ui_lvgl/ui_lvgl.h": {
+    "mtime": 1797434858.2833085,
+    "seen": 1797450677.7701387,
+    "ast_hash": "39c2f537701e846f4451d6578ffcd87f",
+    "semantic_hash": ""
+  },
+  "lib/wifi_link/cmd_dispatch.cpp": {
+    "mtime": 1797423325.403302,
+    "seen": 1797426350.380005,
+    "ast_hash": "d997e18219669b84ac953b0f94e47a2e",
+    "semantic_hash": ""
+  },
+  "lib/wifi_link/cmd_dispatch.h": {
+    "mtime": 1797423325.407302,
+    "seen": 1797426350.380006,
+    "ast_hash": "ed7856cee87a6709a9db4a47aec2debe",
+    "semantic_hash": ""
+  },
+  "lib/wifi_link/wifi_creds.cpp": {
+    "mtime": 1797334224.495393,
+    "seen": 1797414569.364677,
+    "ast_hash": "5fee7c2c48371eab73fd40516be48c6f",
+    "semantic_hash": "5fee7c2c48371eab73fd40516be48c6f"
+  },
+  "lib/wifi_link/wifi_creds.h": {
+    "mtime": 1797334224.495393,
+    "seen": 1797414569.3646789,
+    "ast_hash": "84736b906cfaa9e101bb3dc2ab9d0fa1",
+    "semantic_hash": "84736b906cfaa9e101bb3dc2ab9d0fa1"
+  },
+  "lib/wifi_link/wifi_link.cpp": {
+    "mtime": 1797425093.2153084,
+    "seen": 1797426350.3800101,
+    "ast_hash": "f8d19442fde2219f7835c9230dadf72b",
+    "semantic_hash": ""
+  },
+  "lib/wifi_link/wifi_link.h": {
+    "mtime": 1797424193.6313035,
+    "seen": 1797426350.3800116,
+    "ast_hash": "29e79200ef41f91b55973b6dd6aa9cf6",
+    "semantic_hash": ""
+  },
+  "package.json": {
+    "mtime": 1797334224.495393,
+    "seen": 1797414569.3646846,
+    "ast_hash": "d5150f0ab6bbd9a45842e86db95cc7e3",
+    "semantic_hash": "d5150f0ab6bbd9a45842e86db95cc7e3"
+  },
+  "src/main.cpp": {
+    "mtime": 1797441832.7233088,
+    "seen": 1797450677.7701626,
+    "ast_hash": "8406f6aa1b88191981bf0c19c7281a41",
+    "semantic_hash": ""
+  },
+  "test/test_dsl_compiler.cpp": {
+    "mtime": 1797334236.391393,
+    "seen": 1797414569.3646965,
+    "ast_hash": "88456bce344632c83cee3387e2fbf9c2",
+    "semantic_hash": ""
+  },
+  "test/test_dsl_lexer.cpp": {
+    "mtime": 1797334224.495393,
+    "seen": 1797414569.3646986,
+    "ast_hash": "071e8c88033e371f70ff4985c0c5704c",
+    "semantic_hash": "071e8c88033e371f70ff4985c0c5704c"
+  },
+  "test/test_dsl_validator.cpp": {
+    "mtime": 1797334224.495393,
+    "seen": 1797414569.3647025,
+    "ast_hash": "0e320ccf5740d12ebbb963169a83892d",
+    "semantic_hash": "0e320ccf5740d12ebbb963169a83892d"
+  },
+  "test/test_pattern_migration.cpp": {
+    "mtime": 1797334224.495393,
+    "seen": 1797414569.3647063,
+    "ast_hash": "793d01278edeb103f4dd122b280bc84a",
+    "semantic_hash": "793d01278edeb103f4dd122b280bc84a"
+  },
+  "android/README.md": {
+    "mtime": 1797334224.439393,
+    "seen": 1797414569.364741,
+    "ast_hash": "8c669c2f21e72844b48283b32a9f92c1",
+    "semantic_hash": "8c669c2f21e72844b48283b32a9f92c1"
+  },
+  "requirements.txt": {
+    "mtime": 1797334236.391393,
+    "seen": 1797414569.364805,
+    "ast_hash": "147db923bfe01e4b58373223f8c373c8",
+    "semantic_hash": ""
+  },
+  ".mcp.json": {
+    "mtime": 1797334236.323393,
+    "seen": 1797414569.364483,
+    "ast_hash": "caf2810b1659d1e4e0c1994b949fe479",
+    "semantic_hash": ""
+  },
+  "tools/cloud/pio_trust_proxy.sh": {
+    "mtime": 1797334236.391393,
+    "seen": 1797414569.3647356,
+    "ast_hash": "e1ae50793f691d383d6a2186349b9049",
+    "semantic_hash": ""
+  },
+  "_0.Overview-Diagram/architecture_overview.md": {
+    "mtime": 1797426216.9713054,
+    "seen": 1797426350.3800962,
+    "ast_hash": "cb88915019ffa8dbd60f13c4341739fd",
+    "semantic_hash": ""
+  },
+  "tools/cloud/README.md": {
+    "mtime": 1797334236.391393,
+    "seen": 1797414569.3648086,
+    "ast_hash": "7fb2a8b5b1bcda4273dc9523038f573e",
+    "semantic_hash": ""
+  },
+  "contracts/fixtures/builtin_tables/builtin_tables.json": {
+    "mtime": 1797334236.331393,
+    "seen": 1797414569.364565,
+    "ast_hash": "c3655fe5793e9bcec76ebf63860848d0",
+    "semantic_hash": ""
+  },
+  "lib/ckp_gen/SlotPeriod.h": {
+    "mtime": 1797413436.2352977,
+    "seen": 1797414569.3646111,
+    "ast_hash": "5ae6cf1375a2df6646694f0cce370261",
+    "semantic_hash": ""
+  },
+  "test/test_builtin_tables_golden.cpp": {
+    "mtime": 1797334236.391393,
+    "seen": 1797414569.3646946,
+    "ast_hash": "2713e226bebf2ebc9ac93c7c745d9884",
+    "semantic_hash": ""
+  },
+  "test/test_slot_period.cpp": {
+    "mtime": 1797413422.5632992,
+    "seen": 1797414569.364722,
+    "ast_hash": "e3ef3bf4ae9357d2bcbe860e8125fddd",
+    "semantic_hash": ""
+  },
+  "tools/capture/measure_period.py": {
+    "mtime": 1797334236.391393,
+    "seen": 1797414569.364728,
+    "ast_hash": "8edcba68f1c4ff66933b2892bc348024",
+    "semantic_hash": ""
+  },
+  "tools/capture/test_measure_period.py": {
+    "mtime": 1797334236.391393,
+    "seen": 1797414569.3647335,
+    "ast_hash": "3350d68ff4045fa4007a233a5dfbc8f8",
+    "semantic_hash": ""
+  },
+  "tools/run_pipeline.sh": {
+    "mtime": 1797334236.391393,
+    "seen": 1797414569.3647375,
+    "ast_hash": "979f339bfda8715a68c186e06fb83576",
+    "semantic_hash": ""
+  },
+  "contracts/fixtures/builtin_tables/README.md": {
+    "mtime": 1797334236.331393,
+    "seen": 1797414569.364797,
+    "ast_hash": "2c14649d12c9623e09aac5466f472ae4",
+    "semantic_hash": ""
+  },
+  "contracts/fixtures/builtin_events/builtin_events.json": {
+    "mtime": 1797334236.331393,
+    "seen": 1797414569.3645625,
+    "ast_hash": "a68819e43ce7729ab06c784a2429792b",
+    "semantic_hash": ""
+  },
+  "contracts/fixtures/profile_records/profile_records.json": {
+    "mtime": 1797334236.331393,
+    "seen": 1797414569.364567,
+    "ast_hash": "172d1630bc5127c4b1d8fc6778d1eb43",
+    "semantic_hash": ""
+  },
+  "contracts/signal_model/reference_model.py": {
+    "mtime": 1797334236.335393,
+    "seen": 1797414569.3645694,
+    "ast_hash": "5311c8c4aecbe5c932a6011bd7c66050",
+    "semantic_hash": ""
+  },
+  "core/sig_codec/Crc32.cpp": {
+    "mtime": 1797334236.335393,
+    "seen": 1797414569.3645713,
+    "ast_hash": "b0fbc57a57525b21a32bfaba5d20a423",
+    "semantic_hash": ""
+  },
+  "core/sig_codec/Crc32.h": {
+    "mtime": 1797334236.335393,
+    "seen": 1797414569.3645737,
+    "ast_hash": "b011dd8e4f8b2088c1c4950eeb9b298d",
+    "semantic_hash": ""
+  },
+  "core/sig_codec/Record.cpp": {
+    "mtime": 1797334236.335393,
+    "seen": 1797414569.3645754,
+    "ast_hash": "bff47dedead7f4aec5620520651a48fb",
+    "semantic_hash": ""
+  },
+  "core/sig_codec/Record.h": {
+    "mtime": 1797334236.335393,
+    "seen": 1797414569.3645778,
+    "ast_hash": "15f900c8ea77d14572682dad87a6c6bd",
+    "semantic_hash": ""
+  },
+  "core/sig_compile/Compile.cpp": {
+    "mtime": 1797334236.335393,
+    "seen": 1797414569.3645797,
+    "ast_hash": "7f9d58a26d0ee6c59af534551f700546",
+    "semantic_hash": ""
+  },
+  "core/sig_compile/Compile.h": {
+    "mtime": 1797334236.335393,
+    "seen": 1797414569.3645813,
+    "ast_hash": "404b32b2b3b87f2e3cd8c40a21c8b411",
+    "semantic_hash": ""
+  },
+  "core/sig_compile/Events.cpp": {
+    "mtime": 1797334236.335393,
+    "seen": 1797414569.3645835,
+    "ast_hash": "40dc3493ca80fa4bf13a41679061ff0f",
+    "semantic_hash": ""
+  },
+  "core/sig_compile/Events.h": {
+    "mtime": 1797334236.3393931,
+    "seen": 1797414569.3645852,
+    "ast_hash": "f691b0c5c600cf93b2c12f2e8cf52d3d",
+    "semantic_hash": ""
+  },
+  "core/sig_model/Angle.h": {
+    "mtime": 1797334236.3393931,
+    "seen": 1797414569.3645873,
+    "ast_hash": "b63d92d02c386ca4410e7e4ce266f4ae",
+    "semantic_hash": ""
+  },
+  "core/sig_model/EdgeEvent.h": {
+    "mtime": 1797334236.3393931,
+    "seen": 1797414569.364589,
+    "ast_hash": "c138bb4ae8d4ab74a445aa9cd4ef1173",
+    "semantic_hash": ""
+  },
+  "core/sig_model/Profile.cpp": {
+    "mtime": 1797334236.3393931,
+    "seen": 1797414569.3645911,
+    "ast_hash": "aec5512ea822ec5ead107c6dba3c2b6f",
+    "semantic_hash": ""
+  },
+  "core/sig_model/Profile.h": {
+    "mtime": 1797334236.3393931,
+    "seen": 1797414569.3645928,
+    "ast_hash": "92b499f5201974f13c959a6eaa2038a1",
+    "semantic_hash": ""
+  },
+  "core/sig_model/Status.h": {
+    "mtime": 1797334236.3393931,
+    "seen": 1797414569.3645947,
+    "ast_hash": "9d3037eb2da534450b9af32fb60f57fd",
+    "semantic_hash": ""
+  },
+  "test/check_core_purity.py": {
+    "mtime": 1797441891.5033126,
+    "seen": 1797450677.770168,
+    "ast_hash": "3458088a3c139d2a6cf6dee9f70eedc0",
+    "semantic_hash": ""
+  },
+  "test/sig_golden_profiles.h": {
+    "mtime": 1797334236.391393,
+    "seen": 1797414569.3646908,
+    "ast_hash": "bf90319ce9db64da271306269195ab39",
+    "semantic_hash": ""
+  },
+  "test/sig_test_util.h": {
+    "mtime": 1797334236.391393,
+    "seen": 1797414569.3646924,
+    "ast_hash": "ff27c434999b6f476f1053629ea7ede5",
+    "semantic_hash": ""
+  },
+  "test/test_dsl_profile_parity.cpp": {
+    "mtime": 1797334236.391393,
+    "seen": 1797414569.3647006,
+    "ast_hash": "3bb37b3c5af760f2ceb3bceeb5075541",
+    "semantic_hash": ""
+  },
+  "test/test_sig_codec.cpp": {
+    "mtime": 1797334236.391393,
+    "seen": 1797414569.3647103,
+    "ast_hash": "47d7be3ff9af289047a5cefad8926699",
+    "semantic_hash": ""
+  },
+  "test/test_sig_codec_fuzz.cpp": {
+    "mtime": 1797334236.391393,
+    "seen": 1797414569.3647122,
+    "ast_hash": "6f86c2308d909cfe4029c6f5f3c1b379",
+    "semantic_hash": ""
+  },
+  "test/test_sig_compile.cpp": {
+    "mtime": 1797334236.391393,
+    "seen": 1797414569.3647141,
+    "ast_hash": "65309fdf73dede01d19eb0ec5966e6c9",
+    "semantic_hash": ""
+  },
+  "test/test_sig_model.cpp": {
+    "mtime": 1797334236.391393,
+    "seen": 1797414569.364716,
+    "ast_hash": "19b1400f750712c7bff04e295fc8a2df",
+    "semantic_hash": ""
+  },
+  "test/test_sig_table_events.cpp": {
+    "mtime": 1797334236.391393,
+    "seen": 1797414569.3647177,
+    "ast_hash": "16e67e7346865b37a69bc0ebfcefce62",
+    "semantic_hash": ""
+  },
+  "test/test_sig_vr.cpp": {
+    "mtime": 1797334236.391393,
+    "seen": 1797414569.3647199,
+    "ast_hash": "330e5ec956f8e8a83823d886a81fe0d1",
+    "semantic_hash": ""
+  },
+  "contracts/fixtures/builtin_events/README.md": {
+    "mtime": 1797334236.331393,
+    "seen": 1797414569.3647954,
+    "ast_hash": "c2dbc346da08160cd5d5f96ee9b3ac45",
+    "semantic_hash": ""
+  },
+  "contracts/fixtures/profile_records/README.md": {
+    "mtime": 1797334236.331393,
+    "seen": 1797414569.3647993,
+    "ast_hash": "ed8b317225fcb2c1171c2cd5a75a92ac",
+    "semantic_hash": ""
+  },
+  "contracts/profile_record/README.md": {
+    "mtime": 1797334236.335393,
+    "seen": 1797414569.364801,
+    "ast_hash": "eff447ed7651689975fa62be4814df5f",
+    "semantic_hash": ""
+  },
+  "contracts/signal_model/README.md": {
+    "mtime": 1797334236.335393,
+    "seen": 1797414569.3648028,
+    "ast_hash": "72c1dbdd50d0f0c397300e77303e9d2e",
+    "semantic_hash": ""
+  },
+  "lib/ckp_gen/StallDetect.h": {
+    "mtime": 1797376810.151306,
+    "seen": 1797414569.3646133,
+    "ast_hash": "a1c70f8bbeb60eb2d30a0c0e1b120554",
+    "semantic_hash": ""
+  },
+  "test/test_nvs_schema.cpp": {
+    "mtime": 1797423109.7913036,
+    "seen": 1797426350.3800673,
+    "ast_hash": "55ee5fb45a377325b2b19e0c8299c25c",
+    "semantic_hash": ""
+  },
+  "test/test_period_handoff.cpp": {
+    "mtime": 1797413422.5672994,
+    "seen": 1797414569.3647084,
+    "ast_hash": "8185a69cc39b81cc3b3c0166950a985b",
+    "semantic_hash": ""
+  },
+  "test/test_stall_detect.cpp": {
+    "mtime": 1797376694.071306,
+    "seen": 1797414569.3647237,
+    "ast_hash": "4989edeedb319294ae06b3387f215295",
+    "semantic_hash": ""
+  },
+  "tools/capture/edge_checks.py": {
+    "mtime": 1797376803.275306,
+    "seen": 1797414569.3647258,
+    "ast_hash": "499a5e79c076b974a35133c94d152f19",
+    "semantic_hash": ""
+  },
+  "tools/capture/pico_capture.py": {
+    "mtime": 1797420620.3953056,
+    "seen": 1797426350.3800895,
+    "ast_hash": "be8b967c2d7548b68e7868ba4a71b668",
+    "semantic_hash": ""
+  },
+  "tools/capture/test_edge_checks.py": {
+    "mtime": 1797407692.6993039,
+    "seen": 1797414569.3647316,
+    "ast_hash": "86d437f56f79d2eec3abf37933d83d43",
+    "semantic_hash": ""
+  },
+  "captures/cycle14/B4-compare/B4-nvs_slip.report.txt": {
+    "mtime": 1797412288.363308,
+    "seen": 1797414569.364743,
+    "ast_hash": "fbecb5810697d880a09fee05e708bec4",
+    "semantic_hash": ""
+  },
+  "captures/cycle14/C14-D2_stalltest.report.txt": {
+    "mtime": 1797411455.3033085,
+    "seen": 1797414569.364745,
+    "ast_hash": "908a7daba98242aa5424a107597d067f",
+    "semantic_hash": ""
+  },
+  "captures/cycle14/C14-N2_audi_2345rpm.report.txt": {
+    "mtime": 1797412481.6592994,
+    "seen": 1797414569.3647468,
+    "ast_hash": "3266ec6d86b43b982711b75389e357e4",
+    "semantic_hash": ""
+  },
+  "captures/cycle14/C14-S2_stream.report.txt": {
+    "mtime": 1797410750.4273076,
+    "seen": 1797414569.3647487,
+    "ast_hash": "d7f6eff6921ab3a24b2dbda6ec278aaa",
+    "semantic_hash": ""
+  },
+  "captures/cycle14/C14-S3a_sweep_6002.report.txt": {
+    "mtime": 1797411140.867309,
+    "seen": 1797414569.3647506,
+    "ast_hash": "b711e5a6dc5518b76e89e2eff3922f16",
+    "semantic_hash": ""
+  },
+  "captures/cycle14/C14-S3b_sweep_audi.report.txt": {
+    "mtime": 1797411404.5993092,
+    "seen": 1797414569.364752,
+    "ast_hash": "d8d0fee6ad58bd6ae0429b5fe7948d50",
+    "semantic_hash": ""
+  },
+  "captures/cycle14/C14-S4_limit_changes.report.txt": {
+    "mtime": 1797411553.1233084,
+    "seen": 1797414569.364754,
+    "ast_hash": "596f4036c00788ac7dfb53d839d3b76f",
+    "semantic_hash": ""
+  },
+  "captures/cycle14/C14-S5_pattern_switches.report.txt": {
+    "mtime": 1797411611.6113083,
+    "seen": 1797414569.3647556,
+    "ast_hash": "b527070c12a7021e2c9254760bc415bb",
+    "semantic_hash": ""
+  },
+  "captures/cycle14/C14-T1_sixty_minus_two_800rpm.report.txt": {
+    "mtime": 1797412094.235306,
+    "seen": 1797414569.3647573,
+    "ast_hash": "1b32245a1a32b6b72e69d5afcd4cc13f",
+    "semantic_hash": ""
+  },
+  "captures/cycle14/C14-T2_sixty_minus_two_3000rpm.report.txt": {
+    "mtime": 1797412104.3993068,
+    "seen": 1797414569.364759,
+    "ast_hash": "b9a2d4ba00962d74abcedcba6e72adac",
+    "semantic_hash": ""
+  },
+  "captures/cycle14/C14-T3_sixty_minus_two_6000rpm.report.txt": {
+    "mtime": 1797412114.5633068,
+    "seen": 1797414569.3647609,
+    "ast_hash": "16b6a92981c2c201c9e9cbbf8eb696d6",
+    "semantic_hash": ""
+  },
+  "captures/cycle14/C14-T4_optispark_lt1_6000rpm.report.txt": {
+    "mtime": 1797412124.8393068,
+    "seen": 1797414569.3647625,
+    "ast_hash": "b5a591bdc93ff688229ae5287decb97b",
+    "semantic_hash": ""
+  },
+  "captures/cycle14/C14-T5_optispark_lt1_800rpm.report.txt": {
+    "mtime": 1797412135.611307,
+    "seen": 1797414569.3647645,
+    "ast_hash": "7ecf9be2e3477e55c80fc4c05c328aed",
+    "semantic_hash": ""
+  },
+  "captures/cycle14/C14-T6_sixty_minus_two_with_cam_3000rpm_A.report.txt": {
+    "mtime": 1797412146.419307,
+    "seen": 1797414569.364766,
+    "ast_hash": "d396520784b06f9da1af98c91bfcbefe",
+    "semantic_hash": ""
+  },
+  "captures/cycle14/C14-T6_sixty_minus_two_with_cam_3000rpm_B.report.txt": {
+    "mtime": 1797412147.359307,
+    "seen": 1797414569.3647678,
+    "ast_hash": "2f15c6bf6cbd12979493c93749582081",
+    "semantic_hash": ""
+  },
+  "captures/cycle14/C14-T7_audi_135_with_cam_6000rpm.report.txt": {
+    "mtime": 1797412158.395307,
+    "seen": 1797414569.3647695,
+    "ast_hash": "87cf77204e10bc7a0af5b77761e27de0",
+    "semantic_hash": ""
+  },
+  "captures/cycle14/G9b/C14-N2_audi_2345rpm.report.txt": {
+    "mtime": 1797413678.823307,
+    "seen": 1797414569.3647711,
+    "ast_hash": "3a8c9addac0b49dd1ae6b192d2eb8e54",
+    "semantic_hash": ""
+  },
+  "captures/cycle14/G9b/C14-S3b_sweep_audi.report.txt": {
+    "mtime": 1797413969.351303,
+    "seen": 1797414569.3647728,
+    "ast_hash": "772c3d65dfe8d3d3ad3ddd7bbedde7bc",
+    "semantic_hash": ""
+  },
+  "captures/cycle14/G9b/C14-T1_sixty_minus_two_800rpm.report.txt": {
+    "mtime": 1797413597.387304,
+    "seen": 1797414569.364775,
+    "ast_hash": "1c61f58433b9df7d8c03d5b968421fbc",
+    "semantic_hash": ""
+  },
+  "captures/cycle14/G9b/C14-T2_sixty_minus_two_3000rpm.report.txt": {
+    "mtime": 1797413605.8873038,
+    "seen": 1797414569.3647766,
+    "ast_hash": "9ba8d8e7da201ea2e4aec7b4d100ffad",
+    "semantic_hash": ""
+  },
+  "captures/cycle14/G9b/C14-T3_sixty_minus_two_6000rpm.report.txt": {
+    "mtime": 1797413614.4953039,
+    "seen": 1797414569.3647785,
+    "ast_hash": "572206e272fb5b16d4c06504c90587fa",
+    "semantic_hash": ""
+  },
+  "captures/cycle14/G9b/C14-T4_optispark_lt1_6000rpm.report.txt": {
+    "mtime": 1797413623.0913043,
+    "seen": 1797414569.364781,
+    "ast_hash": "442a17d6ab42bcbcae1a235664f12532",
+    "semantic_hash": ""
+  },
+  "captures/cycle14/G9b/C14-T5_optispark_lt1_800rpm.report.txt": {
+    "mtime": 1797413632.095305,
+    "seen": 1797414569.3647828,
+    "ast_hash": "f1feac8f797c0e573548c29f21b194dc",
+    "semantic_hash": ""
+  },
+  "captures/cycle14/G9b/C14-T6_sixty_minus_two_with_cam_3000rpm_A.report.txt": {
+    "mtime": 1797413640.6713064,
+    "seen": 1797414569.3647847,
+    "ast_hash": "8e98180fe4d971f11f2720bc999b7751",
+    "semantic_hash": ""
+  },
+  "captures/cycle14/G9b/C14-T6_sixty_minus_two_with_cam_3000rpm_B.report.txt": {
+    "mtime": 1797413640.9473064,
+    "seen": 1797414569.3647861,
+    "ast_hash": "9e9b49605b297bc659e4e71b4750e444",
+    "semantic_hash": ""
+  },
+  "captures/cycle14/G9b/C14-T7_audi_135_with_cam_6000rpm.report.txt": {
+    "mtime": 1797413649.5353065,
+    "seen": 1797414569.364788,
+    "ast_hash": "400f8bcf9917e4ab056c755f75b1d54f",
+    "semantic_hash": ""
+  },
+  "captures/cycle14/G9b/C14-T7_audi_135_with_cam_6000rpm_r1.report.txt": {
+    "mtime": 1797413692.8153074,
+    "seen": 1797414569.36479,
+    "ast_hash": "147e1e755f0a8f79a7b0d40f69cb5e7e",
+    "semantic_hash": ""
+  },
+  "captures/cycle14/G9b/C14-T7_audi_135_with_cam_6000rpm_r2.report.txt": {
+    "mtime": 1797413697.3113074,
+    "seen": 1797414569.3647916,
+    "ast_hash": "4c181196e433b17d15df7e2838bbe1d2",
+    "semantic_hash": ""
+  },
+  "captures/cycle14/G9b/C14-T7_audi_135_with_cam_6000rpm_r3.report.txt": {
+    "mtime": 1797413701.8913076,
+    "seen": 1797414569.3647933,
+    "ast_hash": "dffe70c6752421a1a6dd4b23b8c43a08",
+    "semantic_hash": ""
+  },
+  "tools/capture/README.md": {
+    "mtime": 1797420620.3953056,
+    "seen": 1797426350.3801498,
+    "ast_hash": "521d261606602bfa1fb266162ed741f3",
+    "semantic_hash": ""
+  },
+  "boards/jc4827w543/board_jc4827w543.cpp": {
+    "mtime": 1797434498.4473045,
+    "seen": 1797450677.7700078,
+    "ast_hash": "be14033eaa560f907d08a808cde95093",
+    "semantic_hash": ""
+  },
+  "core/app_core/AppState.cpp": {
+    "mtime": 1797432397.5952997,
+    "seen": 1797450677.7700186,
+    "ast_hash": "77b9afa6fd2909144b5a01367bd60d51",
+    "semantic_hash": ""
+  },
+  "core/app_core/AppState.h": {
+    "mtime": 1797432397.5952997,
+    "seen": 1797450677.77002,
+    "ast_hash": "37f266cd3f1fa62520bb7ba083705d8d",
+    "semantic_hash": ""
+  },
+  "core/app_core/Command.h": {
+    "mtime": 1797432397.5912998,
+    "seen": 1797450677.7700217,
+    "ast_hash": "ae4398ad8fe2fa6de1e5fbad2afc315d",
+    "semantic_hash": ""
+  },
+  "core/app_core/Dispatch.cpp": {
+    "mtime": 1797420957.507308,
+    "seen": 1797426350.3799186,
+    "ast_hash": "fa04606f510e1b89f7717086a77e25bc",
+    "semantic_hash": ""
+  },
+  "core/app_core/Dispatch.h": {
+    "mtime": 1797419189.043305,
+    "seen": 1797426350.3799195,
+    "ast_hash": "e7b0c2f055dd36fd0c5e81cebdf4a30d",
+    "semantic_hash": ""
+  },
+  "core/app_core/Json.cpp": {
+    "mtime": 1797420660.3913002,
+    "seen": 1797426350.3799212,
+    "ast_hash": "6e8b95326445c9811e1f9f97f9687eea",
+    "semantic_hash": ""
+  },
+  "core/app_core/Json.h": {
+    "mtime": 1797419202.755305,
+    "seen": 1797426350.3799222,
+    "ast_hash": "17bb8b562c7b90aa4692163b0d5dea3e",
+    "semantic_hash": ""
+  },
+  "core/app_core/Text.cpp": {
+    "mtime": 1797420646.5273015,
+    "seen": 1797426350.3799233,
+    "ast_hash": "9b1411021e016b4362a18aa28c1191cd",
+    "semantic_hash": ""
+  },
+  "core/app_core/Text.h": {
+    "mtime": 1797419202.755305,
+    "seen": 1797426350.379925,
+    "ast_hash": "cd6d7adca5f4e97ae67699b79dde0ae8",
+    "semantic_hash": ""
+  },
+  "lib/app_host/AppHost.cpp": {
+    "mtime": 1797423313.0193024,
+    "seen": 1797426350.3799465,
+    "ast_hash": "e7a2b90bfd583b1b0dc2966536b85c67",
+    "semantic_hash": ""
+  },
+  "lib/app_host/AppHost.h": {
+    "mtime": 1797423313.0153024,
+    "seen": 1797426350.3799481,
+    "ast_hash": "8a9560f2142328344bce16227b4b5a1b",
+    "semantic_hash": ""
+  },
+  "lib/ckp_gen/GenLog.cpp": {
+    "mtime": 1797421886.8713093,
+    "seen": 1797426350.379956,
+    "ast_hash": "fcdf814e3334dde41eaf78d8746ade95",
+    "semantic_hash": ""
+  },
+  "lib/ckp_gen/GenLog.h": {
+    "mtime": 1797421886.8673093,
+    "seen": 1797426350.3799574,
+    "ast_hash": "7451ee900abd2325eeb2093ec6e6b41e",
+    "semantic_hash": ""
+  },
+  "lib/log_serial/SerialLog.h": {
+    "mtime": 1797421886.8793092,
+    "seen": 1797426350.3799777,
+    "ast_hash": "d45be67add13af43862f6d98c3b6d978",
+    "semantic_hash": ""
+  },
+  "lib/storage/LittleFSInit.cpp": {
+    "mtime": 1797439831.2273083,
+    "seen": 1797450677.7701123,
+    "ast_hash": "c61f333d6bc4b2e55e9c160e26558aee",
+    "semantic_hash": ""
+  },
+  "lib/storage/LittleFSInit.h": {
+    "mtime": 1797439831.2193081,
+    "seen": 1797450677.7701135,
+    "ast_hash": "8466e05ac6d199e3734bf3a494bd6e41",
+    "semantic_hash": ""
+  },
+  "lib/storage/NvsSchema.h": {
+    "mtime": 1797376810.1553059,
+    "seen": 1797426350.3799882,
+    "ast_hash": "85db3ec4953eda13601536ff2408322b",
+    "semantic_hash": ""
+  },
+  "lib/storage/NvsStore.cpp": {
+    "mtime": 1797439818.4953082,
+    "seen": 1797450677.770116,
+    "ast_hash": "07848da73643757183fc424d7e6f29ae",
+    "semantic_hash": ""
+  },
+  "lib/storage/NvsStore.h": {
+    "mtime": 1797439802.0353084,
+    "seen": 1797450677.770117,
+    "ast_hash": "910200cb2c195d2d7bd9462e33c9d9ce",
+    "semantic_hash": ""
+  },
+  "lib/storage/PatternStorage.cpp": {
+    "mtime": 1797422755.1113076,
+    "seen": 1797426350.3799949,
+    "ast_hash": "9d72e61c3df935eaa29b8ae613975a16",
+    "semantic_hash": ""
+  },
+  "lib/storage/PatternStorage.h": {
+    "mtime": 1797422755.1153076,
+    "seen": 1797426350.3799958,
+    "ast_hash": "8a80aca68961e3bb0d885de137584be9",
+    "semantic_hash": ""
+  },
+  "lib/sweep/Sweep.cpp": {
+    "mtime": 1797425083.4593084,
+    "seen": 1797426350.3799973,
+    "ast_hash": "814228c08fa198f901c5785a55453151",
+    "semantic_hash": ""
+  },
+  "lib/sweep/Sweep.h": {
+    "mtime": 1797424193.6313035,
+    "seen": 1797426350.3799982,
+    "ast_hash": "7d6e953a3106de1b86b241de12a851dd",
+    "semantic_hash": ""
+  },
+  "ports/AppBus.h": {
+    "mtime": 1797432397.5952997,
+    "seen": 1797450677.7701516,
+    "ast_hash": "53b75f737ab49181913d6d97f058394c",
+    "semantic_hash": ""
+  },
+  "ports/ILog.h": {
+    "mtime": 1797419189.047305,
+    "seen": 1797426350.3800156,
+    "ast_hash": "f78c71991cfec01bb4e4dd4dbb5a678a",
+    "semantic_hash": ""
+  },
+  "ports/board.h": {
+    "mtime": 1797432397.5912998,
+    "seen": 1797450677.7701566,
+    "ast_hash": "f7cff7f598da5bad8bbe3b7dd4329280",
+    "semantic_hash": ""
+  },
+  "src/app_bus.cpp": {
+    "mtime": 1797439839.3913069,
+    "seen": 1797450677.7701578,
+    "ast_hash": "3d6abb50240c89301769b07aaf313379",
+    "semantic_hash": ""
+  },
+  "src/app_bus_owner.h": {
+    "mtime": 1797439839.3913069,
+    "seen": 1797450677.770159,
+    "ast_hash": "8e3b9d849fc2eab7c458dad45e337926",
+    "semantic_hash": ""
+  },
+  "test/app_fake_host.h": {
+    "mtime": 1797442544.5273056,
+    "seen": 1797450677.7701652,
+    "ast_hash": "ec7fe6ac923192586839ca2eb784cd00",
+    "semantic_hash": ""
+  },
+  "test/app_golden.h": {
+    "mtime": 1797425084.7673085,
+    "seen": 1797426350.3800228,
+    "ast_hash": "fef7dd582597f3ba74b64a9d264c4133",
+    "semantic_hash": ""
+  },
+  "test/check_ports_purity.py": {
+    "mtime": 1797425078.0713084,
+    "seen": 1797426350.3800254,
+    "ast_hash": "acb7f5d3747d1684094525889b8d3002",
+    "semantic_hash": ""
+  },
+  "test/ref_golden_check.cpp": {
+    "mtime": 1797425084.7633085,
+    "seen": 1797426350.3800266,
+    "ast_hash": "09ee0318683cbf417dbab2029dd11e89",
+    "semantic_hash": ""
+  },
+  "test/reference/frozen/cmd_dispatch.cpp": {
+    "mtime": 1797419352.963304,
+    "seen": 1797426350.380028,
+    "ast_hash": "805383013ef5197cd90386545cc1aec8",
+    "semantic_hash": ""
+  },
+  "test/reference/frozen/cmd_dispatch.h": {
+    "mtime": 1797419352.987304,
+    "seen": 1797426350.3800292,
+    "ast_hash": "5c2b62f59bd73adfaedd8c7027915a58",
+    "semantic_hash": ""
+  },
+  "test/reference/frozen/ctrl_msg.h": {
+    "mtime": 1797419352.971304,
+    "seen": 1797426350.3800302,
+    "ast_hash": "bf8c55c5b0b2fd63381e75f1f953e0f5",
+    "semantic_hash": ""
+  },
+  "test/reference/frozen/pin_rules_1659031.inc": {
+    "mtime": 1797419352.9953039,
+    "seen": 1797426350.3800316,
+    "ast_hash": "837b438e12d137f02806644b4e7f6ec6",
+    "semantic_hash": ""
+  },
+  "test/reference/frozen/serial_cli.cpp": {
+    "mtime": 1797419352.955304,
+    "seen": 1797426350.3800325,
+    "ast_hash": "3573a0b7e509381153357f0053ec9252",
+    "semantic_hash": ""
+  },
+  "test/reference/frozen/serial_cli.h": {
+    "mtime": 1797419352.979304,
+    "seen": 1797426350.3800337,
+    "ast_hash": "bdd5f895d0f93796c50996e781b69fbb",
+    "semantic_hash": ""
+  },
+  "test/reference/ref_cmd_dispatch.cpp": {
+    "mtime": 1797419557.7113037,
+    "seen": 1797426350.3800352,
+    "ast_hash": "02f70fbbec98c01a9b4177ad06a04df9",
+    "semantic_hash": ""
+  },
+  "test/reference/ref_serial_cli.cpp": {
+    "mtime": 1797419557.7073038,
+    "seen": 1797426350.380036,
+    "ast_hash": "f7695ccd3daf4e33942c883cd2683917",
+    "semantic_hash": ""
+  },
+  "test/reference/ref_shims.h": {
+    "mtime": 1797419544.935304,
+    "seen": 1797426350.380037,
+    "ast_hash": "ae06bee00249d96debb234c6c63f29c7",
+    "semantic_hash": ""
+  },
+  "test/reference/ref_world.cpp": {
+    "mtime": 1797420282.7073085,
+    "seen": 1797426350.3800385,
+    "ast_hash": "411b8a646852c376dcc39eb7a011e6e5",
+    "semantic_hash": ""
+  },
+  "test/reference/ref_world.h": {
+    "mtime": 1797419544.9393039,
+    "seen": 1797426350.3800395,
+    "ast_hash": "01b8f1111dc00982a806021563e9befc",
+    "semantic_hash": ""
+  },
+  "test/reference/run_types.h": {
+    "mtime": 1797419693.0833073,
+    "seen": 1797426350.3800406,
+    "ast_hash": "9e2cab262a9b31e9a001dd74977a2e24",
+    "semantic_hash": ""
+  },
+  "test/reference/shim/Arduino.h": {
+    "mtime": 1797419509.467304,
+    "seen": 1797426350.3800418,
+    "ast_hash": "fd8aea87962b032d1713ce3d22a214c0",
+    "semantic_hash": ""
+  },
+  "test/reference/shim/CkpGenerator.h": {
+    "mtime": 1797419509.479304,
+    "seen": 1797426350.3800428,
+    "ast_hash": "f87f89cdd430c51fa1abd4369fad0e7b",
+    "semantic_hash": ""
+  },
+  "test/reference/shim/NvsStore.h": {
+    "mtime": 1797419509.483304,
+    "seen": 1797426350.380044,
+    "ast_hash": "4c068950d358fd2179744fe1d66046a5",
+    "semantic_hash": ""
+  },
+  "test/reference/shim/PatternStorage.h": {
+    "mtime": 1797419509.487304,
+    "seen": 1797426350.380045,
+    "ast_hash": "1f53fb6bc9b79e906d6fb83fb2315450",
+    "semantic_hash": ""
+  },
+  "test/reference/shim/freertos/FreeRTOS.h": {
+    "mtime": 1797419509.4713042,
+    "seen": 1797426350.3800464,
+    "ast_hash": "bb09094200489590136800fda52d6842",
+    "semantic_hash": ""
+  },
+  "test/reference/shim/freertos/queue.h": {
+    "mtime": 1797419509.4753041,
+    "seen": 1797426350.3800473,
+    "ast_hash": "7c84158268bdad19b3945a7b57fde028",
+    "semantic_hash": ""
+  },
+  "test/test_app_dispatch.cpp": {
+    "mtime": 1797442599.619309,
+    "seen": 1797450677.7702172,
+    "ast_hash": "da5aa27e461e8004f42cfd33f63b7ab1",
+    "semantic_hash": ""
+  },
+  "test/test_app_dispatch_diff.cpp": {
+    "mtime": 1797420172.3833091,
+    "seen": 1797426350.3800528,
+    "ast_hash": "6659c5734cd947b3660a854f2320523f",
+    "semantic_hash": ""
+  },
+  "test/test_app_json.cpp": {
+    "mtime": 1797421711.5713081,
+    "seen": 1797426350.3800538,
+    "ast_hash": "e8e40795c63a1638796cc585591718be",
+    "semantic_hash": ""
+  },
+  "test/test_app_state.cpp": {
+    "mtime": 1797432371.3713078,
+    "seen": 1797450677.7702248,
+    "ast_hash": "97de80eacbcc49b8d7a311364af791a5",
+    "semantic_hash": ""
+  },
+  "test/test_app_text.cpp": {
+    "mtime": 1797419971.303296,
+    "seen": 1797426350.3800561,
+    "ast_hash": "9cf1599ab5957afe2ee39553df92e2c8",
+    "semantic_hash": ""
+  },
+  "test/test_board_jc4827w543.cpp": {
+    "mtime": 1797432376.683308,
+    "seen": 1797450677.770229,
+    "ast_hash": "b66a9c5498f4b54edbb3e8d81ca3a4c3",
+    "semantic_hash": ""
+  },
+  "test/test_gen_log.cpp": {
+    "mtime": 1797420070.9033082,
+    "seen": 1797426350.3800657,
+    "ast_hash": "ac169a8c142b8af1e87150301a6af8b9",
+    "semantic_hash": ""
+  },
+  "tools/bench/pc.sh": {
+    "mtime": 1797415378.1553051,
+    "seen": 1797426350.380082,
+    "ast_hash": "8cd8e18a33d64e1deba38dfce1f95a41",
+    "semantic_hash": ""
+  },
+  "tools/bench/port.sh": {
+    "mtime": 1797415373.9873052,
+    "seen": 1797426350.380083,
+    "ast_hash": "c2fbe080f471eb17921fa0ad2f54d761",
+    "semantic_hash": ""
+  },
+  "tools/bench/send.sh": {
+    "mtime": 1797415373.9913054,
+    "seen": 1797426350.3800845,
+    "ast_hash": "79f99c016c5d6b942a7998f9bdb60480",
+    "semantic_hash": ""
+  },
+  "tools/bench/serd.py": {
+    "mtime": 1797419159.6313057,
+    "seen": 1797426350.3800855,
+    "ast_hash": "4ce0611f022b53fc99a6fa2ca9870358",
+    "semantic_hash": ""
+  },
+  "captures/cycle15/C15-S0.report.txt": {
+    "mtime": 1797419392.6113038,
+    "seen": 1797426350.3801377,
+    "ast_hash": "9eb6f8ef99f6d750cdc7cc92532927ca",
+    "semantic_hash": ""
+  },
+  "captures/cycle15/C15-S1-S3.report.txt": {
+    "mtime": 1797426042.235305,
+    "seen": 1797426350.380139,
+    "ast_hash": "a4b17ac54eb47b3f5617d3598d3e62cd",
+    "semantic_hash": ""
+  },
+  "tools/bench/README.md": {
+    "mtime": 1797425057.9033084,
+    "seen": 1797426350.3801484,
+    "ast_hash": "b22e7fc9db1506cdd2cd3cc9e2fa185c",
+    "semantic_hash": ""
+  },
+  "boards/jc4827w543/display_jc4827w543.cpp": {
+    "mtime": 1797434411.3233051,
+    "seen": 1797450677.7700107,
+    "ast_hash": "9de733fb9d6ea095c169a942277663f9",
+    "semantic_hash": ""
+  },
+  "core/app_core/Engine.h": {
+    "mtime": 1797436202.6713064,
+    "seen": 1797450677.7700255,
+    "ast_hash": "a3538575a699ad7ad08be713edd75324",
+    "semantic_hash": ""
+  },
+  "core/app_core/Executor.cpp": {
+    "mtime": 1797438739.7433045,
+    "seen": 1797450677.770027,
+    "ast_hash": "1b8b5c149f7ed06e2f77cce5ce081631",
+    "semantic_hash": ""
+  },
+  "core/app_core/Executor.h": {
+    "mtime": 1797440635.4473038,
+    "seen": 1797450677.770028,
+    "ast_hash": "c465193e49ad01b15129df7426506fb6",
+    "semantic_hash": ""
+  },
+  "core/app_core/Saved.cpp": {
+    "mtime": 1797432397.6152997,
+    "seen": 1797450677.7700322,
+    "ast_hash": "95baa579f3c0ab436f7ab0a2139dcd3c",
+    "semantic_hash": ""
+  },
+  "core/app_core/Saved.h": {
+    "mtime": 1797432397.6112998,
+    "seen": 1797450677.7700334,
+    "ast_hash": "af33f53659212c7dab82347483c69160",
+    "semantic_hash": ""
+  },
+  "core/app_core/UiPolicy.cpp": {
+    "mtime": 1797432397.6072998,
+    "seen": 1797450677.7700381,
+    "ast_hash": "6d9438a541d8f3c841773347455aa970",
+    "semantic_hash": ""
+  },
+  "core/app_core/UiPolicy.h": {
+    "mtime": 1797432397.6032996,
+    "seen": 1797450677.770039,
+    "ast_hash": "7f223c0f12f9a00a89a3aa91b98da308",
+    "semantic_hash": ""
+  },
+  "lib/app_exec/ExecBind.cpp": {
+    "mtime": 1797438000.5033062,
+    "seen": 1797450677.7700598,
+    "ast_hash": "8f1cd304bd4a823ee3552d0464af44a7",
+    "semantic_hash": ""
+  },
+  "lib/app_exec/ExecBind.h": {
+    "mtime": 1797437962.2353063,
+    "seen": 1797450677.770061,
+    "ast_hash": "be5840c0a5510360b70bebac4582d43c",
+    "semantic_hash": ""
+  },
+  "lib/app_exec/ExecLog.cpp": {
+    "mtime": 1797438056.9393053,
+    "seen": 1797450677.770062,
+    "ast_hash": "9cc4233296242bacded8019b91b53052",
+    "semantic_hash": ""
+  },
+  "lib/app_exec/ExecLog.h": {
+    "mtime": 1797437962.2393062,
+    "seen": 1797450677.7700634,
+    "ast_hash": "3636b3e0787c57602cd2c17228d57cb3",
+    "semantic_hash": ""
+  },
+  "lib/app_exec/PatternDir.cpp": {
+    "mtime": 1797438162.3313055,
+    "seen": 1797450677.7700644,
+    "ast_hash": "7af771672a98ef191a89fb0d3d879904",
+    "semantic_hash": ""
+  },
+  "lib/app_exec/PatternDir.h": {
+    "mtime": 1797437962.2433062,
+    "seen": 1797450677.7700653,
+    "ast_hash": "2efc0acf98d3b50c7048667ae7accc69",
+    "semantic_hash": ""
+  },
+  "lib/app_exec/TelHooks.cpp": {
+    "mtime": 1797438077.9353054,
+    "seen": 1797450677.7700667,
+    "ast_hash": "9dbf7d2b1be18049e9d384dcd4e51362",
+    "semantic_hash": ""
+  },
+  "lib/app_exec/TelHooks.h": {
+    "mtime": 1797437962.2473063,
+    "seen": 1797450677.770068,
+    "ast_hash": "8dc57038371d07257fdfc4f92982d1b4",
+    "semantic_hash": ""
+  },
+  "lib/ckp_gen/PulseEngineAdapter.h": {
+    "mtime": 1797439773.191308,
+    "seen": 1797450677.7700837,
+    "ast_hash": "c94273c915d054c27c98da2d680468df",
+    "semantic_hash": ""
+  },
+  "lib/clock_arduino/ArduinoClock.h": {
+    "mtime": 1797439756.655308,
+    "seen": 1797450677.7700906,
+    "ast_hash": "21cee1c51de249a144be723361c4e667",
+    "semantic_hash": ""
+  },
+  "lib/ui_lvgl/Registry.cpp": {
+    "mtime": 1797434858.2873087,
+    "seen": 1797450677.770124,
+    "ast_hash": "971a800fa7d3128c54aa83133e957b6d",
+    "semantic_hash": ""
+  },
+  "lib/ui_lvgl/Registry.h": {
+    "mtime": 1797434858.2873087,
+    "seen": 1797450677.7701254,
+    "ast_hash": "0c8da7e92963ffd7e266c499ce9cc97c",
+    "semantic_hash": ""
+  },
+  "lib/ui_lvgl/screens_base/screen_advanced.cpp": {
+    "mtime": 1797434858.2873087,
+    "seen": 1797450677.7701263,
+    "ast_hash": "59f792be9605bfb823b5cd0b24bb01ec",
+    "semantic_hash": ""
+  },
+  "lib/ui_lvgl/screens_base/screen_home.cpp": {
+    "mtime": 1797434889.2833054,
+    "seen": 1797450677.7701275,
+    "ast_hash": "6dab2fe259977234ab60efacc04ee7bc",
+    "semantic_hash": ""
+  },
+  "lib/ui_lvgl/screens_base/screen_sweep.cpp": {
+    "mtime": 1797434858.2873087,
+    "seen": 1797450677.770129,
+    "ast_hash": "2da0e30058e31a1cecd5ef0da3315a8f",
+    "semantic_hash": ""
+  },
+  "lib/ui_lvgl/screens_base/screen_wave.cpp": {
+    "mtime": 1797434858.2873087,
+    "seen": 1797450677.7701302,
+    "ast_hash": "b5acbc1cdec7089bbe70ade9e6416919",
+    "semantic_hash": ""
+  },
+  "lib/ui_lvgl/screens_base/screens_base.cpp": {
+    "mtime": 1797434906.7513056,
+    "seen": 1797450677.7701313,
+    "ast_hash": "d88469bfd7ffef7fe1fae552aebeb9da",
+    "semantic_hash": ""
+  },
+  "lib/ui_lvgl/screens_base/screens_base.h": {
+    "mtime": 1797434906.7473054,
+    "seen": 1797450677.7701328,
+    "ast_hash": "8c8663e547a4acb957dc98ea9ad32433",
+    "semantic_hash": ""
+  },
+  "lib/ui_lvgl/ui_internal.h": {
+    "mtime": 1797434858.2873087,
+    "seen": 1797450677.7701368,
+    "ast_hash": "3ba54302ec356e85a0573bd8c6c6756e",
+    "semantic_hash": ""
+  },
+  "lib/ui_lvgl/ui_shell.cpp": {
+    "mtime": 1797434981.775306,
+    "seen": 1797450677.7701397,
+    "ast_hash": "d147277eff400674a76f9f60df4931df",
+    "semantic_hash": ""
+  },
+  "lib/ui_lvgl/ui_widgets.cpp": {
+    "mtime": 1797435046.1113052,
+    "seen": 1797450677.770141,
+    "ast_hash": "2f71df424d26df5b50368acc94c950d0",
+    "semantic_hash": ""
+  },
+  "ports/IClock.h": {
+    "mtime": 1797436202.6753063,
+    "seen": 1797450677.7701528,
+    "ast_hash": "21966322d2cdd3ba39c302e0c08061b0",
+    "semantic_hash": ""
+  },
+  "ports/IPulseEngine.h": {
+    "mtime": 1797436202.6793063,
+    "seen": 1797450677.7701554,
+    "ast_hash": "23a7e67bcb30d0c6946f979f61de67d3",
+    "semantic_hash": ""
+  },
+  "src/exec_ports_esp.cpp": {
+    "mtime": 1797439880.0993044,
+    "seen": 1797450677.7701604,
+    "ast_hash": "eac5c5ba3f8a262cbcc48d4f65ccf5ca",
+    "semantic_hash": ""
+  },
+  "src/exec_ports_esp.h": {
+    "mtime": 1797439880.0953045,
+    "seen": 1797450677.7701614,
+    "ast_hash": "b643921c8fa75e83cf03d565bf41eb10",
+    "semantic_hash": ""
+  },
+  "src/ui_modules_base.cpp": {
+    "mtime": 1797434436.015305,
+    "seen": 1797450677.770164,
+    "ast_hash": "15de08e695ae4412c07d407c63faf7bd",
+    "semantic_hash": ""
+  },
+  "test/exec16_ports.h": {
+    "mtime": 1797440640.8633034,
+    "seen": 1797450677.7701707,
+    "ast_hash": "9b461183b6c789a71e6fb22055bb6e9f",
+    "semantic_hash": ""
+  },
+  "test/reference/frozen16/boot.inc": {
+    "mtime": 1797435935.443306,
+    "seen": 1797450677.7701812,
+    "ast_hash": "85a01766f052816d825bd1052338535f",
+    "semantic_hash": ""
+  },
+  "test/reference/frozen16/manager.inc": {
+    "mtime": 1797435935.4393058,
+    "seen": 1797450677.7701826,
+    "ast_hash": "5fc9659594562fe89371357b908873c9",
+    "semantic_hash": ""
+  },
+  "test/reference/frozen16/shim/Arduino.h": {
+    "mtime": 1797436019.6513038,
+    "seen": 1797450677.770184,
+    "ast_hash": "c2ff9d2ca644e40e9e3628a867ce8883",
+    "semantic_hash": ""
+  },
+  "test/reference/frozen16/shim/EdgePulseCapture.h": {
+    "mtime": 1797436019.6593037,
+    "seen": 1797450677.770185,
+    "ast_hash": "5ff30d2387afa178a8d6786d651b2a95",
+    "semantic_hash": ""
+  },
+  "test/reference/frozen16/shim/LittleFSInit.h": {
+    "mtime": 1797436019.6553037,
+    "seen": 1797450677.7701862,
+    "ast_hash": "08d5b9c9a4f89ef3c26e114bd45c58a3",
+    "semantic_hash": ""
+  },
+  "test/reference/frozen16/shim/SerialLog.h": {
+    "mtime": 1797436019.6593037,
+    "seen": 1797450677.7701874,
+    "ast_hash": "31dfe8392ce52542833eeb3414d97e74",
+    "semantic_hash": ""
+  },
+  "test/reference/frozen16/shim/TableCkpGenerator.h": {
+    "mtime": 1797436019.6593037,
+    "seen": 1797450677.7701886,
+    "ast_hash": "08d69a9e1683525120ebc508d4890406",
+    "semantic_hash": ""
+  },
+  "test/reference/frozen16/shim/freertos/FreeRTOS.h": {
+    "mtime": 1797436019.6553037,
+    "seen": 1797450677.7701898,
+    "ast_hash": "401deae61abf6756a57f591a545f94ca",
+    "semantic_hash": ""
+  },
+  "test/reference/frozen16/shim/freertos/portmacro.h": {
+    "mtime": 1797436019.6553037,
+    "seen": 1797450677.7701912,
+    "ast_hash": "08d5b9c9a4f89ef3c26e114bd45c58a3",
+    "semantic_hash": ""
+  },
+  "test/reference/frozen16/shim/freertos/queue.h": {
+    "mtime": 1797436019.6553037,
+    "seen": 1797450677.7701921,
+    "ast_hash": "b130b62057f70645c16ed15d13624248",
+    "semantic_hash": ""
+  },
+  "test/reference/frozen16/world16.cpp": {
+    "mtime": 1797436127.9433038,
+    "seen": 1797450677.7701933,
+    "ast_hash": "3fef1fb4a24bbbed572dcd67aa42f8ff",
+    "semantic_hash": ""
+  },
+  "test/reference/frozen16/world16.h": {
+    "mtime": 1797436160.9593055,
+    "seen": 1797450677.7701945,
+    "ast_hash": "8d290ee00e1f63bc5cb8c0bf3f7cee08",
+    "semantic_hash": ""
+  },
+  "test/reference/ref16_manager.cpp": {
+    "mtime": 1797438364.307306,
+    "seen": 1797450677.7701957,
+    "ast_hash": "f1e98a42807685116216f0aa3b098faa",
+    "semantic_hash": ""
+  },
+  "test/reference/ref16_shims.cpp": {
+    "mtime": 1797436160.9673057,
+    "seen": 1797450677.7701967,
+    "ast_hash": "355631e430d191672ec0119aa6517dcb",
+    "semantic_hash": ""
+  },
+  "test/test_app_executor.cpp": {
+    "mtime": 1797442544.5273056,
+    "seen": 1797450677.7702198,
+    "ast_hash": "95bf2da635d5978ecd8009648c4d89c6",
+    "semantic_hash": ""
+  },
+  "test/test_app_executor_diff.cpp": {
+    "mtime": 1797438364.307306,
+    "seen": 1797450677.770221,
+    "ast_hash": "3fdc98886ad4af5a9031e23ce9c11b2e",
+    "semantic_hash": ""
+  },
+  "test/test_app_saved.cpp": {
+    "mtime": 1797432371.3513079,
+    "seen": 1797450677.7702236,
+    "ast_hash": "4db8e56c5908a177bb6be9e802be943f",
+    "semantic_hash": ""
+  },
+  "test/test_app_ui_policy.cpp": {
+    "mtime": 1797432371.3473077,
+    "seen": 1797450677.7702277,
+    "ast_hash": "431b180de52e75624f099ee951bb89d9",
+    "semantic_hash": ""
+  },
+  "test/test_exec_bind.cpp": {
+    "mtime": 1797437990.219306,
+    "seen": 1797450677.770237,
+    "ast_hash": "9d33c85400fd83a1adfebfa2b5584feb",
+    "semantic_hash": ""
+  },
+  "test/test_exec_log.cpp": {
+    "mtime": 1797438037.3593059,
+    "seen": 1797450677.770238,
+    "ast_hash": "4ce3a66086bb8ce1b7e833913f6986bb",
+    "semantic_hash": ""
+  },
+  "test/test_exec_patterns.cpp": {
+    "mtime": 1797438162.3273056,
+    "seen": 1797450677.770239,
+    "ast_hash": "85aa25716dae7596092e06542d282210",
+    "semantic_hash": ""
+  },
+  "test/test_ref16_harness.cpp": {
+    "mtime": 1797437942.2633061,
+    "seen": 1797450677.7702456,
+    "ast_hash": "d6eac1fdf5ac9bc0c7166e4a9266b080",
+    "semantic_hash": ""
+  },
+  "test/test_tel_hooks.cpp": {
+    "mtime": 1797438077.6633053,
+    "seen": 1797450677.7702575,
+    "ast_hash": "7979250da29cc324d31c817c2e05e425",
+    "semantic_hash": ""
+  },
+  "test/test_ui_registry.cpp": {
+    "mtime": 1797435348.615306,
+    "seen": 1797450677.7702587,
+    "ast_hash": "c389655f1e792df833e9339e137c7e2a",
+    "semantic_hash": ""
+  },
+  "captures/cycle16/C16-bench.report.txt": {
+    "mtime": 1797450171.9793065,
+    "seen": 1797450677.7703202,
+    "ast_hash": "bdd38cd1b4b9e205451912faf658ff6e",
+    "semantic_hash": ""
+  },
+  "package-lock.json": {
+    "mtime": 1797334224.495393,
+    "seen": 1797414569.3648102,
+    "ast_hash": "497ec9ba21562b09ff646e91be122a03",
+    "semantic_hash": ""
+  }
+}

@@ -1,0 +1,181 @@
+
+[serd 06:23:55] > nNRpLIST
+ERR unknown command NNRPLIST
+
+[serd 06:23:57] > STAT
+STAT run=1 rpm=4143 base=6000 pat=sixty_minus_two inv=0x01 sweep=1 per=4827 stall=1 stalled=0 rej=0 edge=67 nvs=3 from=2 stk=5212
+
+[serd 06:23:58] > n
+64
+
+[serd 06:24:00] > STA
+ERR unknown command STA
+
+[serd 06:24:01] > STAT
+STAT run=1 rpm=1246 base=6000 pat=sixty_minus_two inv=0x01 sweep=1 per=16051 stall=1 stalled=0 rej=0 edge=1 nvs=3 from=2 stk=5212
+
+[serd 06:24:03] > nn{"t":"start","id":1}
+ERR unknown command NN
+{"t":"ack","id":1,"ok":true}
+
+[serd 06:24:04] > {"t":"save","key":"c17_wheel","src":"1,C,S,1/2,2","id":7}
+{"t":"ack","id":7,"ok":true}
+
+[serd 06:24:06] > {"t":"save","key":"c17_wheel","src":"1,C,S,1/2,2","id":7}
+{"t":"ack","id":7,"ok":true}
+
+[serd 06:24:07] > SAVE user/c17_alias
+OK
+
+[serd 06:24:09] > STAT
+STAT run=1 rpm=4369 base=6000 pat=sixty_minus_two inv=0x01 sweep=1 per=4578 stall=1 stalled=0 rej=0 edge=7 nvs=3 from=2 stk=5164
+
+[serd 06:24:10] > LOAD user/c17_wheel
+OK
+
+[serd 06:24:12] > STAT
+STAT run=1 rpm=3704 base=6000 pat=scratch_dsl inv=0x01 sweep=1 per=161987 stall=1 stalled=0 rej=0 edge=2 nvs=3 from=2 stk=5164
+
+[serd 06:24:13] > COMPILE xyz
+OK
+
+[serd 06:24:15] > LIST
+4 cylinder dizzy
+6 cylinder dizzy
+8 cylinder dizzy
+60-2 crank only
+60-2 crank and cam
+60-2 crank and 'half moon' cam
+36-1 crank only
+24-1 crank only
+4-1 crank wheel with cam
+8-1 crank only (R6)
+6-1 crank with cam
+12-1 crank with cam
+40-1 crank only (Ford V10)
+Distributor style 4 cyl 50deg off, 40 deg on
+odd fire 90 deg pattern 0 and 135 pulses
+GM OptiSpark LT1 360 and 8
+12-3 oddball
+36-2-2-2 H4 Crank only
+36-2-2-2 H6 Crank only
+36-2-2-2 Crank and cam
+GM 4200 crank wheel
+Mazda FE3 36-1 with cam
+Mitsubishi 6g72 with cam
+Buell Oddfire CAM wheel
+GM LS1 crank and cam
+GM 58x crank and 4x cam
+Odd Lotus 36-1-1-1-1 flywheel
+Honda RC51 with cam
+36-1 crank with 2nd trigger on teeth 33-34
+Chrysler NGC 36+2-2 crank, NGC 4-cyl cam
+Chrysler NGC 36-2+2 crank, NGC 6-cyl cam
+Chrysler NGC 36-2+2 crank, NGC 8-cyl cam
+Weber-Marelli 8 crank+2 cam pattern
+Fiat 1.8 16V crank and cam
+Nissan 360 CAS with 6 slots
+Mazda CAS 24-2 with single pulse outer ring
+Yamaha 2002-03 R1 8 even-tooth crank with 1 tooth cam
+GM 4 even-tooth crank with 1 tooth cam
+GM 6 even-tooth crank with 1 tooth cam
+GM 8 even-tooth crank with 1 tooth cam
+Volvo d12[acd] crank with 7 tooth cam
+Mazda 36-2-2-2 with 6 tooth cam
+Mitsubishi 4g63 aka 4/2 crank and cam
+Audi 135 tooth crank and cam
+Honda D17 Crank (12+1)
+Mazda 323 AU version
+Daihatsu 3+1 distributor (3 cylinders)
+Miata 99-05
+12/1 (12 crank with cam)
+24/1 (24 crank with cam)
+Subaru 6/7 crank and cam
+GM 7X
+DSM 420a
+Ford ST170
+Mitsubishi 3A92
+Toyota 4AGE
+Toyota 4AGZE
+Suzuki DRZ400
+Jeep 2000 4cyl
+Jeep 2000 6 cyl
+BMW N20
+Dodge Viper V10 1996-2002
+36-2 with 1 tooth cam
+GM 40 tooth OSS wheel for Transmissions
+
+[serd 06:24:16] > DELETE user/c17_wheel
+OK
+
+[serd 06:24:18] > DELETE user/c17_alias
+OK
+
+[serd 06:24:19] > STAT
+STAT run=1 rpm=1989 base=6000 pat=scratch_dsl inv=0x01 sweep=1 per=301659 stall=1 stalled=0 rej=0 edge=1 nvs=3 from=2 stk=5164
+
+[serd 06:24:21] > LIST
+4 cylinder dizzy
+6 cylinder dizzy
+8 cylinder dizzy
+60-2 crank only
+60-2 crank and cam
+60-2 crank and 'half moon' cam
+36-1 crank only
+24-1 crank only
+4-1 crank wheel with cam
+8-1 crank only (R6)
+6-1 crank with cam
+12-1 crank with cam
+40-1 crank only (Ford V10)
+Distributor style 4 cyl 50deg off, 40 deg on
+odd fire 90 deg pattern 0 and 135 pulses
+GM OptiSpark LT1 360 and 8
+12-3 oddball
+36-2-2-2 H4 Crank only
+36-2-2-2 H6 Crank only
+36-2-2-2 Crank and cam
+GM 4200 crank wheel
+Mazda FE3 36-1 with cam
+Mitsubishi 6g72 with cam
+Buell Oddfire CAM wheel
+GM LS1 crank and cam
+GM 58x crank and 4x cam
+Odd Lotus 36-1-1-1-1 flywheel
+Honda RC51 with cam
+36-1 crank with 2nd trigger on teeth 33-34
+Chrysler NGC 36+2-2 crank, NGC 4-cyl cam
+Chrysler NGC 36-2+2 crank, NGC 6-cyl cam
+Chrysler NGC 36-2+2 crank, NGC 8-cyl cam
+Weber-Marelli 8 crank+2 cam pattern
+Fiat 1.8 16V crank and cam
+Nissan 360 CAS with 6 slots
+Mazda CAS 24-2 with single pulse outer ring
+Yamaha 2002-03 R1 8 even-tooth crank with 1 tooth cam
+GM 4 even-tooth crank with 1 tooth cam
+GM 6 even-tooth crank with 1 tooth cam
+GM 8 even-tooth crank with 1 tooth cam
+Volvo d12[acd] crank with 7 tooth cam
+Mazda 36-2-2-2 with 6 tooth cam
+Mitsubishi 4g63 aka 4/2 crank and cam
+Audi 135 tooth crank and cam
+Honda D17 Crank (12+1)
+Mazda 323 AU version
+Daihatsu 3+1 distributor (3 cylinders)
+Miata 99-05
+12/1 (12 crank with cam)
+24/1 (24 crank with cam)
+Subaru 6/7 crank and cam
+GM 7X
+DSM 420a
+Ford ST170
+Mitsubishi 3A92
+Toyota 4AGE
+Toyota 4AGZE
+Suzuki DRZ400
+Jeep 2000 4cyl
+Jeep 2000 6 cyl
+BMW N20
+Dodge Viper V10 1996-2002
+36-2 with 1 tooth cam
+GM 40 tooth OSS wheel for Transmissions
