@@ -22,8 +22,11 @@
 //
 // Cycle 20 FW2 (plan 20 §20.3.4, D-L20): callFromLink is the second caller, for the link task only
 // (registered by app_bus_owner::beginLink), with its own completion semaphore; call() is unchanged.
+// G-R2 fix (races F-R2): the owner runs a profile command only when it came through callFromLink
+// (app_bus_owner::admit); call() still delivers one, which is then answered Unsupported unrun.
 #include "AppBus.h"
 #include "app_bus_owner.h"
+#include "app_core/ProfileCmd.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -99,6 +102,12 @@ bool isCallType(app::CmdType t) {
          t == app::CmdType::ProfileApply || t == app::CmdType::PhaseSet;
 }
 
+// The five profile commands: callFromLink only (app_bus_owner::admit).
+bool isProfileType(app::CmdType t) {
+  return t == app::CmdType::ProfilePut || t == app::CmdType::ProfileGet || t == app::CmdType::ProfileDelete ||
+         t == app::CmdType::ProfileApply || t == app::CmdType::PhaseSet;
+}
+
 // One copy into a slot, under the state mutex when it exists (before begin(): setup() only).
 void lockState() { if (s_state_mutex != nullptr) xSemaphoreTake(s_state_mutex, portMAX_DELAY); }
 void unlockState() { if (s_state_mutex != nullptr) xSemaphoreGive(s_state_mutex); }
@@ -149,6 +158,24 @@ bool app_bus_owner::receive(Item* out, uint32_t wait_ms) {
 
 void app_bus_owner::complete(const Item& it) {
   if (it.done != nullptr) xSemaphoreGive(static_cast<SemaphoreHandle_t>(it.done));
+}
+
+// An item with a completion semaphore came from call() (s_call_done) or from callFromLink (the link's own
+// semaphore); submit() items carry none. s_call_done is written by begin() in setup() before the manager
+// task exists, so this test reads no word another task may be writing (s_link_call_done is written by the
+// link task in beginLink).
+bool app_bus_owner::admit(const Item& it) {
+  if (!isProfileType(it.cmd.type)) return true;
+  if (it.done != nullptr && it.done != static_cast<void*>(s_call_done)) return true;
+  if (it.cmd.u.prof != nullptr) {
+    it.cmd.u.prof->err = app::ProfErr::Unsupported;
+    it.cmd.u.prof->sig_status = 0;
+  }
+  if (it.result != nullptr) {
+    it.result->status = app::CallStatus::Unsupported;
+    it.result->text = nullptr;
+  }
+  return false;
 }
 
 void app_bus_owner::mutateState(void (*fn)(app::AppState*, void*), void* arg) {

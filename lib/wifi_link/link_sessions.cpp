@@ -48,7 +48,7 @@ constexpr size_t   kRecCap     = 1300;            // >= rec_max 1,247 (linkp::Bu
 constexpr size_t   kRxChunk    = 512;             // bytes taken from the socket per read
 constexpr uint32_t kRxReadsMax = 8;               // reads per connection per poll (bounded work per loop turn)
 constexpr size_t   kHeadMax    = 1024;            // HTTP request head (plan 20 §6.5); one byte more is refused
-constexpr size_t   kAsmCap     = linkp::kMaxLine + 512;   // one outgoing message (scanRes is the largest frame)
+constexpr size_t   kAsmCap     = kWsMsgMax;       // one outgoing message (link_sessions.h); scanRes is bounded to it
 constexpr uint32_t kUpgradeMs  = 3000;            // an upgrade that has not sent its head by then is closed
 constexpr size_t   kMiniLine   = 256;             // protocol-1 line without PSRAM: 255 bytes, as before cycle 20
 constexpr const char* kFwName  = "siggen-s3-c20";
@@ -56,6 +56,8 @@ constexpr const char* kFwName  = "siggen-s3-c20";
 constexpr const char* kVerbs =
     "hello,list,scan,provision,forgetWifi,rpm,start,stop,invert,selBuiltin,selNamed,loadDsl,sweep,capStart,"
     "capStop,save";
+
+static_assert(kWsMsgMax == linkp::kMaxLine + 512, "kWsMsgMax: max_line + 512");
 
 enum Slot : uint8_t { kSlotTcp = 0, kSlotWs = 1, kSlots = 2 };
 
@@ -92,6 +94,7 @@ uint32_t s_pend_t0 = 0;
 uint16_t s_head_len = 0;
 int8_t   s_cur = -1;             // the connection whose request, greeting or hello is being handled
 uint32_t s_conns = 0;
+uint32_t s_conn_id[kSlots] = {0, 0};   // the s_conns value of each slot's connection; 0: none (reply tokens)
 uint16_t s_asm_len = 0;
 bool     s_asm_over = false;
 Mem*     s_m = nullptr;
@@ -148,12 +151,12 @@ linkp::Caps capsNow() {
   c.proto_min = 1;
   c.proto_max = 2;
   c.store_records = link_fw::kStoreRecords;
-  c.store_bytes = link_fw::kStoreMaxBytes;
+  c.store_bytes = link_fw::storeFwMaxBytes();   // the limit in force (store_fw.h room rule); 0 with the store off
   c.list_page = 32;        // contracts/protocol.json limits.list_page
   c.compile_page = 256;    // limits.compile_page (D-L23)
   size_t ev_cap = 0;
   (void)link_fw::storeFwEvents(&ev_cap);
-  c.events_max = uint32_t(ev_cap);   // 16,384 with the store on, 0 without its compile buffer
+  c.events_max = uint32_t(ev_cap);   // 16,384 whenever the compile buffer exists (with or without the store)
   c.dsl = true;
   c.store = link_fw::storeFwEnabled();
   const bool play = c.store && s_h.profilePlay != nullptr && s_h.profilePlay();
@@ -161,8 +164,10 @@ linkp::Caps capsNow() {
   c.phase = play;
   c.wifi = true;
   c.ws = true;
-  c.player_table = true;          // D-L21: the table engine, 1 degree raster
-  c.player_slots_360 = 360;
+  // D-L21: the table engine at a 1-degree raster, only while a profile can be played on it (G-R2 parity F3):
+  // without a player, caps say "events" and 0, and profile.compile applies no raster check.
+  c.player_table = play;
+  c.player_slots_360 = play ? uint16_t(360) : uint16_t(0);
   c.store_write_running = false;  // D-L22
   c.verbs = kVerbs;
   return c;
@@ -238,6 +243,7 @@ void dropSlot(uint8_t slot) {
   if (s_up[slot]) s_cl[slot].stop();
   s_cl[slot] = NetworkClient();
   s_up[slot] = false;
+  s_conn_id[slot] = 0;
   wipeSlot(slot);
 }
 
@@ -248,6 +254,7 @@ void startConn(NetworkClient& c, uint8_t slot) {
   s_cl[slot] = c;
   s_up[slot] = true;
   ++s_conns;
+  s_conn_id[slot] = s_conns != 0 ? s_conns : 1u;
   s_cl[slot].setNoDelay(true);
   if (s_m != nullptr) sessionStart(slot);
   const int8_t prev = s_cur;
@@ -267,8 +274,22 @@ void sendClose(uint16_t code) {
   dropSlot(kSlotWs);
 }
 
+// A message larger than kWsMsgMax is never dropped in silence (G-R2 parity F1): it is replaced by an error
+// ack without id, in the form of the connection's protocol (protocol 1: err text only, m11; protocol 2: with
+// code TOO_LARGE). No frame of this firmware reaches the limit today (scanRes is bounded to it, the session's
+// replies to max_line); this is the backstop. TCP has no such limit and is unchanged.
+constexpr const char* kTooLarge1 = "{\"t\":\"ack\",\"ok\":false,\"err\":\"too large\"}";
+constexpr const char* kTooLarge2 = "{\"t\":\"ack\",\"ok\":false,\"err\":\"too large\",\"code\":\"TOO_LARGE\"}";
+
 void flushWs() {
-  if (!s_asm_over && s_asm_len > 0 && s_up[kSlotWs]) {
+  if (s_asm_over && s_up[kSlotWs]) {
+    app::secureZero(s_m->asmb, sizeof s_m->asmb);   // the part collected may hold a secret
+    const char* t = s_m->sess[kSlotWs].proto >= 2 ? kTooLarge2 : kTooLarge1;
+    s_asm_len = uint16_t(strlen(t));
+    memcpy(s_m->asmb, t, s_asm_len);
+    s_asm_over = false;
+  }
+  if (s_asm_len > 0 && s_up[kSlotWs]) {
     utf8Scrub(s_m->asmb, s_asm_len);
     const size_t m = ws::frameText(reinterpret_cast<const char*>(s_m->asmb), s_asm_len, s_m->wsout, sizeof s_m->wsout);
     rawWrite(kSlotWs, s_m->wsout, m);
@@ -293,7 +314,7 @@ void emitTo(uint8_t slot, const char* bytes, size_t n) {
       memcpy(s_m->asmb + s_asm_len, bytes + at, seg);
       s_asm_len = uint16_t(s_asm_len + seg);
     } else {
-      s_asm_over = true;   // larger than one message may be: the frame is not sent
+      s_asm_over = true;   // larger than one message may be: replaced by the error ack (flushWs)
     }
     at += seg;
     if (nl == nullptr) break;
@@ -486,6 +507,32 @@ void emit(const char* bytes, size_t n) {
 void emitAll(const char* bytes, size_t n) {
   if (bytes == nullptr || n == 0) return;
   for (uint8_t slot = 0; slot < kSlots; ++slot) emitTo(slot, bytes, n);
+}
+
+uint32_t replyToken() {
+  if (s_cur < 0 || !s_up[s_cur]) return 0;
+  return s_conn_id[s_cur];
+}
+
+namespace {
+int8_t slotOf(uint32_t token) {
+  if (token == 0) return -1;
+  for (uint8_t slot = 0; slot < kSlots; ++slot)
+    if (s_up[slot] && s_conn_id[slot] == token) return int8_t(slot);
+  return -1;
+}
+}  // namespace
+
+size_t replyRoom(uint32_t token) {
+  const int8_t slot = slotOf(token);
+  if (slot < 0) return 0;
+  return slot == kSlotWs ? kWsMsgMax : SIZE_MAX;
+}
+
+void emitReply(uint32_t token, const char* bytes, size_t n) {
+  if (bytes == nullptr || n == 0) return;
+  const int8_t slot = slotOf(token);
+  if (slot >= 0) emitTo(uint8_t(slot), bytes, n);
 }
 
 bool up() { return s_up[kSlotTcp] || s_up[kSlotWs]; }

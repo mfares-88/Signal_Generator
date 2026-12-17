@@ -180,6 +180,7 @@ bool     s_scan_running = false;
 bool     s_scan_saved = false;
 uint32_t s_scan_t0 = 0;
 bool     s_frame_scan = false;     // a protocol-1 scan waits for its answer
+uint32_t s_frame_scan_to = 0;      // link_sessions::replyToken() of the connection that asked for it
 bool     s_frame_answered = false;
 bool     s_mdns_up = false;
 uint8_t  s_stations = 0;           // stations associated with the SoftAP
@@ -686,22 +687,37 @@ void publishScan() {
   app_bus::reportNetScan(out);
 }
 
-// kActEmitScanRes: the protocol-1 answer, one row per network, names escaped (F7).
+// kActEmitScanRes: the protocol-1 answer, one row per network, names escaped (F7). It goes to the
+// connection that sent the scan only (its reply, G-R2 parity F7); nothing when that connection has gone.
+// The frame is bounded to what that connection takes in one message (G-R2 parity F1): on WebSocket the rows
+// that would pass link_sessions::kWsMsgMax are left out (the frame stays a valid scanRes, in the driver's
+// order); on TCP every row is sent, as before.
 void emitScanRes() {
+  static const char kHead[] = "{\"t\":\"scanRes\",\"nets\":[";
+  static const char kTail[] = "]}\n";
+  const uint32_t to = s_frame_scan_to;
+  const size_t room = link_sessions::replyRoom(to);
+  s_frame_answered = true;
+  if (room == 0) return;   // the requester has gone: nobody asked any more
   const int16_t n = WiFi.scanComplete();
-  socketEmit("{\"t\":\"scanRes\",\"nets\":[");
+  link_sessions::emitReply(to, kHead, sizeof kHead - 1);
+  size_t used = (sizeof kHead - 1) + 2;   // the head and "]}" ("\n" not counted)
+  bool first = true;
   for (int16_t i = 0; i < n; ++i) {
     const wifi_ap_record_t* ap = scanRecord(i);
     if (!ap) continue;
     char name[app::kSsidBufLen * 6];
     app::jsonEscape((const char*)ap->ssid, name, sizeof name);
     char row[260];
-    snprintf(row, sizeof row, "%s{\"ssid\":\"%s\",\"rssi\":%d,\"sec\":%d,\"ch\":%d}", (i == 0) ? "" : ",",
-             name, (int)ap->rssi, (int)ap->authmode, (int)ap->primary);
-    socketEmit(row);
+    const int len = snprintf(row, sizeof row, "%s{\"ssid\":\"%s\",\"rssi\":%d,\"sec\":%d,\"ch\":%d}",
+                             first ? "" : ",", name, (int)ap->rssi, (int)ap->authmode, (int)ap->primary);
+    if (len <= 0 || size_t(len) >= sizeof row) continue;
+    if (room - used < size_t(len)) break;   // the rest would not fit one message (WebSocket only)
+    used += size_t(len);
+    link_sessions::emitReply(to, row, size_t(len));
+    first = false;
   }
-  socketEmit("]}\n");
-  s_frame_answered = true;
+  link_sessions::emitReply(to, kTail, sizeof kTail - 1);
 }
 
 // ---------------------------------------------------------------------------
@@ -883,8 +899,9 @@ void memLine(const char* ev) {
 void releaseBusy() {
   app::secureZero(s_pend_ssid, sizeof s_pend_ssid);
   app::secureZero(s_pend_pass, sizeof s_pend_pass);
-  if (s_frame_scan && !s_frame_answered) socketEmit(kAckScanFailed);
+  if (s_frame_scan && !s_frame_answered) link_sessions::emitReply(s_frame_scan_to, kAckScanFailed, strlen(kAckScanFailed));
   s_frame_scan = false;
+  s_frame_scan_to = 0;
   s_net_busy.store(false);
 }
 
@@ -1067,6 +1084,7 @@ void handleScan() {
   if (!netBusyTryAcquire()) { socketEmit(kAckBusy); return; }
   s_frame_scan = true;
   s_frame_answered = false;
+  s_frame_scan_to = link_sessions::replyToken();   // the reply goes to this connection only (G-R2 F7)
   step(event(app::NetEv::ScanFrame), true);
 }
 

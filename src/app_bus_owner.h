@@ -29,6 +29,14 @@ bool  receive(Item* out, uint32_t wait_ms);
 // Manager task: gives `done` when it is not nullptr. Call after *result and every state
 // commit of the item are written.
 void  complete(const Item& it);
+// Cycle 20 G-R2 (races F-R2): the single-issuer rule of the five profile commands (ProfilePut, ProfileGet,
+// ProfileDelete, ProfileApply, PhaseSet), checked by the owner. The link task's lock-free reads (row cache,
+// compile buffer, profile status) are safe only because the link task alone issues them, through
+// app_bus::callFromLink, and waits meanwhile. Manager task, before running an item. True: run it. False:
+// a profile command that did not come through the link's caller, i.e. from app_bus::call (whose body is frozen by rows
+// FW.1 / W.10); it is answered Unsupported (CallResult.status and ProfileCall.err) without running, and
+// complete() releases its caller as usual.
+bool  admit(const Item& it);
 // lock, fn, stateCommit, unlock. fn copies values in and does nothing else.
 void  mutateState(void (*fn)(app::AppState*, void*), void* arg);
 // Cycle 16 (plan 16 §6.10, G8): the executor's whole record. lock; every field of s except

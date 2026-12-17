@@ -36,15 +36,17 @@ struct Ctx {
   char dir[64];
 };
 
-// Static RAM of this module: these pointers and the flag. Written by setup() before the manager task
-// exists (task creation orders the writes before the task's first read); read-only afterwards.
+// Static RAM of this module: these pointers, the limit and the flags. Written by setup() before the
+// manager task exists (task creation orders the writes before the task's first read); read-only afterwards.
 Ctx* s_ctx = nullptr;
 rec::IndexEntry* s_idx = nullptr;
 rec::RowCache* s_cache = nullptr;
-sig::EdgeEvent* s_ev = nullptr;
+sig::EdgeEvent* s_ev = nullptr;   // the compile buffer: kept when the store is off (profile.compile of a record)
+uint32_t s_max = 0;               // the byte limit in force (room rule); 0 while off
 bool s_on = false;
 bool s_begun = false;
 
+// The store's buffers (the compile buffer stays: it is the link's as well).
 void releaseAll() {
   if (s_ctx != nullptr) {
     s_ctx->file.end();
@@ -53,16 +55,15 @@ void releaseAll() {
   }
   heap_caps_free(s_idx);   // null is allowed
   heap_caps_free(s_cache);
-  heap_caps_free(s_ev);
   s_ctx = nullptr;
   s_idx = nullptr;
   s_cache = nullptr;
-  s_ev = nullptr;
 }
 
 bool off(ports::ILog* log, const char* reason) {
   releaseAll();
   s_on = false;
+  s_max = 0;
   genLog(log, "[store] off: %s\n", reason);
   return false;
 }
@@ -76,41 +77,61 @@ bool storeFwBegin(const StoreFwConfig& cfg) {
   s_begun = true;
   ports::ILog* const log = cfg.log;
 
-  // Room on the file system: the figures of the boot line, t - u >= 589,824 (plan 20.3.5).
+  // The device's one compile buffer first: profile.compile of a record works without the store.
+  s_ev = static_cast<sig::EdgeEvent*>(heap_caps_calloc(kEventsMax, sizeof(sig::EdgeEvent), kPsram));
+
   const char* mount = nullptr;
-  uint32_t total = 0;
-  uint32_t used = 0;
 #if defined(SIGGEN_USE_LITTLEFS)
   mount = LittleFS.mountpoint();
-  if (mount != nullptr) {
-    total = uint32_t(LittleFS.totalBytes());
-    used = uint32_t(LittleFS.usedBytes());
-  }
 #endif
-  if (mount == nullptr || total < used || total - used < kMinFsFree) return off(log, "no space");
+  if (mount == nullptr) return off(log, "no space");
 
-  // Every buffer from PSRAM.
+  // Every buffer of the store from PSRAM.
   void* mem = heap_caps_calloc(1, sizeof(Ctx), kPsram);
   if (mem != nullptr) s_ctx = new (mem) Ctx();
   s_idx = static_cast<rec::IndexEntry*>(heap_caps_calloc(kStoreRecords, sizeof(rec::IndexEntry), kPsram));
   s_cache = static_cast<rec::RowCache*>(heap_caps_calloc(kStoreRecords, sizeof(rec::RowCache), kPsram));
-  s_ev = static_cast<sig::EdgeEvent*>(heap_caps_calloc(kEventsMax, sizeof(sig::EdgeEvent), kPsram));
   if (s_ctx == nullptr || s_idx == nullptr || s_cache == nullptr || s_ev == nullptr) return off(log, "no psram");
 
   const int n = snprintf(s_ctx->dir, sizeof s_ctx->dir, "%s/lib", mount);
   if (n <= 0 || size_t(n) >= sizeof s_ctx->dir) return off(log, "no space");
+  if (!s_ctx->file.begin(s_ctx->dir)) return off(log, rec::errName(rec::Err::Io));
+
+  // A compaction temporary left by a power cut is removed before the room is measured, as rec::open
+  // would remove it (PackStore open: size of file 1 > 0 -> removeTemp): it never counts as used and can
+  // no longer keep the store off at every boot (G-R2 storage F2 (a)).
+  uint32_t tmp = 0;
+  uint32_t pack = 0;
+  if (!s_ctx->file.size(1, &tmp) || (tmp > 0 && !s_ctx->file.removeTemp()) || !s_ctx->file.size(0, &pack)) {
+    return off(log, rec::errName(rec::Err::Io));
+  }
+
+  // The room rule (store_fw.h): the LittleFS figures of the boot line "[LittleFS] mounted: total=<t>
+  // used=<u>", read after the removal, plus the pack's own bytes.
+  uint32_t total = 0;
+  uint32_t used = 0;
+#if defined(SIGGEN_USE_LITTLEFS)
+  total = uint32_t(LittleFS.totalBytes());
+  used = uint32_t(LittleFS.usedBytes());
+#endif
+  const uint32_t free_b = total > used ? total - used : 0u;
+  const uint64_t room64 = uint64_t(free_b) + pack;
+  const uint32_t room = room64 > 0xFFFFFFFFull ? 0xFFFFFFFFu : uint32_t(room64);
+  const uint32_t max_b = storeFwRoomMax(room, pack);
+  genLog(log, "[store] room: free=%u pack=%u tmp=%u need=%u max=%u\n", unsigned(free_b), unsigned(pack),
+         unsigned(tmp), unsigned(kMinFsFree), unsigned(max_b));
+  if (max_b == 0) return off(log, "no space");
 
   // The four file operations, shown on scratch files (assumption A-FW1).
   const Probe p = probe(s_ctx->dir);
   genLog(log, "[store] probe: append=%u sync=%u truncate=%u rename=%u\n", unsigned(p.append), unsigned(p.sync),
          unsigned(p.truncate), unsigned(p.rename));
   if (!p.append || !p.sync || !p.truncate || !p.rename) return off(log, "probe");
-  if (!s_ctx->file.begin(s_ctx->dir)) return off(log, rec::errName(rec::Err::Io));
 
   // Open the pack: the index and the row cache are built here, so list and names read no file later.
   const int64_t t0 = esp_timer_get_time();
   const rec::Err e = rec::open(&s_ctx->store, fileOpsOf(&s_ctx->file), s_idx, kStoreRecords, s_ctx->entry,
-                               uint32_t(sizeof s_ctx->entry), kStoreMaxBytes, s_cache, kStoreRecords);
+                               uint32_t(sizeof s_ctx->entry), max_b, s_cache, kStoreRecords);
   const uint32_t open_ms = msSince(t0);
   if (e != rec::Err::Ok) return off(log, rec::errName(e));
 
@@ -128,9 +149,10 @@ bool storeFwBegin(const StoreFwConfig& cfg) {
   app_profile::init(&s_ctx->prof, pc);
 
   s_on = true;
+  s_max = max_b;
   const rec::Stats st = rec::stats(&s_ctx->store);
   genLog(log, "[store] ok records=%u bytes=%u max=%u idx=%u open_ms=%u\n", unsigned(st.records),
-         unsigned(st.file_bytes), unsigned(kStoreMaxBytes), unsigned(kStoreRecords), unsigned(open_ms));
+         unsigned(st.file_bytes), unsigned(max_b), unsigned(kStoreRecords), unsigned(open_ms));
   return true;
 }
 
@@ -148,9 +170,11 @@ void storeFwExec(app::CmdType type, app::ProfileCall* call) {
 
 rec::PackStore* storeFwStore() { return s_on ? &s_ctx->store : nullptr; }
 
+uint32_t storeFwMaxBytes() { return s_on ? s_max : 0u; }
+
 sig::EdgeEvent* storeFwEvents(size_t* cap) {
-  if (cap != nullptr) *cap = s_on ? size_t(kEventsMax) : 0;
-  return s_on ? s_ev : nullptr;
+  if (cap != nullptr) *cap = s_ev != nullptr ? size_t(kEventsMax) : 0;
+  return s_ev;
 }
 
 void storeFwStatus(app::ProfileStatus* out) {

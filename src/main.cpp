@@ -109,11 +109,14 @@ static void managerTask(void*) {
   (void)ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
   for (;;) {
     if (app_bus_owner::receive(&it, tickIntervalMs)) {
-      app::execCommand(&gExec, gPorts, it.cmd, it.result);
+      // A profile command that did not come through callFromLink is answered Unsupported unrun (G-R2 F-R2).
+      if (app_bus_owner::admit(it)) app::execCommand(&gExec, gPorts, it.cmd, it.result);
       (void)app_exec::storedSync(&gStored);   // rescan after a save or delete; marker upkeep
+      link_fw::playerTablePublish();          // profile.status reads this copy, never gExec (G-R2 F-R1)
       app_bus_owner::complete(it);
     }
     app::execTick(&gExec, gPorts);
+    link_fw::playerTablePublish();
   }
 }
 
@@ -276,6 +279,7 @@ void setup() {
 
   // ---- Restore pattern, sweep, invert mask; start (the executor's boot block) ----
   app::execBoot(&gExec, gPorts, loaded);
+  link_fw::playerTablePublish();   // before any task reads it (the manager waits for the notification)
   if (manager != nullptr) xTaskNotifyGive(manager);
 
   // ---- Serial CLI ----

@@ -14,7 +14,8 @@ namespace {
 constexpr size_t kKeyLen = 64;   // sig::Profile::key and app::ProfileStatus::key
 
 // Static RAM of this module. `exec`, `ports` and `bound` are written once by setup() before the manager
-// task exists; `key` and `live` by the manager task only.
+// task exists; `key` and `live` by the manager task only; `active` by the manager task (and setup() before
+// it starts) with __atomic_store_n, read on any task with __atomic_load_n.
 struct Bind {
   app::Exec* exec;
   const app::ExecPorts* ports;
@@ -25,6 +26,7 @@ struct Bind {
   char key[2][kKeyLen];
   uint8_t live;   // index of the key of the PlayTable that plays (or played last)
   bool bound;
+  uint8_t active; // published app::execProfileActive (playerTablePublish); fits the struct's padding
 };
 
 Bind s_bind = {};
@@ -47,7 +49,8 @@ app::ProfErr playTable(void* ctx, const app::PlayTable& t) {
   return app::ProfErr::None;
 }
 
-bool active(void* ctx) { return app::execProfileActive(static_cast<const Bind*>(ctx)->exec); }
+// Any task (profile.status runs on the link task): the owner's published copy, never the executor's fields.
+bool active(void* ctx) { return __atomic_load_n(&static_cast<const Bind*>(ctx)->active, __ATOMIC_ACQUIRE) != 0; }
 
 // D-L22: put, delete and compaction answer Busy while the output runs. The executor's own flag (written by
 // the manager task, which is the caller).
@@ -89,6 +92,12 @@ app_profile::Player playerTableBind(app::Exec* exec, const app::ExecPorts* ports
     p.active = active;
   }   // else slots_per_360 = 0 and play = null: every apply and phase.set answers Unsupported
   return p;
+}
+
+void playerTablePublish() {
+  if (!s_bind.bound) return;
+  const uint8_t a = app::execProfileActive(s_bind.exec) ? 1u : 0u;
+  if (__atomic_load_n(&s_bind.active, __ATOMIC_RELAXED) != a) __atomic_store_n(&s_bind.active, a, __ATOMIC_RELEASE);
 }
 
 bool playerTableBound() { return s_bind.bound; }

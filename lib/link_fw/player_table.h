@@ -9,9 +9,12 @@
 // only the idle one. The pattern key is shown and reported but never saved as the boot pattern (the
 // executor's PlayTable path calls neither storeKey nor SettingsOps::setPatternKey).
 //
-// Tasks: playerTableBind from setup() only, before the manager task starts. The Player's functions run in
-// the manager task only (app_profile is called by the bus owner). playerTableBound may be read by any task
-// after setup() (the link task's caps): it is written once, before the tasks that read it are created.
+// Tasks: playerTableBind from setup() only, before the manager task starts. The Player's playTable and
+// running run in the manager task only (app_profile is called by the bus owner). The Player's `active` is
+// also reached from the link task (profile.status -> app_profile::status), so it never reads the executor:
+// it reads the flag the owner publishes with playerTablePublish (G-R2 races F-R1). playerTableBound may be
+// read by any task after setup() (the link task's caps): it is written once, before the tasks that read it
+// are created.
 #pragma once
 #include <stdint.h>
 
@@ -31,6 +34,13 @@ constexpr uint16_t kPlayerTableBytes = 720;   // the largest table: a 720-degree
 // `engine_ok` (the generator did not start) there is no player: apply and phase.set answer Unsupported and
 // caps advertise neither (the state of cut C-FW2). Once, from setup(); a later call returns the same player.
 app_profile::Player playerTableBind(app::Exec* exec, const app::ExecPorts* ports, bool engine_ok);
+
+// The owner publishes whether the last PlayTable is still the active pattern (app::execProfileActive), read
+// by the Player's `active` on any task. Called by the bus owner after every command it runs and after
+// every tick, and by setup() after the executor's boot block: whatever changed the executor's active
+// pattern is published before the next command is taken and before the caller of that command is
+// released. One aligned byte, release store / acquire load. Without a player: nothing to publish.
+void playerTablePublish();
 
 // True once playerTableBind has run with engine_ok: the source of WifiLinkTelemetry::profilePlay (caps.features
 // profile_play and phase; the link also requires the store to be on).
