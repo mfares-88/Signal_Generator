@@ -11,3 +11,9 @@
 - test/check_core_purity.py ALLOWED_DIRS gains rec_store, link_proto, link_ws, app_profile (nothing else changed; deviation). Loop C: 63/63, every summary line build=0 run=0, test_core_purity "50 files, 0 violation(s)".
 - Scratch/large files: /home/mfares/.cache/sg-c20/L/ (not /tmp). Do not wait with pgrep -f "run_pipeline.sh --logic" (matches the waiting shell itself); poll .pipeline/logic/summary.txt instead.
 ## Next: L3 (core/link_proto, link_ws, app_profile, tests test_link_base64/ws/session, test_app_profile), then L4.
+
+## L3 link core - in progress
+- Done and green locally: test_link_base64 (2603 checks), test_link_ws (14867), test_app_profile (162), test_link_session (26239; fixture replay 266 rows, 391 runs over tcp and ws, 68 board rows skipped as hardware-only, 0 failing). Core purity scan 62 files, 0 violations.
+- Files: core/link_proto/{Base64,Line,Session}, core/link_ws/{Sha1,Ws}, core/app_profile/AppProfile; tests test_link_{base64,ws,session}, test_app_profile; manifest +4.
+- Deviations: link::Caps gains player_table, player_slots_360, store_write_running, verbs (trailing); link::Buffers gains line, line_cap (onLine copies the frame and terminates it, never writes to its argument); app_profile::Player gains running and slots_per_360 (reporting and the PLAYER_LIMIT check only; the raster is G1b/FW3); onOverflow() added to link_proto for the TCP line rule; a member name containing a JSON escape matches no member; more than 16 members of a frame: the first 16 are kept.
+- Next: X.1 (xtensa), mutations M7/M8/M9/M14/M24/M25/M34, loop C, commit.
