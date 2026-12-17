@@ -11,6 +11,7 @@ namespace rt {
 struct Arrival {
   uint32_t at;   // virtual ms at which the byte becomes readable
   uint8_t  b;
+  bool     synth = false;   // U5 oracle: an inserted byte; the new-core fake does not count it as available
 };
 
 struct Scenario {
@@ -24,6 +25,7 @@ struct Scenario {
   bool queue_full  = false;              // queue stays full until a call is delivered
   bool owner_started = true;
   bool call_undelivered = false;
+  bool legacy_runs = false;              // cycle 17 (U5): applied after serialBegin; true = cycle-16 runs
 };
 
 struct Result {
@@ -37,6 +39,7 @@ struct Result {
   int                      handled = 0;  // sum of the poll return values
   uint32_t                 time_ms = 0;  // virtual clock at the end
   int                      legacy_idx = 0;
+  uint32_t                 word_runs = 0; // new core only: SerialSession.word_runs at the end
   std::string              left;         // input that was never read
   std::map<std::string, std::string> store;   // user patterns at the end
   std::vector<std::string> calls;        // new core only: synchronous calls, normalised

@@ -53,7 +53,7 @@ struct Clock : ports::IClock {
   uint32_t nowUs() override { return ms * 1000u; }
 };
 
-static const app_exec::PatternDirHooks kHooks = {nullptr, hCompile, hFree, hCapture};
+static const app_exec::PatternDirHooks kHooks = {nullptr, hCompile, hFree, hCapture, nullptr};
 
 static unsigned sumTable(const PatternRef* r) {   // reads every byte (ASan)
   unsigned s = 0;
@@ -144,6 +144,23 @@ int main() {
     hFree(nullptr, &d.scratch);
     CHECK(PatternLibrary::userCount() == 0);
     g_freed.clear();
+  }
+
+  // ---- dirLastError (cycle 17): the hook's text, or nullptr ---------------------------------------
+  {
+    static const char* g_err_text = "line 1: bad token";
+    static int g_err_ctx_seen = 0;
+    struct H { static const char* last(void* c) { g_err_ctx_seen = (c == &g_err_ctx_seen); return g_err_text; } };
+    PatternDirHooks h = {&g_err_ctx_seen, hCompile, hFree, hCapture, H::last};
+    PatternDir d;
+    patternDirInit(&d, h, &clk);
+    const char* t = dirLastError(&d);
+    CHECK(t && !strcmp(t, "line 1: bad token") && g_err_ctx_seen == 1);
+    g_err_text = nullptr;
+    CHECK(dirLastError(&d) == nullptr);
+    PatternDir d0;                       // a table built without the hook
+    patternDirInit(&d0, kHooks, &clk);
+    CHECK(kHooks.lastError == nullptr && dirLastError(&d0) == nullptr);
   }
 
   // ---- captures: five into the ring of four (F8 pinned) -------------------------------------------

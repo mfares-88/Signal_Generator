@@ -420,6 +420,27 @@ void dispatchText(SerialSession* s, const char* line, const Host& host) {
   emitCat(host, "ERR unknown command ", cmd, "\n");
 }
 
+// The buffered run of letters, digits, '_' and '-' that is not a known word. U5 (plan 17 §5.5): with
+// legacy_runs false a run of two or more characters is one text line - an unknown word is answered,
+// a known verb cut off by a stray byte runs; only a single character is a legacy opcode. With
+// legacy_runs true every buffered byte runs as an opcode (cycle 16). Returns the lines handled.
+int flushRun(SerialSession* s, const SerialIo& io, const Host& host) {
+  int handled = 0;
+  if (!s->legacy_runs && s->line_len >= 2) {
+    s->line[s->line_len] = '\0';
+    dispatchText(s, s->line, host);
+    if (s->word_runs < 65535) ++s->word_runs;
+    ++handled;
+  } else {
+    for (size_t i = 0; i < s->line_len; ++i) {
+      legacyOpcode(s, io, host, (uint8_t)s->line[i]);
+      ++handled;
+    }
+  }
+  resetLine(s);
+  return handled;
+}
+
 int serialPoll(SerialSession* s, const SerialIo& io, const Host& host) {
   if (!io.ready(io.ctx)) return 0;
 
@@ -489,21 +510,14 @@ int serialPoll(SerialSession* s, const SerialIo& io, const Host& host) {
           ++handled;
           resetLine(s);
         } else {
-          // Each buffered byte runs as a legacy opcode; the CR/LF stays in the stream.
-          for (size_t i = 0; i < s->line_len; ++i) {
-            legacyOpcode(s, io, host, (uint8_t)s->line[i]);
-            ++handled;
-          }
-          resetLine(s);
+          // The CR/LF stays in the stream. A run of two or more is a line (U5); otherwise each
+          // buffered byte runs as a legacy opcode.
+          handled += flushRun(s, io, host);
         }
         continue;
       }
-      // Any other byte: buffered bytes run as legacy opcodes, `c` stays in the stream.
-      for (size_t i = 0; i < s->line_len; ++i) {
-        legacyOpcode(s, io, host, (uint8_t)s->line[i]);
-        ++handled;
-      }
-      resetLine(s);
+      // Any other byte: the buffered run is flushed, `c` stays in the stream.
+      handled += flushRun(s, io, host);
       continue;
     }
 

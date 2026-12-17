@@ -16,6 +16,7 @@
 
 #include <map>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "app_core/AppState.h"
@@ -68,10 +69,21 @@ struct Fake {
   bool     queue_full;
   bool     bad_emit = false;        // an emit whose bytes[n] was not '\0'
   bool     serial_open = true;
+  // U5: the bytes read when each run of two or more characters was handed to dispatchText (the
+  // terminating byte is peeked, not read, so this is its index in the input).
+  const app::SerialSession* watched = nullptr;
+  uint16_t seen_runs = 0;
+  std::vector<uint32_t> run_pos;
+  bool has_synth = false;
+  std::vector<std::pair<uint32_t, uint32_t>> sleeps;   // (next, hi) at each payload-wait sleep
+  void watch() {
+    if (watched && watched->word_runs != seen_runs) { run_pos.push_back((uint32_t)next); seen_runs = watched->word_runs; }
+  }
   app::Host     host;
   app::SerialIo io;
 
   explicit Fake(const rt::Scenario& s) : sc(s), queue_full(s.queue_full) {
+    for (const rt::Arrival& a : sc.sched) if (a.synth) has_synth = true;
     host.ctx = this;
     host.submit = &Fake::submit;
     host.call = &Fake::call;
@@ -188,7 +200,17 @@ struct Fake {
     return hi > next ? hi - next : 0;
   }
   static bool ready(void* ctx) { return self(ctx)->serial_open; }
-  static int available(void* ctx) { return (int)self(ctx)->arrived(); }
+  // Inserted (synthetic) bytes are read like any other but are not counted: a payload wait ('r' needs
+  // 6 bytes, 'c' 21) must see the availability of the stream they were inserted into (U5 oracle).
+  static int available(void* ctx) {
+    Fake* f = self(ctx);
+    f->watch();
+    const size_t raw = f->arrived();
+    if (!f->has_synth) return (int)raw;
+    int n = 0;
+    for (size_t i = f->next; i < f->next + raw; ++i) n += f->sc.sched[i].synth ? 0 : 1;
+    return n;
+  }
   static int peek(void* ctx) {
     Fake* f = self(ctx);
     return f->arrived() ? f->sc.sched[f->next].b : -1;
@@ -198,11 +220,18 @@ struct Fake {
     return f->arrived() ? f->sc.sched[f->next++].b : -1;
   }
   static uint32_t nowMs(void* ctx) { return self(ctx)->now; }
-  static void sleepMs(void* ctx, uint32_t ms) { self(ctx)->now += ms; }
+  static void sleepMs(void* ctx, uint32_t ms) {
+    Fake* f = self(ctx);
+    f->arrived();
+    f->sleeps.push_back({(uint32_t)f->next, (uint32_t)f->hi});
+    f->now += ms;
+  }
 
   rt::Result result(const app::SerialSession* s) {
+    watch();
     r.time_ms = now;
     r.legacy_idx = s ? s->legacy_idx : 0;
+    r.word_runs = s ? s->word_runs : 0;
     r.left.clear();
     for (size_t i = next; i < sc.sched.size(); ++i) r.left.push_back((char)sc.sched[i].b);
     r.store = sc.store;
@@ -229,10 +258,27 @@ inline rt::Result runSerial(const rt::Scenario& sc, bool* bad_emit = nullptr) {
   Fake f(sc);
   app::SerialSession s;
   app::serialBegin(&s);
+  s.legacy_runs = sc.legacy_runs;   // after serialBegin, which sets the shipped rule
   s.legacy_idx = 0;
   f.r.handled = f.pump(&s);
   if (bad_emit) *bad_emit = f.bad_emit;
   return f.result(&s);
+}
+
+// As runSerial, and reports where each run of two or more characters ended (U5).
+inline rt::Result runSerialPos(const rt::Scenario& sc, std::vector<uint32_t>* pos,
+                               std::vector<std::pair<uint32_t, uint32_t>>* sleeps = nullptr) {
+  Fake f(sc);
+  app::SerialSession s;
+  app::serialBegin(&s);
+  s.legacy_runs = sc.legacy_runs;
+  s.legacy_idx = 0;
+  f.watched = &s;
+  f.r.handled = f.pump(&s);
+  rt::Result r = f.result(&s);
+  *pos = f.run_pos;
+  if (sleeps) *sleeps = f.sleeps;
+  return r;
 }
 
 inline rt::Result runJson(const rt::Scenario& sc, const char* line, bool* bad_emit = nullptr) {

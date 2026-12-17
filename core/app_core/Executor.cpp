@@ -288,20 +288,25 @@ struct Run {
     }
   }
 
+  enum class Load { Applied, CompileFailed, Refused, NotAdopted };
+
   // LoadDsl: compile, apply, adopt, publish, drop the replaced table (I8), tell the UI, free the source.
-  void loadDsl(const char* src) const {
-    if (!src) return;
+  // A compile that fails shows the compiler's text first (U16). `err` receives the engine's refusal.
+  Load loadDslBody(const char* src, EngErr* err) const {
+    Load how = Load::CompileFailed;
     PatternDesc cand{};
     if (p.dsl.compile(p.dsl.ctx, src, &cand)) {
-      if (applyChecked(cand, x.cfg_rpm)) {
+      if (applyChecked(cand, x.cfg_rpm, err)) {
         PatternDesc reg{};
         p.dsl.adopt(p.dsl.ctx, &reg);
         if (reg.handle) {
           x.active = reg;
           x.has_active = true;
+          how = Load::Applied;
         } else {   // the user tier is full: no active pattern (plan 16 §20.2)
           x.has_active = false;
           x.active = PatternDesc{};
+          how = Load::NotAdopted;
         }
         (void)publishActive();
         p.dsl.dropPrevious(p.dsl.ctx);
@@ -309,9 +314,42 @@ struct Run {
         uiClearError();
       } else {
         p.dsl.discard(p.dsl.ctx);
+        how = Load::Refused;
       }
+    } else {
+      const char* t = p.dsl.lastError ? p.dsl.lastError(p.dsl.ctx) : nullptr;
+      uiError((t && t[0]) ? t : "DSL compile error");
     }
     p.owner.textFree(p.owner.ctx, src);
+    return how;
+  }
+
+  void loadDsl(const char* src) const {
+    if (!src) return;
+    EngErr err = EngErr::Ok;
+    (void)loadDslBody(src, &err);
+  }
+
+  // LoadStored: read the named stored source into an owned buffer, run the LoadDsl body on it, mark
+  // the directory on success, free the name.
+  void loadStored(const char* name) const {
+    if (!name) return;
+    char* buf = p.owner.textAlloc ? p.owner.textAlloc(p.owner.ctx, kDslSourceCap) : nullptr;
+    if (!buf) {
+      uiError("Out of memory");
+    } else if (!p.dsl.load(p.dsl.ctx, name, buf, (uint16_t)kDslSourceCap)) {
+      uiError("No such pattern");
+      p.owner.textFree(p.owner.ctx, buf);
+    } else {
+      EngErr err = EngErr::Ok;
+      const Load how = loadDslBody(buf, &err);
+      if (how == Load::Applied) {
+        if (p.dsl.markStored) p.dsl.markStored(p.dsl.ctx, name);
+      } else if (how == Load::Refused) {
+        uiError(applyFailText(err));
+      }
+    }
+    p.owner.textFree(p.owner.ctx, name);
   }
 
   void setSweep(const SweepArgs& s) const {
@@ -619,6 +657,7 @@ void execCommand(Exec* x, const ExecPorts& p, const Command& c, CallResult* resu
       p.owner.textFree(p.owner.ctx, c.u.text);
       break;
     case CmdType::LoadDsl:       r.loadDsl(c.u.text); break;
+    case CmdType::LoadStored:    r.loadStored(c.u.text); break;
     case CmdType::SetSweep:      r.setSweep(c.u.sweep); break;
     case CmdType::CaptureStart:  r.captureStart(c.u.val); break;
     case CmdType::CaptureStop:   r.captureStop(); break;

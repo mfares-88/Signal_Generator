@@ -33,6 +33,16 @@
 
 #include "world16.h"
 
+// Cycle 17 (U16, plan 17 D7): the executor now shows the compiler's text when a LoadDsl source does
+// not compile. The frozen text is unchanged; the same delta is applied here, around its one
+// dslCompile call, so the differential keeps its size and covers the new line.
+static DslResult ref16_dslCompile(const char* src) {
+  DslResult r = dslCompile(src);
+  if (!r.ok) ui_show_error(r.error[0] ? r.error : "DSL compile error");
+  return r;
+}
+#define dslCompile ref16_dslCompile
+
 // The frozen text defines setup()-side helpers this harness does not call.
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wunused-function"

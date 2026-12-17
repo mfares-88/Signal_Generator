@@ -1,3 +1,7 @@
+#define FLOOR_RAND_REJ 83185
+#define FLOOR_RAND_CLEAN 76814
+#define FLOOR_BRACE_REJ 87020
+#define FLOOR_BRACE_CLEAN 72980
 // test_app_dispatch_diff.cpp - old dispatchers versus the new core (cycle 15, plan 15 D18, §6.10).
 // Written in G1; red until G2 lands the core. The old side is the frozen 1659031 text of
 // serial_cli.cpp and cmd_dispatch.cpp (test/reference/), compiled against shims that give it the
@@ -150,11 +154,18 @@ std::string token(Rng& r) {
   return seps[r.below(6)];
 }
 
-rt::Scenario makeSerial(Rng& r) {
+std::string frameToken(Rng& r) {
+  static const char* const f[] = {"{\"t\":\"start\",\"id\":1}\n", "{\"t\":\"stop\"}\n", "{\"t\":\"rpm\",\"v\":900,\"id\":7}\n",
+                                  "{\"t\":\"hello\"}\n", "{\"t\":\"save\",\"key\":\"foo\",\"src\":\"d\"}\n", "{\"t\":\"rpm\"}\r\n"};
+  return f[r.below(sizeof f / sizeof *f)];
+}
+
+// braces: the alphabet also holds NDJSON frames (the frozen code cannot read them).
+rt::Scenario makeSerial(Rng& r, bool braces = false) {
   rt::Scenario sc;
   std::string s;
   const uint32_t toks = 1 + r.below(24);
-  for (uint32_t i = 0; i < toks; ++i) s += token(r);
+  for (uint32_t i = 0; i < toks; ++i) s += (braces && r.chance(15)) ? frameToken(r) : token(r);
   static const uint32_t gaps[] = {1, 3, 10, 50, 1000, 1999, 2000, 2001, 2002, 2500, 4000};
   uint32_t t = 0;
   for (unsigned char ch : s) {
@@ -314,7 +325,8 @@ static void testRandomSerial() {
   Counter c;
   for (int i = 0; i < kStreams; ++i) {
     Rng r{0x9E3779B97F4A7C15ull ^ ((uint64_t)seed << 24) ^ ((uint64_t)i * 0x2545F4914F6CDD1Dull)};
-    const rt::Scenario sc = makeSerial(r);
+    rt::Scenario sc = makeSerial(r);
+    sc.legacy_runs = true;   // U5: the frozen code runs every run as opcodes; so does the switch
     bool bad_emit = false;
     const rt::Result o = refw::runSerial(sc);
     const rt::Result n = fake::runSerial(sc, &bad_emit);
@@ -324,6 +336,195 @@ static void testRandomSerial() {
   }
   printf("serial streams=%d mismatches=%d seed=%u\n", c.run, c.mismatches, seed);
   CHECK_EQ(c.mismatches, 0);
+}
+
+// ---- U5: the shipped rule against the inserted-bytes oracle (plan 17 §6.2, D8) --------------------
+// Oracle: the stream with the two bytes space + LF inserted before the byte that ended each run the
+// rule dispatches, run on the reference, equals the shipped-mode run in every compared field. The
+// reference is the frozen code; for a stream that holds `{` (which it cannot read) it is the new
+// core with legacy_runs true.
+namespace {
+
+bool wordChar(uint8_t c) {
+  return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == '-';
+}
+bool letter(uint8_t c) { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z'); }
+
+// Each reported run, from the input alone: at least two word characters ending just before `p`, the
+// first of them a letter, and the byte at `p` is not a word character, space or tab.
+bool legitimateRun(const std::string& in, uint32_t p) {
+  if (p < 2 || p >= in.size()) return false;
+  const uint8_t nx = (uint8_t)in[p];
+  if (wordChar(nx) || nx == ' ' || nx == '\t') return false;
+  if (!wordChar((uint8_t)in[p - 1]) || !wordChar((uint8_t)in[p - 2])) return false;
+  size_t q = p;
+  while (q > 0 && wordChar((uint8_t)in[q - 1])) --q;
+  for (size_t i = q; i + 2 <= p; ++i) if (letter((uint8_t)in[i])) return true;
+  return false;
+}
+
+rt::Scenario withInserted(const rt::Scenario& sc, const std::vector<uint32_t>& pos, bool new_core_ref) {
+  rt::Scenario o = sc;
+  o.sched.clear();
+  size_t pi = 0;
+  for (size_t i = 0; i < sc.sched.size(); ++i) {
+    while (pi < pos.size() && pos[pi] == i) {
+      o.sched.push_back({sc.sched[i].at, ' ', true});
+      o.sched.push_back({sc.sched[i].at, '\n', true});
+      ++pi;
+    }
+    o.sched.push_back(sc.sched[i]);
+  }
+  o.legacy_runs = true;   // read by the new core only; the frozen runner ignores it
+  (void)new_core_ref;
+  return o;
+}
+
+bool hasBrace(const std::string& in) { return in.find('{') != std::string::npos; }
+
+rt::Result runReference(const rt::Scenario& sc2, bool new_core_ref) {
+  return new_core_ref ? fake::runSerial(sc2) : refw::runSerial(sc2);
+}
+
+const char* const kKnown[] = {"LIST", "SELECT", "COMPILE", "SAVE", "LOAD", "DELETE", "CAPTURE", "SWEEP", "COMP",
+                              "START", "STOP", "STAT", "STALLTEST", "ISRCOST", "RPM"};
+bool knownWord(const std::string& w) {
+  for (const char* k : kKnown) {
+    if (w.size() != strlen(k)) continue;
+    bool eq = true;
+    for (size_t i = 0; i < w.size(); ++i) if ((w[i] & ~0x20) != k[i]) eq = false;
+    if (eq) return true;
+  }
+  return false;
+}
+
+struct Built {
+  rt::Scenario sc;
+  std::vector<uint32_t> pos;
+  bool brace = false;
+};
+
+Built makeBuilt(Rng& r) {
+  static const char* const lines[] = {"START\n", "STOP\n", "STAT\n", "RPM 900\n", "RPM x\n", "n\n", "N\n", "FOO bar\n",
+                                      "SELECT sixty_minus_two\n", "SAVE foo\n", "s\n", "X\n", "\n", "LOAD foo\n",
+                                      "SWEEP 1000 3000 1 500\n", "ISRCOST\n"};
+  static const uint8_t bins[] = {0x00, 0x01, 0x03, 0x1b, 0x7f, 0x80, 0xff, ';', '!', '.', ',', ':'};
+  Built b;
+  std::string in;
+  auto someLines = [&]() { const uint32_t n = r.below(4); for (uint32_t i = 0; i < n; ++i) in += lines[r.below(sizeof lines / sizeof *lines)]; };
+  someLines();
+  const uint32_t runs = 1 + r.below(3);
+  for (uint32_t k = 0; k < runs; ++k) {
+    std::string w;
+    do {
+      w.clear();
+      const uint32_t len = 2 + r.below(19);
+      w += (char)(r.chance(50) ? 'a' + r.below(26) : 'A' + r.below(26));
+      static const char alpha[] = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-";
+      while (w.size() < len) w += alpha[r.below(sizeof alpha - 1)];
+    } while (knownWord(w));
+    in += w;
+    b.pos.push_back((uint32_t)in.size());
+    const uint32_t t = r.below(10);
+    if (t < 3) in += "\n";
+    else if (t < 5) in += "\r";
+    else if (t < 6) in += "\r\n";
+    else if (t < 8) in += (char)bins[r.below(sizeof bins)];
+    else { in += frameToken(r); b.brace = true; }
+    // a '{' terminator is followed by its frame: frameToken starts with '{'
+    if (t >= 8) { /* the frame carries its own LF */ }
+    someLines();
+  }
+  // A frame token is the terminator itself: pos was taken before it, which is its first byte.
+  static const uint32_t gaps[] = {1, 3, 10, 50, 1000, 2001};
+  uint32_t at = 0;
+  for (unsigned char ch : in) {
+    if (r.below(40) == 0) at += gaps[r.below(sizeof gaps / sizeof *gaps)];
+    b.sc.sched.push_back({at, ch});
+  }
+  addFaults(r, &b.sc);
+  b.sc.rpm = r.next();
+  return b;
+}
+
+}  // namespace
+
+static void testBuiltU5() {
+  const uint32_t seed = 0x15D1FF03u;
+  const int kStreams = 50000;
+  Counter c;
+  int bad_runs = 0;
+  for (int i = 0; i < kStreams; ++i) {
+    Rng r{0xA24BAED4963EE407ull ^ ((uint64_t)seed << 24) ^ ((uint64_t)i * 0x9E3779B97F4A7C15ull)};
+    const Built b = makeBuilt(r);
+    rt::Scenario sc = b.sc;
+    sc.legacy_runs = false;
+    std::vector<uint32_t> got;
+    const rt::Result n = fake::runSerialPos(sc, &got);
+    std::vector<std::string> d;
+    if (got != b.pos) {   // the rule did not fire where the stream was built to make it fire
+      ++bad_runs;
+      d.push_back("positions built=" + std::to_string(b.pos.size()) + " reported=" + std::to_string(got.size()));
+    }
+    if (n.word_runs != b.pos.size()) d.push_back("word_runs " + std::to_string(n.word_runs));
+    const bool nc = b.brace || hasBrace(inputOf(b.sc));
+    const rt::Result o = runReference(withInserted(b.sc, b.pos, nc), nc);
+    for (const std::string& x : compare(o, n, true)) d.push_back(x);
+    c.note("u5-built", i, inputOf(sc), d);
+  }
+  printf("u5 built streams=%d mismatches=%d\n", c.run, c.mismatches);
+  CHECK_EQ(c.mismatches, 0);
+  CHECK_EQ(bad_runs, 0);
+}
+
+static void testRandomU5(bool braces) {
+  const uint32_t seed = braces ? 0x15D1FF05u : 0x15D1FF04u;
+  const int kStreams = 200000;
+  // Floors: 80 % of the counts measured on the first green run (measured: plain alphabet 103,982 rejecting /
+  // 96,018 clean; brace alphabet 108,775 / 91,225).
+  const int kFloorRejecting = braces ? FLOOR_BRACE_REJ : FLOOR_RAND_REJ;
+  const int kFloorClean = braces ? FLOOR_BRACE_CLEAN : FLOOR_RAND_CLEAN;
+  Counter c;
+  int rejecting = 0, clean = 0, bad_positions = 0, wait_straddles = 0;
+  for (int i = 0; i < kStreams; ++i) {
+    Rng r{0x9E3779B97F4A7C15ull ^ ((uint64_t)seed << 24) ^ ((uint64_t)i * 0x2545F4914F6CDD1Dull)};
+    rt::Scenario sc = makeSerial(r, braces);
+    sc.legacy_runs = false;
+    const std::string in = inputOf(sc);
+    std::vector<uint32_t> pos;
+    std::vector<std::pair<uint32_t, uint32_t>> sleeps;
+    const rt::Result n = fake::runSerialPos(sc, &pos, &sleeps);
+    std::vector<std::string> d;
+    for (size_t k = 0; k < pos.size(); ++k) {
+      if (!legitimateRun(in, pos[k]) || (k && pos[k] <= pos[k - 1])) { ++bad_positions; d.push_back("illegitimate run position " + std::to_string(pos[k])); }
+    }
+    if (n.word_runs != pos.size()) d.push_back("word_runs does not match the reported positions");
+    pos.empty() ? ++clean : ++rejecting;
+    // The frozen code counts the inserted bytes in a pending legacy payload wait ('r' needs 6 bytes,
+    // 'c' 21) once the insertion point has arrived; the new-core fake does not (rt::Arrival.synth).
+    // Those streams therefore take the new core with legacy_runs true as the reference, as the `{`
+    // streams do. That reference is pinned to the frozen code by testRandomSerial.
+    bool straddles = false;
+    for (const auto& w : sleeps) for (uint32_t q : pos) if (w.first <= q && q < w.second) straddles = true;
+    if (straddles) ++wait_straddles;
+    const bool nc = braces || hasBrace(in) || straddles;
+    const rt::Result o = runReference(withInserted(sc, pos, nc), nc);
+    for (const std::string& x : compare(o, n, true)) d.push_back(x);
+    if (!d.empty() && c.mismatches < 2) {   // schedule and run positions of the first failures
+      std::string t;
+      for (size_t k = 0; k < sc.sched.size(); ++k) if (k == 0 || sc.sched[k].at != sc.sched[k - 1].at) t += "[" + std::to_string(k) + "@" + std::to_string(sc.sched[k].at) + "]";
+      std::string ps;
+      for (uint32_t q : pos) ps += std::to_string(q) + " ";
+      printf("  detail stop_ms=%u arrivals=%s runs_end_at=%s\n", sc.stop_ms, t.c_str(), ps.c_str());
+    }
+    c.note(braces ? "u5-brace" : "u5-random", i, in, d);
+  }
+  printf("u5 %s streams=%d rejecting=%d clean=%d floors=%d,%d mismatches=%d bad_positions=%d new_core_ref_for_waits=%d\n", braces ? "brace" : "random",
+         c.run, rejecting, clean, kFloorRejecting, kFloorClean, c.mismatches, bad_positions, wait_straddles);
+  CHECK_EQ(c.mismatches, 0);
+  CHECK_EQ(bad_positions, 0);
+  CHECK(rejecting >= kFloorRejecting && kFloorRejecting > 0);
+  CHECK(clean >= kFloorClean && kFloorClean > 0);
 }
 
 static void testRandomJson() {
@@ -350,6 +551,9 @@ int main() {
   testGoldenOnReference();
   testCorpus();
   testRandomSerial();
+  testBuiltU5();
+  testRandomU5(false);
+  testRandomU5(true);
   testRandomJson();
   return sigtest::finish("test_app_dispatch_diff");
 }

@@ -32,6 +32,7 @@ struct Row {
   std::string  left;
   int64_t      time = -1;          // -1: not checked
   int          legacy_idx = -1;    // -1: not checked
+  int          word_runs = -1;     // -1: not checked (new core only)
   int          drops = 0;
   int          saves = 0;
   bool         check_store = false;
@@ -185,6 +186,7 @@ inline std::vector<Row> rows() {
   add("L X selects the next wheel", "X\n", label(1) + CRLF).cmds = {"seln " + keyOf(1)};
   {
     Row& r = add("L X x64 wraps to wheel 0 (M8)", std::string(64, 'X') + "\n", "");
+    r.sc.legacy_runs = true;   // U5: a run of two or more is a line in shipped mode
     for (int i = 1; i < 64; ++i) r.out += label(i) + CRLF;
     r.out += label(0) + CRLF;
     for (int i = 1; i < 64; ++i) r.cmds.push_back("seln " + keyOf(i));
@@ -231,15 +233,16 @@ inline std::vector<Row> rows() {
   { Row& r = add("L c partial payload times out", std::string("c") + std::string(5, '\x01'), "");
     r.time = 2001; }
   add("L C sends 22 zero bytes", "C\n", std::string(22, '\0')).emits = 22;
-  { Row& r = add("L S second S times out", "SS\n", ""); r.cmds = {"seln " + keyOf(10)}; r.time = 2001; }
+  { Row& r = add("L S second S times out", "SS\n", ""); r.cmds = {"seln " + keyOf(10)}; r.time = 2001; r.sc.legacy_runs = true; }
   add("L unknown byte is ignored", "\x01\x02", "");
-  add("L two opcodes in one word", "nn\n", N64 + N64);
+  add("L two opcodes in one word", "nn\n", N64 + N64).sc.legacy_runs = true;
 
   // ---------------- Q: detector quirks (F4) ---------------------------------------------------
-  add("Q STA LF runs S with the LF as wheel 10", "STA\n", "").cmds = {"seln " + keyOf(10)};
+  { Row& r = add("Q STA LF runs S with the LF as wheel 10", "STA\n", ""); r.cmds = {"seln " + keyOf(10)}; r.sc.legacy_runs = true; }
   {
     Row& r = add("Q S0 CR selects wheel 13", "S0\rN\n", "13" + CRLF);
     r.cmds = {"seln " + keyOf(13)};
+    r.sc.legacy_runs = true;
   }
   add("Q STALLTEST is a text verb", "STALLTEST\n", OK).cmds = {"stall"};
   add("Q START", "START\n", OK).cmds = {"start"};
@@ -253,6 +256,7 @@ inline std::vector<Row> rows() {
     Row& r = add("Q STARTX is not a verb: every letter runs as an opcode", "STARTX\n",
                  "0" + CRLF + label(11) + CRLF);
     r.cmds = {"seln " + keyOf(10), "seln " + keyOf(11)};
+    r.sc.legacy_runs = true;
   }
   add("Q word with digit and dash then a space is text", "RPM-1 5\n", "ERR unknown command RPM-1\n");
   add("Q LIST then LF with leading CR", "\rLIST\n", all_labels);
@@ -420,6 +424,31 @@ inline std::vector<Row> rows() {
   { Row& r = add("F DELETE before the owner has started", "DELETE foo\n", QF); r.sc.owner_started = false; r.old_ok = false; }
   { Row& r = add("F s before the owner has started saves nothing", "s\n", ""); r.sc.owner_started = false; r.saves = 0; r.old_ok = false; }
 
+  // ---------------- U5: runs of two or more characters are lines (plan 17 §5.5, D8, D9) ----------
+  // Shipped mode (legacy_runs false). The frozen code cannot run these except the three that
+  // state unchanged behaviour (still run on it, old_ok left true).
+  const std::string UNK = "ERR unknown command ";
+  { Row& r = add("U5 two letters and LF are refused", "nn\n", UNK + "NN\n"); r.old_ok = false; r.word_runs = 1; r.left = ""; }
+  { Row& r = add("U5 STA is a refused word, not S T A", "STA\n", UNK + "STA\n"); r.old_ok = false; r.word_runs = 1; }
+  { Row& r = add("U5 S0 CR N: the word is refused, then N runs", std::string("S0\rN\n"), UNK + "S0\n0\r\n");
+    r.old_ok = false; r.word_runs = 1; }
+  { Row& r = add("U5 S0 LF: a digit after S is not a wheel payload (D9)", "S0\n", UNK + "S0\n"); r.old_ok = false; r.word_runs = 1; r.legacy_idx = 0; }
+  { Row& r = add("U5 STARTX is refused, START does not run", "STARTX\n", UNK + "STARTX\n"); r.old_ok = false; r.word_runs = 1; }
+  { Row& r = add("U5 nNRpLIST is one refused word", "nNRpLIST\n", UNK + "NNRPLIST\n"); r.old_ok = false; r.word_runs = 1; }
+  { Row& r = add("U5 64 letters: the name is cut at 15 characters, no opcode ran", std::string(64, 'x') + "\n",
+                 UNK + "XXXXXXXXXXXXXXX\n"); r.old_ok = false; r.word_runs = 1; r.legacy_idx = 0; }
+  { Row& r = add("U5 SS LF: no 2 s wait for a payload byte", "SS\n", UNK + "SS\n"); r.old_ok = false; r.word_runs = 1; r.time = 0; }
+  { Row& r = add("U5 nn then a binary byte: refused at the second flush place", std::string("nn\x01"), UNK + "NN\n");
+    r.old_ok = false; r.word_runs = 1; }
+  { Row& r = add("U5 ss saves nothing", "ss\n", UNK + "SS\n"); r.old_ok = false; r.word_runs = 1; r.saves = 0; }
+  { Row& r = add("U5 nn then a JSON frame: the word is refused, the frame runs", "nn{\"t\":\"start\",\"id\":1}\n",
+                 UNK + "NN\n" + ack("1", true, "")); r.cmds = {"start"}; r.old_ok = false; r.word_runs = 1; }
+  { Row& r = add("U5 STOP then a NUL byte: a known verb at the second flush place runs", std::string("STOP\0", 5), OK);
+    r.cmds = {"stop"}; r.old_ok = false; r.word_runs = 1; }
+  { Row& r = add("U5 single n is still a legacy opcode", "n\n", N64); r.word_runs = 0; }
+  { Row& r = add("U5 S plus a binary byte is still a legacy opcode", std::string("S\x03"), ""); r.cmds = {"seln " + keyOf(3)}; r.word_runs = 0; }
+  { Row& r = add("U5 LIST is still a known word", "LIST\n", all_labels); r.word_runs = 0; }
+
   // ---------------- E: emit counts (M29) -----------------------------------------------------
   { Row& r = add("E OK reply is one emit", "START\n", OK); r.emits = 1; r.cmds = {"start"}; }
   add("E error reply is one emit", "RPM x\n", "ERR usage: RPM <value>\r\n").emits = 1;
@@ -455,6 +484,8 @@ inline std::vector<std::string> diff(const Row& r, const rt::Result& got, bool s
     d.push_back("time: want " + std::to_string(r.time) + " got " + std::to_string(got.time_ms));
   if (r.legacy_idx >= 0 && got.legacy_idx != r.legacy_idx)
     d.push_back("legacy_idx: want " + std::to_string(r.legacy_idx) + " got " + std::to_string(got.legacy_idx));
+  if (strict_new && r.word_runs >= 0 && (int)got.word_runs != r.word_runs)
+    d.push_back("word_runs: want " + std::to_string(r.word_runs) + " got " + std::to_string(got.word_runs));
   if ((int)got.drops != r.drops) d.push_back("drops: want " + std::to_string(r.drops) + " got " + std::to_string(got.drops));
   if ((int)got.saves != r.saves) d.push_back("saves: want " + std::to_string(r.saves) + " got " + std::to_string(got.saves));
   if (got.allocs != got.frees)

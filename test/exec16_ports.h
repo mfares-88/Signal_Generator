@@ -66,11 +66,15 @@ struct WorldLog : ports::ILog {
 };
 
 // ---- pattern directory hooks over the real DSL compiler and the world's capture ------------------
+// The compiler's text of the last failed compile (U16); the lastError hook of the directory.
+inline char* lastCompileError() { static char b[sizeof(DslResult::error)]; return b; }
 inline bool hCompile(void*, const char* src, PatternRef* out) {
   DslResult r = dslCompile(src);
   *out = r.pattern;
+  if (!r.ok) memcpy(lastCompileError(), r.error, sizeof(DslResult::error));
   return r.ok;
 }
+inline const char* hLastError(void*) { return lastCompileError(); }
 inline void hFree(void*, PatternRef* ref) { dslFree(*ref); }
 inline bool hCapture(void*, PatternRef* out) { return w16::capFetch(out); }
 
@@ -142,18 +146,18 @@ inline WorldClock& clock() { static WorldClock c; return c; }
 inline WorldLog& sink() { static WorldLog l; return l; }
 
 inline app::ExecPorts makePorts() {
-  const app_exec::PatternDirHooks hooks = {nullptr, hCompile, hFree, hCapture};
+  const app_exec::PatternDirHooks hooks = {nullptr, hCompile, hFree, hCapture, hLastError};
   app_exec::patternDirInit(&dir(), hooks, &clock());
   app::ExecPorts p{};
   p.engine = app_exec::engineOps(&engine());
   p.clock = app_exec::clockOps(&clock());
   p.patterns = app_exec::patternOps();
   p.dsl = {&dir(), app_exec::dirCompile, app_exec::dirDiscard, app_exec::dirAdopt, app_exec::dirDropPrevious,
-           dSave, dLoad, dRemove};
+           dSave, dLoad, dRemove, app_exec::dirLastError, nullptr};
   p.capture = {&dir(), app_exec::dirCaptureStopAndRegister, capStart, capLoopback};
   p.settings = {nullptr, sDebounced, sInvert, sKey, sSweep, sSaveAll, sTick};
   p.sweep = {nullptr, wSet, wBase};
-  p.owner = {nullptr, oState, oTable, oRepublish, oLoopback, oTextFree};
+  p.owner = {nullptr, oState, oTable, oRepublish, oLoopback, oTextFree, nullptr};
   p.ui = {nullptr, uRpm, uPattern, uRunning, uInverted, uChannels, uError, uSaved};
   p.log = app_exec::execLogOps(&sink());
   p.diag = {nullptr, gBusy, gHz, gSchema, gFrom, gStack};

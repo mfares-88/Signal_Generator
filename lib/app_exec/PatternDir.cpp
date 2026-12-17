@@ -62,6 +62,11 @@ void dirDropPrevious(void* ctx) {
   d->previous = PatternRef{};
 }
 
+const char* dirLastError(void* ctx) {
+  PatternDir* d = D(ctx);
+  return d->hooks.lastError ? d->hooks.lastError(d->hooks.ctx) : nullptr;
+}
+
 bool dirCaptureStopAndRegister(void* ctx) {
   PatternDir* d = D(ctx);
   PatternRef captured{};

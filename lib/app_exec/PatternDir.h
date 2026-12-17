@@ -10,13 +10,14 @@
 
 namespace app_exec {
 
-// The only platform hooks. All three are required.
+// The platform hooks. The first three are required; lastError may be nullptr.
 struct PatternDirHooks {
   void* ctx;
   // dslCompile. True: *out owns a table. False: no table to free.
   bool (*compile)(void* ctx, const char* src, PatternRef* out);
   void (*freeTable)(void* ctx, PatternRef* ref);          // dslFree
   bool (*captureFetch)(void* ctx, PatternRef* out);       // captureFetchPattern
+  const char* (*lastError)(void* ctx);    // text of the last failed compile hook call (cycle 17)
 };
 
 // One instance with static storage, never copied, never destroyed: the registry keeps pointers
@@ -45,6 +46,8 @@ void dirDiscard(void* ctx);
 void dirAdopt(void* ctx, app::PatternDesc* registered);
 // dropPrevious: if previous.table, hooks.freeTable(previous); previous cleared.
 void dirDropPrevious(void* ctx);
+// Body of app::DslOps::lastError (ctx = PatternDir*): the hook's result, or nullptr (no hook).
+const char* dirLastError(void* ctx);
 // Body of app::CaptureOps::stopAndRegister (ctx = PatternDir*): hooks.captureFetch (false:
 // return false, nothing else); snprintf(cap_keys[cap_idx], 32, "captured_%lu", nowMs);
 // key = cap_keys[cap_idx]; cap_idx = (cap_idx + 1) % 4; name_key = key;

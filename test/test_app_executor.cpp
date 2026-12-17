@@ -52,6 +52,10 @@ struct Fake {
   uint32_t stack = 3456;
   AppState state{};
   bool adopt_null = false;     // the user tier is full: adopt returns a null handle
+  std::string compile_err;     // text lastError returns (empty: nullptr)
+  std::string stored_src = "SRC";   // what d.load writes into dst
+  bool alloc_fail = false;
+  char abuf[kDslSourceCap + 1] = {0};
   TableInfo last_ti{};
   const uint8_t* last_tab = reinterpret_cast<const uint8_t*>(1);
 };
@@ -113,8 +117,11 @@ static ExecPorts makePorts(Fake* f) {
       f->dsl_desc = PatternDesc{&f->dsl_desc, "scratch_dsl", EngineTable{kTabD, 5, 360}, 1, -1}; *d = f->dsl_desc; },
     [](void* c) { L(F(c), "d.drop;"); },
     [](void* c, const char* n, const char* s) { L(F(c), "d.save(%s|%s);", S(n), S(s)); return F(c)->save_ok; },
-    [](void* c, const char* n, char*, uint16_t) { L(F(c), "d.load(%s);", S(n)); return F(c)->load_ok; },
-    [](void* c, const char* n) { L(F(c), "d.rm(%s);", S(n)); return F(c)->rm_ok; }};
+    [](void* c, const char* n, char* dst, uint16_t cap) { Fake* f = F(c); L(f, "d.load(%s);", S(n));
+      if (f->load_ok && dst && cap) { snprintf(dst, cap, "%s", f->stored_src.c_str()); }
+      return f->load_ok; },
+    [](void* c, const char* n) { L(F(c), "d.rm(%s);", S(n)); return F(c)->rm_ok; },
+    nullptr, nullptr};
   p.capture = {f,
     [](void* c) { L(F(c), "c.stop;"); return F(c)->cap_stop_ok; },
     [](void* c, uint16_t r) { L(F(c), "c.start(%u);", (unsigned)r); return F(c)->cap_start_ok; },
@@ -135,7 +142,8 @@ static ExecPorts makePorts(Fake* f) {
     [](void* c, const TableInfo& i, const uint8_t* t) { F(c)->last_ti = i; F(c)->last_tab = t; L(F(c), "table(%u);", (unsigned)i.slot_count); },
     [](void* c, const PatternDesc*, SavedShape* now) { L(F(c), "pub;"); *now = F(c)->shape_next; },
     [](void* c, const char* t) { L(F(c), "o.loopback(%s);", S(t)); },
-    [](void* c, const char* t) { L(F(c), "o.free(%s);", S(t)); }};
+    [](void* c, const char* t) { L(F(c), "o.free(%s);", S(t)); },
+    nullptr};
   p.ui = {f,
     [](void* c, uint32_t r) { L(F(c), "u.rpm(%u);", (unsigned)r); },
     [](void* c, uint8_t i) { L(F(c), "u.pat(%u);", (unsigned)i); },
@@ -157,6 +165,9 @@ static ExecPorts makePorts(Fake* f) {
     [](void* c) { return F(c)->schema; },
     [](void* c) { return F(c)->from; },
     [](void* c) { return F(c)->stack; }};
+  p.dsl.lastError = [](void* c) -> const char* { Fake* f = F(c); L(f, "d.lastErr;"); return f->compile_err.empty() ? nullptr : f->compile_err.c_str(); };
+  p.dsl.markStored = [](void* c, const char* n) { L(F(c), "d.mark(%s);", S(n)); };
+  p.owner.textAlloc = [](void* c, size_t n) -> char* { Fake* f = F(c); L(f, "o.alloc(%u);", (unsigned)n); return f->alloc_fail ? nullptr : f->abuf; };
   return p;
 }
 
@@ -261,7 +272,7 @@ int main() {
     eq("LoadDsl refused by the engine", r.f.log, "d.compile;apply(5,1000);" + Lg(LogId::ApplyFailed, kTimer.c_str()) + "d.discard;o.free(src);");
     CHECK(r.x.active.table.slot_count == 4); }
   { Rig r; r.f.compile_ok = false; Command c{}; c.type = CmdType::LoadDsl; c.u.text = "bad"; r.run(c, nullptr);
-    eq("LoadDsl does not compile", r.f.log, "d.compile;o.free(bad);"); }
+    eq("LoadDsl does not compile: fallback text before the free", r.f.log, "d.compile;d.lastErr;u.err(DSL compile error);o.free(bad);"); }
   { Rig r; Command c{}; c.type = CmdType::LoadDsl; c.u.text = nullptr; r.run(c, nullptr);
     eq("LoadDsl null text", r.f.log, ""); }
   { Rig r; Command c{}; c.type = CmdType::SetSweep; c.u.sweep = {800, 4000, 2, 5000}; r.run(c, nullptr);
@@ -381,6 +392,42 @@ int main() {
     r.x.has_active = false; r.f.log.clear(); execBoot(&r.x, r.p, s);
     eq("boot, start refused", r.f.log, "apply(4,1000);table(4);state(r=1000,run=0,inv=0);pub;w.set(500,5000,0,1000);inv(0);start;" +
        Lg(LogId::BootStartFailed, "Apply: GPIO invalid/reserved") + "state(r=1000,run=0,inv=0);"); }
+
+  // ---- U16: the compiler's text reaches the UI before the source is freed ---------------------------
+  { Rig r; r.f.compile_ok = false; r.f.compile_err = "line 2: unknown word"; Command c{}; c.type = CmdType::LoadDsl; c.u.text = "bad"; r.run(c, nullptr);
+    eq("U16 LoadDsl compile error: the hook's text", r.f.log, "d.compile;d.lastErr;u.err(line 2: unknown word);o.free(bad);"); }
+  { Rig r; r.f.compile_ok = false; r.p.dsl.lastError = nullptr; Command c{}; c.type = CmdType::LoadDsl; c.u.text = "bad"; r.run(c, nullptr);
+    eq("U16 LoadDsl compile error: no lastError member", r.f.log, "d.compile;u.err(DSL compile error);o.free(bad);"); }
+  { Rig r; r.f.compile_ok = false; r.f.compile_err = "line 2: x"; Command c{}; c.type = CmdType::LoadDsl; c.u.text = nullptr; r.run(c, nullptr);
+    eq("U16 LoadDsl null text still does nothing", r.f.log, ""); }
+
+  // ---- LoadStored (plan 17 §5.4) ---------------------------------------------------------------------
+  const std::string okBody = "d.compile;apply(5,1000);d.adopt;table(5);state(r=1000,run=0,inv=0);pub;d.drop;u.saved;u.err();";
+  { Rig r; Command c{}; c.type = CmdType::LoadStored; c.u.text = nullptr; r.run(c, nullptr);
+    eq("LoadStored null name", r.f.log, ""); }
+  { Rig r; Command c{}; c.type = CmdType::LoadStored; c.u.text = "my"; r.run(c, nullptr);
+    eq("LoadStored ok", r.f.log, "o.alloc(2048);d.load(my);" + okBody + "o.free(SRC);d.mark(my);o.free(my);"); }
+  { Rig r; r.p.dsl.markStored = nullptr; Command c{}; c.type = CmdType::LoadStored; c.u.text = "my"; r.run(c, nullptr);
+    eq("LoadStored ok, no markStored member", r.f.log, "o.alloc(2048);d.load(my);" + okBody + "o.free(SRC);o.free(my);"); }
+  { Rig r; r.p.owner.textAlloc = nullptr; Command c{}; c.type = CmdType::LoadStored; c.u.text = "my"; r.run(c, nullptr);
+    eq("LoadStored, no textAlloc member", r.f.log, "u.err(Out of memory);o.free(my);"); }
+  { Rig r; r.f.alloc_fail = true; Command c{}; c.type = CmdType::LoadStored; c.u.text = "my"; r.run(c, nullptr);
+    eq("LoadStored, textAlloc returns nullptr", r.f.log, "o.alloc(2048);u.err(Out of memory);o.free(my);"); }
+  { Rig r; r.f.load_ok = false; Command c{}; c.type = CmdType::LoadStored; c.u.text = "my"; r.run(c, nullptr);
+    eq("LoadStored, no such file", r.f.log, "o.alloc(2048);d.load(my);u.err(No such pattern);o.free();o.free(my);"); }
+  { Rig r; r.f.compile_ok = false; r.f.compile_err = "line 1: bad"; Command c{}; c.type = CmdType::LoadStored; c.u.text = "my"; r.run(c, nullptr);
+    eq("LoadStored, compile error shown once, no mark", r.f.log, "o.alloc(2048);d.load(my);d.compile;d.lastErr;u.err(line 1: bad);o.free(SRC);o.free(my);"); }
+  { Rig r; r.f.compile_ok = false; r.p.dsl.lastError = nullptr; Command c{}; c.type = CmdType::LoadStored; c.u.text = "my"; r.run(c, nullptr);
+    eq("LoadStored, compile error, no lastError member", r.f.log, "o.alloc(2048);d.load(my);d.compile;u.err(DSL compile error);o.free(SRC);o.free(my);"); }
+  { Rig r; r.f.apply_err = EngErr::TimerFail; Command c{}; c.type = CmdType::LoadStored; c.u.text = "my"; r.run(c, nullptr);
+    eq("LoadStored refused by the engine: its text, no mark", r.f.log,
+       "o.alloc(2048);d.load(my);d.compile;apply(5,1000);" + Lg(LogId::ApplyFailed, kTimer.c_str()) + "d.discard;o.free(SRC);u.err(" + kTimer + ");o.free(my);"); }
+  { Rig r; r.f.adopt_null = true; Command c{}; c.type = CmdType::LoadStored; c.u.text = "my"; r.run(c, nullptr);
+    eq("LoadStored, registry full: not adopted, no mark", r.f.log,
+       "o.alloc(2048);d.load(my);d.compile;apply(5,1000);d.adopt;table(0);state(r=1000,run=0,inv=0);pub;d.drop;u.saved;u.err();o.free(SRC);o.free(my);");
+    CHECK(!r.x.has_active); }
+  { Rig r; r.f.stored_src = std::string(10, 'z'); Command c{}; c.type = CmdType::LoadStored; c.u.text = "my"; r.run(c, nullptr);
+    CHECK(strlen(r.f.abuf) == 10); CHECK(kDslSourceCap == 2048); }
 
   printf("checks=%d fail=%d\n", g_checks, g_fail);
   return g_fail ? 1 : 0;
