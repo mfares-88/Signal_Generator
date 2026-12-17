@@ -57,7 +57,10 @@ int main(int argc, char** argv) {
 
   // Lists
   std::set<std::string> baseline;
-  for (const std::string& l : readLines(cfg + "/audit_baseline.txt")) { std::string t = trim(l); if (!t.empty() && t[0] != '#') baseline.insert(t); }
+  // Per-size baseline when audit_baseline_<W>x<H>.txt exists (plan 21 6.6), else the shared file.
+  std::string base_file = cfg + "/audit_baseline_" + sz + ".txt";
+  if (!std::ifstream(base_file).good()) base_file = cfg + "/audit_baseline.txt";
+  for (const std::string& l : readLines(base_file)) { std::string t = trim(l); if (!t.empty() && t[0] != '#') baseline.insert(t); }
   std::map<std::string, std::string> xfail;   // scenario -> assertion id
   for (const std::string& l : readLines(cfg + "/expected_fail.txt")) {
     std::string t = trim(l); if (t.empty() || t[0] == '#') continue;
