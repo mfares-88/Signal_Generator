@@ -114,6 +114,16 @@ void ownSetLoopbackError(void*, const char* text) {
 }
 void ownTextFree(void*, const char* text) { app_bus::textFree(text); }
 char* ownTextAlloc(void*, size_t bytes) { return app_bus::textAlloc(bytes); }
+// Cycle 20 (plan 20 §6.2): the report path of the network commands.
+bool ownTakeLinkReport(void*, app::LinkReport* out) { return app_bus_owner::takeLinkReport(out); }
+bool ownTakeNetScan(void*, app::NetScan* out) { return app_bus_owner::takeNetScan(out); }
+void ownPublishLink(void*, const app::LinkState& s) { app_bus_owner::setLink(s); }
+void ownPublishScan(void*, const app::NetScan& s) { app_bus_owner::setNetScan(s); }
+
+// ---- ports::INetControl (NetOps); ctx = the control. Never blocks (plan 20 §6.2 locking rule 1).
+bool netRequest(void* ctx, const app::NetRequest& r) {
+  return static_cast<ports::INetControl*>(ctx)->request(r);
+}
 
 // ---- DiagOps ----
 // Busy-loop iterations counted for 200 ms (D16). n is volatile so the loop
@@ -160,8 +170,11 @@ app::SweepOps sweepOps() { return app::SweepOps{nullptr, swSet, swSetBaseRpm}; }
 
 app::OwnerOps ownerOps() {
   return app::OwnerOps{nullptr, ownCommitState, ownSetActiveTable, ownRepublishSaved,
-                       ownSetLoopbackError, ownTextFree, ownTextAlloc};
+                       ownSetLoopbackError, ownTextFree, ownTextAlloc, ownTakeLinkReport,
+                       ownTakeNetScan, ownPublishLink, ownPublishScan};
 }
+
+app::NetOps netOps(ports::INetControl* control) { return app::NetOps{control, netRequest}; }
 
 app::DiagOps diagOps() {
   return app::DiagOps{nullptr, diagBusy, diagTimerHz, diagStoredSchema, diagMigratedFrom,

@@ -56,4 +56,13 @@ void  setStored(const app::StoredList& l);
 // read without the mutex.
 uint32_t tableSeq();
 
+// ---- cycle 20 (plan 20 §6.2, report path; bound into app::OwnerOps by exec_ports_esp) ----
+// Manager task. Each takes the state mutex for one struct copy and calls nothing while it holds it.
+// true: a waiting report was moved to *out; the bus's slot is wiped (it holds the SoftAP password).
+bool  takeLinkReport(app::LinkReport* out);
+bool  takeNetScan(app::NetScan* out);
+// The owner's LinkState / NetScan, published for readLink / readNetScan; the bus sets generation.
+void  setLink(const app::LinkState& s);
+void  setNetScan(const app::NetScan& s);
+
 }  // namespace app_bus_owner

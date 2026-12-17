@@ -5,9 +5,9 @@
 // It mirrors serial_cli.cpp's role over TCP: inbound NDJSON command frames
 // become app_bus::submit() calls; outbound NDJSON telemetry is pushed at 5–10 Hz.
 //
-// The header is intentionally self-contained: it includes ONLY <stdint.h>
-// and references NO main.cpp globals. All telemetry is read through the
-// function-pointer hooks in WifiLinkTelemetry, populated by Agent E.
+// The header references NO main.cpp globals. All telemetry is read through the
+// function-pointer hooks in WifiLinkTelemetry, populated by Agent E. Cycle 20 adds the
+// network control port (ports/INetControl.h, core types only).
 //
 // Threading: wifiLinkInit() spawns ONE FreeRTOS task (Core 0, prio 1) that
 // owns all WiFi / NetworkServer / NetworkClient / mDNS state. No other code
@@ -17,6 +17,8 @@
 #pragma once
 
 #include <stdint.h>
+
+#include "INetControl.h"
 
 // Telemetry + link hooks. Every field is a function pointer that the
 // wifi_link task calls (from Core 0) to read a consistent-enough snapshot
@@ -49,10 +51,21 @@ struct WifiLinkTelemetry {
   // Cycle 14 (plan 14 D13): stalls since boot, never reset. Last member so
   // existing initialisers keep their order. A null hook reports 0.
   uint32_t    (*stallCount)();
+
+  // Cycle 20 (plan 20 §21.4, A-R4-5): the manager task's stack high-water mark in bytes, for the
+  // mem: line. Last member; a null hook prints 0.
+  uint32_t    (*mgrStackFree)() = nullptr;
 };
 
 // One-shot init. Copies the hook struct (the pointer need not outlive the
-// call), spawns the wifi_link task (Core 0, prio 1), and brings up WiFi
-// (STA-with-timeout from stored creds, else SoftAP fallback). Safe to call
-// exactly once from setup() after the bus queue exists and the generator started.
-void wifiLinkInit(const WifiLinkTelemetry* hooks);
+// call), creates the event queue, spawns the wifi_link task (Core 0, prio 1), which brings up
+// WiFi as the driver of app::NetFsm (plan 20 §21): station first when credentials are stored,
+// SoftAP otherwise and as the fallback. Safe to call exactly once from setup() after the bus
+// queue exists and the generator started. False: the queue or the task could not be created;
+// the caller then reports LinkMode::Unavailable itself (plan 20 §20.3.2 m5).
+bool wifiLinkInit(const WifiLinkTelemetry* hooks);
+
+// Cycle 20 (plan 20 §6.2, §6.10): the WiFi control the executor's NetOps forwards to. Always
+// valid, also when the task was never started. request() never blocks: one atomic exchange for
+// the busy flag and one short critical section that copies the request into a one-slot mailbox.
+ports::INetControl* wifiLinkNetControl();

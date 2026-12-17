@@ -13,6 +13,12 @@
 // or the table bytes, under the mutex; the owner publishes a replacing table before it frees the
 // replaced one, so a copy never reads freed memory. readLive takes no lock: the live source
 // reads single aligned words.
+//
+// Cycle 20 (plan 20 §6.2, report path): the WiFi task's newest LinkReport and NetScan wait in one
+// slot each, the owner's published LinkState and NetScan in one record each, all under the same
+// mutex. reportLink / reportNetScan copy under the mutex, release it, then try one uncounted
+// submit of the payload-free wake-up; they never wait for the owner and call nothing while they
+// hold the mutex. No report travels by pointer.
 #include "AppBus.h"
 #include "app_bus_owner.h"
 
@@ -55,6 +61,14 @@ const uint8_t*    s_table = nullptr;   // guarded by s_state_mutex; with s_table
 app::TableInfo    s_table_info{};      // seq 0, valid 0 until the first setActiveTable
 void (*s_live_fn)(app::Live*) = nullptr;   // written once in setup() before the UI starts
 
+// Cycle 20: network reports. Guarded by s_state_mutex (before begin(): setup() only, no lock).
+app::LinkReport   s_link_pending{};        // the newest report not yet taken by the owner
+bool              s_link_waiting = false;
+app::NetScan      s_scan_pending{};
+bool              s_scan_waiting = false;
+app::LinkState    s_link{};                // what readLink returns: all zero = mode Off (linkInit)
+app::NetScan      s_scan{};
+
 // Drop counter: failed counted enqueues (WiFi path, UI callbacks). Unchanged code moved from
 // main.cpp (plan 15 §6.6 rule 4).
 uint32_t     gUiMsgDropCount = 0;
@@ -68,9 +82,25 @@ uint32_t readDropCount() {
   return n;
 }
 
+// Cycle 20 (plan 20 §6.1 rule 3): the five profile commands are call types too, so submit refuses
+// them. The seven network types are queued, never called.
 bool isCallType(app::CmdType t) {
   return t == app::CmdType::SaveSettings || t == app::CmdType::ReadUserDsl ||
-         t == app::CmdType::DeleteUser;
+         t == app::CmdType::DeleteUser || t == app::CmdType::ProfilePut ||
+         t == app::CmdType::ProfileGet || t == app::CmdType::ProfileDelete ||
+         t == app::CmdType::ProfileApply || t == app::CmdType::PhaseSet;
+}
+
+// One copy into a slot, under the state mutex when it exists (before begin(): setup() only).
+void lockState() { if (s_state_mutex != nullptr) xSemaphoreTake(s_state_mutex, portMAX_DELAY); }
+void unlockState() { if (s_state_mutex != nullptr) xSemaphoreGive(s_state_mutex); }
+
+// The payload-free wake-up of the owner: one uncounted, non-blocking submit (a lost one costs at
+// most one owner tick, because the owner also takes at every execTick).
+void wake(app::CmdType t) {
+  app::Command c{};
+  c.type = t;
+  (void)app_bus::submit(c, false);
 }
 
 }  // namespace
@@ -201,6 +231,48 @@ void app_bus_owner::setStored(const app::StoredList& l) {
   xSemaphoreGive(s_state_mutex);
 }
 
+// ---- cycle 20 (plan 20 §6.2): the owner's side of the report path ----
+bool app_bus_owner::takeLinkReport(app::LinkReport* out) {
+  if (out == nullptr) return false;
+  lockState();
+  const bool waiting = s_link_waiting;
+  if (waiting) {
+    *out = s_link_pending;
+    s_link_waiting = false;
+    app::secureZero(&s_link_pending, sizeof s_link_pending);   // moved: the bus keeps no copy
+  }
+  unlockState();
+  return waiting;
+}
+
+bool app_bus_owner::takeNetScan(app::NetScan* out) {
+  if (out == nullptr) return false;
+  lockState();
+  const bool waiting = s_scan_waiting;
+  if (waiting) {
+    *out = s_scan_pending;
+    s_scan_waiting = false;
+  }
+  unlockState();
+  return waiting;
+}
+
+void app_bus_owner::setLink(const app::LinkState& s) {
+  lockState();
+  const uint32_t generation = s_link.generation + 1u;
+  s_link = s;
+  s_link.generation = generation;
+  unlockState();
+}
+
+void app_bus_owner::setNetScan(const app::NetScan& s) {
+  lockState();
+  const uint32_t generation = s_scan.generation + 1u;
+  s_scan = s;
+  s_scan.generation = generation;
+  unlockState();
+}
+
 uint32_t app_bus_owner::tableSeq() {
   if (s_state_mutex == nullptr) return s_table_info.seq;   // before begin(): the owner only
   xSemaphoreTake(s_state_mutex, portMAX_DELAY);
@@ -321,4 +393,36 @@ bool app_bus::readActiveTable(uint32_t have_seq, app::TableInfo* info, uint8_t* 
   }
   xSemaphoreGive(s_state_mutex);
   return copied;
+}
+
+// ---- cycle 20 (plan 20 §6.2): reports from the WiFi task, readers of the published records ----
+// Any task, never an ISR. The mutex is held for the copy only; the wake-up is sent after release.
+void app_bus::reportLink(const app::LinkReport& r) {
+  lockState();
+  s_link_pending = r;
+  s_link_waiting = true;
+  unlockState();
+  wake(app::CmdType::LinkReport);
+}
+
+void app_bus::reportNetScan(const app::NetScan& s) {
+  lockState();
+  s_scan_pending = s;
+  s_scan_waiting = true;
+  unlockState();
+  wake(app::CmdType::NetScanReport);
+}
+
+void app_bus::readLink(app::LinkState* out) {
+  if (out == nullptr) return;
+  lockState();
+  *out = s_link;
+  unlockState();
+}
+
+void app_bus::readNetScan(app::NetScan* out) {
+  if (out == nullptr) return;
+  lockState();
+  *out = s_scan;
+  unlockState();
 }

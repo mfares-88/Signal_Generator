@@ -7,6 +7,7 @@
 #pragma once
 #include <stdint.h>
 
+#include "INetControl.h"
 #include "IPulseEngine.h"
 #include "PatternDir.h"
 #include "StoredDir.h"
@@ -24,7 +25,9 @@ app::DslOps      dslOps(app_exec::PatternDir* dir);
 app::CaptureOps  captureOps(app_exec::PatternDir* dir);
 app::SettingsOps settingsOps();   // NvsStore
 app::SweepOps    sweepOps();      // lib/sweep
-app::OwnerOps    ownerOps();      // app_bus_owner, app_bus::textFree
+app::OwnerOps    ownerOps();      // app_bus_owner, app_bus::textFree; cycle 20: the report path
+// Cycle 20 (plan 20 §6.2): request forwards to control->request (ctx = control; never blocks).
+app::NetOps      netOps(ports::INetControl* control);
 app::DiagOps     diagOps();       // ISRCOST busy loop, kTimerHz, NvsStore read-back, stack mark
 
 // Cycle 17 (plan 17 §5.7): the stored-source directory's hooks (list: listPatternsBounded, save:

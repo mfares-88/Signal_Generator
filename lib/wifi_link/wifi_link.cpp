@@ -1,41 +1,54 @@
-// lib/wifi_link/wifi_link.cpp — Cycle 7, Agent F. See wifi_link.h.
+// lib/wifi_link/wifi_link.cpp — Cycle 7, Agent F; cycle 20 gate W1 (plan 20 §6.10, §20, §21.3,
+// §21.4). See wifi_link.h.
 //
-// One FreeRTOS task (Core 0, prio 1) owns ALL WiFi / NetworkServer /
-// NetworkClient / mDNS state. Inbound NDJSON command frames become
-// app_bus::submit() calls (via cmd_dispatch); link/query frames are handled here;
-// outbound telemetry is pushed at ~8 Hz. Zero per-tick heap.
+// One FreeRTOS task (Core 0, prio 1) owns ALL WiFi / NetworkServer / NetworkClient / mDNS state.
+// Inbound NDJSON command frames become app_bus::submit() calls (via cmd_dispatch); link/query
+// frames are handled here; outbound telemetry is pushed at ~8 Hz.
 //
-// WiFi bring-up is EVENT-DRIVEN (WiFi.onEvent), not status-polling: the event
-// handler sets file-static flags that the task loop observes. STA join has a
-// ~15 s timeout; on timeout/disconnect we fall back to SoftAP. mDNS is started
-// ONLY after the active interface has an IP (GOT_IP handler for STA; right
-// after softAP() for AP), per plan §4.1.
+// Cycle 20: this file is the DRIVER of app::NetFsm (core/app_core/NetFsm.h). The machine decides
+// every mode change, every connection attempt and every timing; the driver turns WiFi events into
+// machine events and performs the action bits the machine returns, in ascending order of value.
+//   - The WiFi event handler only queues one record {kind, reason, tag, t} (16 deep, no wait);
+//     the task steps the machine once per record, in order (§21.3 rule 2).
+//   - tag = the driver's open join (or scan) identity when the handler runs (rule 3).
+//   - WiFi.setAutoReconnect(false) once, before the first WiFi.begin; WiFi.begin appears in one
+//     function only (staJoin); nothing else reconnects (rule 1).
+//   - Before a join the station leaves its network and the task waits for that disconnect, at
+//     most app::kLeaveWaitMs (rule 4).
+//   - One busy flag, set only by netBusyTryAcquire() and cleared only where kActReleaseBusy is
+//     handled (rule 6).
+// No serial line carries a password, a station network name or a MAC; the SoftAP SSID appears in
+// the "SoftAP up" line only (plan 20 §6.10 item 3, D-W19).
 //
-// Single-radio reality (plan §2.2/§2.4): provisioning ACKs IMMEDIATELY, then
-// WiFi.begin(STA); the SoftAP client socket is EXPECTED to drop at STA
-// associate — that is normal and handled.
-//
-// API verified against arduino-esp32 3.3.4 framework sources:
-//   NetworkServer::accept()/hasClient()/setNoDelay() (NetworkServer.h:50-58)
-//   NetworkClient::connected()/available()/read()/write()/stop()/setNoDelay()
-//   WiFi.softAP(ssid,pass,...) return-checked (WiFiAP.h:84-93, D14)
-//   WiFi.onEvent(WiFiEventFuncCb, id) (WiFiGeneric.h:91)
-//   MDNS.begin/addService/addServiceTxt (ESPmDNS.h)
+// APIs checked against arduino-esp32 3.3.13 and its IDF 5.5 libraries (see the W1 report):
+//   WiFi.mode (WiFiGeneric.cpp:602-707), setAutoReconnect (STA.cpp:600), WiFi.begin
+//   (WiFiSTA.cpp:85-95), disconnect (WiFiSTA.cpp:134-142, STA.cpp:537-554), scanNetworks /
+//   scanComplete / scanDelete / getScanInfoByIndex (WiFiScan.h:38-60, WiFiScan.cpp:68-187),
+//   softAP / softAPdisconnect / softAPgetStationNum (WiFiAP.h:92-111), onEvent
+//   (WiFiGeneric.h:91), NetworkServer::accept, NetworkClient::localIP (NetworkClient.h:110),
+//   esp_fill_random (esp_random.h:43), heap_caps_get_free_size / _minimum_free_size /
+//   _largest_free_block (esp_heap_caps.h:218-251), uxTaskGetStackHighWaterMark (task.h:1513).
 
 #include "wifi_link.h"
 
-#include <ctype.h>
+#include <atomic>
 #include <stdio.h>
 #include <string.h>
 
 #include <Arduino.h>
-#include <WiFi.h>
-#include <esp_mac.h>   // esp_read_mac() — efuse MAC, valid before WiFi init
 #include <ESPmDNS.h>
+#include <WiFi.h>
+#include <esp_heap_caps.h>
+#include <esp_mac.h>      // esp_read_mac(): efuse MAC, valid before WiFi init (SoftAP SSID only)
+#include <esp_random.h>
 
 #include "freertos/FreeRTOS.h"
+#include "freertos/queue.h"
 #include "freertos/task.h"
 
+#include "AppBus.h"
+#include "app_core/Net.h"
+#include "app_core/NetFsm.h"
 #include "cmd_dispatch.h"
 #include "wifi_creds.h"
 
@@ -45,25 +58,85 @@ void wifiLinkEmitTelemetryNow();
 
 namespace {
 
-// ---- Config constants -----------------------------------------------------
+// ---- Config constants (no machine timing here: every timing constant is app::NetFsm's) --------
 constexpr uint16_t kTcpPort       = 3333;
-constexpr uint32_t kStaJoinMs     = 15000;  // STA join timeout (plan §2.3)
 constexpr uint32_t kTelPeriodMs   = 125;    // ~8 Hz telemetry (5–10 Hz band)
 constexpr const char* kMdnsHost   = "siggen";
+constexpr const char* kMdnsFqdn   = "siggen.local";
+constexpr uint32_t kTaskStackBytes = 8192;
+constexpr UBaseType_t kEvqDepth   = 16;     // plan 20 §21.3 rule 2
+constexpr uint32_t kClientPollMs  = 250;    // SoftAP stations and link clients sampled (R3-14)
+constexpr uint32_t kMemPeriodMs   = 10000;  // mem: line period (plan 20 §21.4)
+constexpr uint32_t kMemBootWindowMs = 15u * 60u * 1000u;
+constexpr uint32_t kRetryRefreshMs = 1000;  // Fallback: retry_s refreshed in the bus, no serial line
+// Per-channel dwell of the saved-network search, derived from the machine's own deadline for it
+// so that 13 channels end well inside app::kScanSavedMs. The full scan keeps the framework's
+// default dwell (WiFiScan.h:38).
+constexpr uint32_t kScanSavedDwellMs = app::kScanSavedMs / 26u;
+constexpr uint32_t kScanAllDwellMs   = 300;
+constexpr uint16_t kReasonLeave      = WIFI_REASON_ASSOC_LEAVE;   // 8: the station left itself
 
 // ---- Hooks (copied from caller) -------------------------------------------
 WifiLinkTelemetry s_hooks{};
 
-// ---- Link state -----------------------------------------------------------
-enum class Mode : uint8_t { CONNECTING, STA, AP, DISCONNECTED };
-Mode  s_mode = Mode::DISCONNECTED;
-char  s_ssid[WifiCreds::SSID_BUFLEN] = {0};
-char  s_ip[20]   = {0};
-char  s_appw[24] = {0};   // SoftAP passphrase (AP mode only, D14)
+// ---- The machine and the busy flag ------------------------------------------------------------
+app::NetFsm           s_fsm;
+// One aligned word, not a bool: a one-byte atomic exchange links newlib's __atomic_exchange_1
+// (stdatomic.c), which ESP-IDF places in IRAM, and .iram0.text must not grow (plan 20 §20.7).
+std::atomic<uint32_t> s_net_busy{0};
 
-// Event-driven flags (set in the WiFi event handler, observed by the task).
-volatile bool s_evtGotIp        = false;
-volatile bool s_evtStaDiscon    = false;
+// The one test-and-set of the busy flag (plan 20 §21.3 rule 6): request(), provision, scan.
+bool netBusyTryAcquire() { return !s_net_busy.exchange(true); }
+
+// ---- Event queue (plan 20 §21.3 rules 2, 3) ---------------------------------------------------
+enum : uint8_t { kEvGotIp = 1, kEvDisc = 2, kEvScanDone = 3 };
+struct EvRec { uint8_t kind; uint8_t tag; uint16_t reason; uint32_t t; };   // reason: disconnect
+                                                                              // reason, or scan status
+QueueHandle_t     s_evq = nullptr;
+volatile uint32_t s_evq_dropped = 0;   // written by the event handler only
+volatile uint8_t  s_join_tag = 0;      // the open join identity; written by the wifi task only
+volatile uint8_t  s_scan_tag = 0;      // the open scan identity; written by the wifi task only
+
+// Records taken from the queue during a leave-wait that were not the leave, and scans that could
+// not start: processed next, in order, before the queue.
+EvRec    s_defer[kEvqDepth];
+uint8_t  s_defer_head = 0, s_defer_count = 0;
+uint32_t s_defer_dropped = 0;
+
+// ---- Mailbox of the owner's requests (plan 20 §6.2 locking rule 1) ----------------------------
+portMUX_TYPE    s_mb_mux = portMUX_INITIALIZER_UNLOCKED;
+app::NetRequest s_mb{};              // the request that holds the busy flag
+uint8_t         s_mb_full = 0;
+uint8_t         s_mb_forget = 0;     // forget preempts: its own slot, no busy flag
+uint8_t         s_mb_forget_seq = 0;
+
+// ---- Identity and credentials (task only) -----------------------------------------------------
+char    s_ap_ssid[app::kSsidBufLen] = {0};
+char    s_appw[app::kPassBufLen] = {0};       // the SoftAP password (plan 20 §6.10 item 2)
+uint8_t s_appw_saved = 0;
+char    s_sta_ssid[app::kSsidBufLen] = {0};   // the saved network's name: LCD only, never printed
+// A join request's or a provision's network, uncommitted until kActCommitCreds; also the password
+// of a SET PASSWORD request. Wiped at the request's completion (plan 20 §21.3 rule 5).
+char    s_pend_ssid[app::kSsidBufLen] = {0};
+char    s_pend_pass[app::kPassBufLen] = {0};
+
+// ---- Driver state (task only) -----------------------------------------------------------------
+bool     s_sta_active = false;     // the station is connecting or connected, as far as we started it
+bool     s_fw_retry_used = false;  // the framework's one retry of this boot has happened (see fwRetried)
+bool     s_leave_late = false;     // a leave-wait ended by time: its late disconnect is consumed
+bool     s_leave_measured = false;
+bool     s_scan_running = false;
+bool     s_scan_saved = false;
+uint32_t s_scan_t0 = 0;
+bool     s_frame_scan = false;     // a protocol-1 scan waits for its answer
+bool     s_frame_answered = false;
+bool     s_mdns_up = false;
+uint8_t  s_stations = 0;           // stations associated with the SoftAP
+uint8_t  s_link_clients = 0;       // link clients connected through the SoftAP
+bool     s_client_was = false;
+uint16_t s_reported_retry = 0;
+uint32_t s_last_poll = 0, s_last_mem = 0, s_last_refresh = 0;
+uint32_t s_evq_printed = 0;
 
 // ---- Server / client ------------------------------------------------------
 NetworkServer s_server(kTcpPort);
@@ -73,6 +146,13 @@ NetworkClient s_client;
 char   s_line[256];
 size_t s_lineLen = 0;
 char   s_tel[256];
+
+constexpr const char* kAckOk         = "{\"t\":\"ack\",\"ok\":true}\n";
+constexpr const char* kAckBusy       = "{\"t\":\"ack\",\"ok\":false,\"err\":\"busy\"}\n";
+constexpr const char* kAckBadSsid    = "{\"t\":\"ack\",\"ok\":false,\"err\":\"bad ssid\"}\n";
+constexpr const char* kAckScanFailed = "{\"t\":\"ack\",\"ok\":false,\"err\":\"scan failed\"}\n";
+
+uint32_t step(const app::NetEvent& e, bool holds_busy);
 
 // ---------------------------------------------------------------------------
 // Socket emit sink passed to cmd_dispatch. Writes a complete frame (which
@@ -134,211 +214,647 @@ bool jsonTypeIs(const char* json, const char* type) {
   return strcmp(t, type) == 0;
 }
 
-// ---------------------------------------------------------------------------
-// Derive the SoftAP SSID ("SignalGen-XXXX", XXXX = last 2 MAC bytes) and a
-// guaranteed 8..63 printable-ASCII WPA2 passphrase from the MAC (plan D14):
-//   "siggen-" + last 4 MAC bytes as 8 hex digits  (15 chars, always >= 8).
-// ---------------------------------------------------------------------------
-void deriveApIdentity(char* ssidOut, size_t ssidLen, char* pwOut, size_t pwLen) {
-  uint8_t mac[6] = {0};
-  // Read the factory MAC from efuse — WiFi.macAddress() returns all-zeros
-  // until the WiFi driver is initialized, and deriveApIdentity() runs before
-  // WiFi.mode()/softAP(). esp_read_mac() works regardless of WiFi state.
-  esp_read_mac(mac, ESP_MAC_WIFI_STA);
-  snprintf(ssidOut, ssidLen, "SignalGen-%02X%02X", mac[4], mac[5]);
-  snprintf(pwOut, pwLen, "siggen-%02X%02X%02X%02X",
-           mac[2], mac[3], mac[4], mac[5]);
-}
-
-// ---------------------------------------------------------------------------
-// Push the current link state to the LCD label (via hook) and emit a `link`
-// telemetry frame to the client (if any). `appw` is emitted only in AP mode.
-// ---------------------------------------------------------------------------
-const char* modeStr(Mode m) {
+// ---- Names for the serial lines ---------------------------------------------------------------
+const char* modeName(app::LinkMode m) {
   switch (m) {
-    case Mode::STA:        return "STA";
-    case Mode::AP:         return "AP";
-    case Mode::CONNECTING: return "CONNECTING";
-    default:               return "DISCONNECTED";
+    case app::LinkMode::Off:          return "Off";
+    case app::LinkMode::Connecting:   return "Connecting";
+    case app::LinkMode::Sta:          return "Sta";
+    case app::LinkMode::Ap:           return "Ap";
+    case app::LinkMode::Disconnected: return "Disconnected";
+    case app::LinkMode::Unavailable:  return "Unavailable";
+    case app::LinkMode::Fallback:     return "Fallback";
+  }
+  return "Off";
+}
+
+const char* reasonName(app::FallbackReason r) {
+  switch (r) {
+    case app::FallbackReason::None:          return "None";
+    case app::FallbackReason::NoCredentials: return "NoCredentials";
+    case app::FallbackReason::NoNetwork:     return "NoNetwork";
+    case app::FallbackReason::AuthFailed:    return "AuthFailed";
+    case app::FallbackReason::JoinTimeout:   return "JoinTimeout";
+    case app::FallbackReason::LinkLost:      return "LinkLost";
+  }
+  return "None";
+}
+
+const char* originName(app::JoinKind k) {
+  switch (k) {
+    case app::JoinKind::Boot:      return "boot";
+    case app::JoinKind::Rejoin:    return "rejoin";
+    case app::JoinKind::Retry:     return "retry";
+    case app::JoinKind::Lcd:       return "lcd";
+    case app::JoinKind::Provision: return "provision";
+    case app::JoinKind::Return:    return "return";
+    case app::JoinKind::None:      break;
+  }
+  return "none";
+}
+
+// The protocol-1 mode text (plan 20 §20.3.1): Fallback and Ap are sent as AP.
+const char* modeText(app::LinkMode m) {
+  switch (m) {
+    case app::LinkMode::Sta:        return "STA";
+    case app::LinkMode::Ap:
+    case app::LinkMode::Fallback:   return "AP";
+    case app::LinkMode::Connecting: return "CONNECTING";
+    default:                        return "DISCONNECTED";
   }
 }
 
-void emitLinkFrame() {
-  const int8_t rssi = (s_mode == Mode::STA) ? WiFi.RSSI() : 0;
-  char out[256];
-  if (s_mode == Mode::AP) {
-    snprintf(out, sizeof(out),
-             "{\"t\":\"link\",\"mode\":\"AP\",\"ssid\":\"%s\",\"ip\":\"%s\","
-             "\"rssi\":%d,\"mdns\":\"%s\",\"appw\":\"%s\"}\n",
-             s_ssid, s_ip, (int)rssi, kMdnsHost, s_appw);
-  } else {
-    snprintf(out, sizeof(out),
-             "{\"t\":\"link\",\"mode\":\"%s\",\"ssid\":\"%s\",\"ip\":\"%s\","
-             "\"rssi\":%d,\"mdns\":\"%s\"}\n",
-             modeStr(s_mode), s_ssid, s_ip, (int)rssi, kMdnsHost);
-  }
-  socketEmit(out);
+// Bounded text copy: at most cap - 1 bytes, always terminated.
+void copyText(char* dst, size_t cap, const char* src) {
+  const size_t n = src ? strnlen(src, cap - 1) : 0;
+  if (n > 0) memcpy(dst, src, n);
+  dst[n] = '\0';
 }
 
-void pushLink() {
-  if (s_hooks.onLink) s_hooks.onLink(s_ip, s_ssid, modeStr(s_mode));
-  emitLinkFrame();
+void ipText(const IPAddress& ip, char* out, size_t cap) {
+  snprintf(out, cap, "%u.%u.%u.%u", ip[0], ip[1], ip[2], ip[3]);
 }
 
-// ---------------------------------------------------------------------------
-// Start mDNS (idempotent-ish: end() first to allow re-advertise on STA join).
-// Called ONLY when the active interface already has an IP.
-// ---------------------------------------------------------------------------
+// ---- mDNS -------------------------------------------------------------------------------------
+// Started when an interface has an address (SoftAP up, station address); end() first to allow a
+// re-advertise.
 void startMdns() {
   MDNS.end();
-  if (MDNS.begin(kMdnsHost)) {
+  s_mdns_up = MDNS.begin(kMdnsHost);
+  if (s_mdns_up) {
     MDNS.addService("siggen", "tcp", kTcpPort);
     MDNS.addServiceTxt("siggen", "tcp", "ver", "1");
   }
 }
 
+// ---- Deferred records -------------------------------------------------------------------------
+void deferPush(const EvRec& r) {
+  if (s_defer_count == kEvqDepth) { ++s_defer_dropped; return; }
+  s_defer[(s_defer_head + s_defer_count) % kEvqDepth] = r;
+  ++s_defer_count;
+}
+
+bool nextEvent(EvRec* r) {
+  if (s_defer_count > 0) {
+    *r = s_defer[s_defer_head];
+    s_defer_head = (uint8_t)((s_defer_head + 1u) % kEvqDepth);
+    --s_defer_count;
+    return true;
+  }
+  return s_evq != nullptr && xQueueReceive(s_evq, r, 0) == pdTRUE;
+}
+
 // ---------------------------------------------------------------------------
-// WiFi event handler (runs in the framework WiFi-event task context). Keep it
-// trivial: just set flags. The wifi_link task does the heavy lifting.
+// WiFi event handler (runs in the framework's arduino_events task, after the framework's own
+// handlers: NetworkEvents.cpp:137-155, onSysEvent inserts at the front). It does nothing but put
+// one record into the queue, without waiting; a failed send is counted (plan 20 §21.3 rule 2).
 // ---------------------------------------------------------------------------
-void onWifiEvent(arduino_event_id_t event, arduino_event_info_t /*info*/) {
+void onWifiEvent(arduino_event_id_t event, arduino_event_info_t info) {
+  EvRec r{0, 0, 0, (uint32_t)millis()};
   switch (event) {
     case ARDUINO_EVENT_WIFI_STA_GOT_IP:
-      s_evtGotIp = true;
+      r.kind = kEvGotIp;
+      r.tag = s_join_tag;
       break;
     case ARDUINO_EVENT_WIFI_STA_DISCONNECTED:
-      s_evtStaDiscon = true;
+      r.kind = kEvDisc;
+      r.tag = s_join_tag;
+      r.reason = info.wifi_sta_disconnected.reason;
+      break;
+    case ARDUINO_EVENT_WIFI_SCAN_DONE:
+      r.kind = kEvScanDone;
+      r.tag = s_scan_tag;
+      r.reason = (uint16_t)info.wifi_scan_done.status;
       break;
     default:
+      return;
+  }
+  if (s_evq == nullptr || xQueueSend(s_evq, &r, 0) != pdTRUE) s_evq_dropped = s_evq_dropped + 1u;
+}
+
+// The framework restarts the station ONCE per boot, at the first disconnect whose reason is not a
+// leave, whatever setAutoReconnect says (STA.cpp:117, :158-171: static first_connect). Its handler
+// runs before ours, so the restart is already under way when the record arrives. true: this
+// record was that one.
+bool fwRetried(const EvRec& r) {
+  if (r.kind != kEvDisc || r.reason == kReasonLeave || s_fw_retry_used) return false;
+  s_fw_retry_used = true;
+  return true;
+}
+
+// ---------------------------------------------------------------------------
+// Leaving before joining (plan 20 §21.3 rule 4a, R3-2): WiFi.disconnect, then wait until the
+// handler has queued that disconnect, at most app::kLeaveWaitMs. The leave is consumed, not
+// forwarded; every other record taken meanwhile is kept, in order, for the main loop. The IDF
+// raises the event only when the station was connected (wifi-driver/overview.rst:289-293), so a
+// leave from "connecting" may end by time: then the late event is consumed when it comes.
+// Bounded (risk K18).
+// ---------------------------------------------------------------------------
+void staLeave() {
+  if (!s_sta_active) return;
+  const uint32_t t0 = millis();
+  bool seen = false;
+  while (s_sta_active) {          // the framework's one retry can make the station active again
+    s_sta_active = false;
+    seen = false;
+    WiFi.disconnect();
+    while (!seen && (uint32_t)(millis() - t0) < app::kLeaveWaitMs) {
+      EvRec r;
+      if (s_evq == nullptr || xQueueReceive(s_evq, &r, pdMS_TO_TICKS(10)) != pdTRUE) continue;
+      if (r.kind != kEvDisc) { deferPush(r); continue; }
+      seen = true;
+      if (fwRetried(r)) s_sta_active = true;
+    }
+    if (!seen) break;
+  }
+  s_leave_late = !seen;
+  if (!s_leave_measured) {        // A-R4-3: the wait, measured once, at debug level
+    s_leave_measured = true;
+    log_d("[wifi_link] leave wait %lu ms seen=%d", (unsigned long)(millis() - t0), seen ? 1 : 0);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// The one WiFi.begin of the file (plan 20 §21.3 rule 1): kActJoinSaved and kActJoinPending.
+// (a) leave, (b) the tag becomes the machine's join identity, (c) begin. A begin that fails to
+// start raises no event; the machine's deadline ends that join.
+// ---------------------------------------------------------------------------
+void staJoin(const char* ssid, const char* key, app::JoinKind origin) {
+  staLeave();
+  s_join_tag = app::netFsmJoinId(&s_fsm);
+  Serial.printf("[wifi_link] join: t=%lu id=%u origin=%s\n", (unsigned long)millis(),
+                (unsigned)s_join_tag, originName(origin));
+  s_sta_active = true;
+  (void)WiFi.begin(ssid, key);
+}
+
+void joinSaved(app::JoinKind origin) {
+  char ssid[app::kSsidBufLen];
+  char key[app::kPassBufLen];
+  const bool have = WifiCreds::load(ssid, sizeof ssid, key, sizeof key);
+  if (have) staJoin(ssid, key, origin);
+  app::secureZero(key, sizeof key);
+  app::secureZero(ssid, sizeof ssid);
+}
+
+// ---------------------------------------------------------------------------
+// Scans: always asynchronous (plan 20 §21.3 rule 7). Never started while the framework reports one
+// running; a scan that cannot start ends at once as ScanDone{ok=0}, through the deferred records.
+// ---------------------------------------------------------------------------
+void printRetry(const char* scan, bool found) {
+  Serial.printf("[wifi_link] retry: t=%lu scan=%s ms=%lu found=%d\n", (unsigned long)millis(), scan,
+                (unsigned long)(millis() - s_scan_t0), found ? 1 : 0);
+}
+
+void scanStart(bool saved) {
+  s_scan_tag = app::netFsmScanId(&s_fsm);
+  s_scan_saved = saved;
+  s_scan_t0 = millis();
+  const char* why = "fail";
+  bool started = false;
+  if (WiFi.scanComplete() == WIFI_SCAN_RUNNING) {
+    why = "skipped";
+  } else {
+    const int16_t n = WiFi.scanNetworks(true, false, false, saved ? kScanSavedDwellMs : kScanAllDwellMs, 0,
+                                        saved ? s_sta_ssid : nullptr);
+    started = (n == WIFI_SCAN_RUNNING);
+  }
+  s_scan_running = started;
+  if (started) return;
+  if (saved) printRetry(why, false);
+  deferPush(EvRec{kEvScanDone, s_scan_tag, 1, (uint32_t)millis()});
+}
+
+void scanAbort() {
+  if (s_scan_running && s_scan_saved) printRetry("fail", false);
+  s_scan_running = false;
+  s_scan_tag = 0;
+  WiFi.scanDelete();
+}
+
+const wifi_ap_record_t* scanRecord(int i) {
+  return static_cast<const wifi_ap_record_t*>(WiFiScanClass::getScanInfoByIndex(i));
+}
+
+bool savedSeen(int16_t n) {
+  for (int16_t i = 0; i < n; ++i) {
+    const wifi_ap_record_t* ap = scanRecord(i);
+    if (ap && strncmp((const char*)ap->ssid, s_sta_ssid, sizeof ap->ssid) == 0) return true;
+  }
+  return false;
+}
+
+// kActPublishScan: the strongest 8 distinct names, hidden networks omitted, truncated = 1 when
+// more existed (plan 20 §6.10 item 5); seq = the request's (plan 20 §20.3.1).
+void publishScan() {
+  app::NetScan out;
+  memset(&out, 0, sizeof out);
+  out.seq = s_fsm.req_seq;
+  const int16_t n = WiFi.scanComplete();
+  for (;;) {
+    int best = -1;
+    for (int16_t i = 0; i < n; ++i) {
+      const wifi_ap_record_t* ap = scanRecord(i);
+      if (!ap || ap->ssid[0] == 0) continue;
+      bool taken = false;
+      for (uint8_t k = 0; k < out.count && !taken; ++k) {
+        taken = strncmp(out.nets[k].ssid, (const char*)ap->ssid, sizeof out.nets[k].ssid) == 0;
+      }
+      if (taken) continue;
+      if (best < 0 || ap->rssi > scanRecord(best)->rssi) best = i;
+    }
+    if (best < 0) break;
+    if (out.count == app::kNetScanMax) { out.truncated = 1; break; }
+    const wifi_ap_record_t* ap = scanRecord(best);
+    app::NetScanEntry& e = out.nets[out.count++];
+    copyText(e.ssid, sizeof e.ssid, (const char*)ap->ssid);
+    e.rssi = ap->rssi;
+    e.secured = ap->authmode != WIFI_AUTH_OPEN ? 1 : 0;
+  }
+  app_bus::reportNetScan(out);
+}
+
+// kActEmitScanRes: the protocol-1 answer, one row per network, names escaped (F7).
+void emitScanRes() {
+  const int16_t n = WiFi.scanComplete();
+  socketEmit("{\"t\":\"scanRes\",\"nets\":[");
+  for (int16_t i = 0; i < n; ++i) {
+    const wifi_ap_record_t* ap = scanRecord(i);
+    if (!ap) continue;
+    char name[app::kSsidBufLen * 6];
+    app::jsonEscape((const char*)ap->ssid, name, sizeof name);
+    char row[260];
+    snprintf(row, sizeof row, "%s{\"ssid\":\"%s\",\"rssi\":%d,\"sec\":%d,\"ch\":%d}", (i == 0) ? "" : ",",
+             name, (int)ap->rssi, (int)ap->authmode, (int)ap->primary);
+    socketEmit(row);
+  }
+  socketEmit("]}\n");
+  s_frame_answered = true;
+}
+
+// ---------------------------------------------------------------------------
+// The SoftAP password (plan 20 §6.10 item 1; rows W.3, M-6, m-1). makeApPass is the only source:
+// esp_fill_random gives true random numbers only while the radio runs (esp_random.h:15-22), so it
+// follows a WiFi.mode() call whose result is tested; at run time m is the present mode and
+// mode() returns true at once (WiFiGeneric.cpp:603-605). The entropy is wiped.
+// ---------------------------------------------------------------------------
+bool makeApPass(wifi_mode_t m, char* out) {
+  if (m == WIFI_MODE_NULL || !WiFi.mode(m)) return false;
+  uint8_t rnd[app::kApPassEntropyBytes];
+  esp_fill_random(rnd, sizeof rnd);
+  app::apPassFromEntropy(rnd, out);
+  app::secureZero(rnd, sizeof rnd);
+  return true;
+}
+
+// kActApOn, and a password change while the SoftAP is up (its clients are dropped then).
+void apOn() {
+  const bool ok = WiFi.softAP(s_ap_ssid, s_appw);
+  char ip[app::kIpBufLen] = "-";
+  if (ok) ipText(WiFi.softAPIP(), ip, sizeof ip);
+  if (ok) Serial.printf("[wifi_link] SoftAP up : ssid=\"%s\" pass=<set> ip=%s tcp=%d\n", s_ap_ssid, ip, (int)kTcpPort);
+  if (!ok) Serial.print("[wifi_link] SoftAP failed\n");
+  if (ok) startMdns();
+}
+
+// kActApOff: only ever in Sta, so the station interface stays (a mode without STA is refused).
+void apOff() {
+  if ((WiFi.getMode() & WIFI_MODE_STA) != 0) (void)WiFi.softAPdisconnect(true);
+}
+
+// A new or typed SoftAP password: stored, then the SoftAP restarts with it when it is up.
+void applyApPass(const char* fresh) {
+  copyText(s_appw, sizeof s_appw, fresh);
+  const bool saved = WifiCreds::saveApPass(s_appw);
+  s_appw_saved = saved ? 1 : 0;
+  if (!saved) Serial.print("[wifi_link] appw: nvs write failed\n");
+  if (s_fsm.ap_on) apOn();
+}
+
+void newApPass() {
+  char fresh[app::kPassBufLen] = {0};
+  const bool made = makeApPass(WiFi.getMode(), fresh);
+  if (made) Serial.print("[wifi_link] appw: generated\n");
+  if (made) applyApPass(fresh);
+  app::secureZero(fresh, sizeof fresh);
+}
+
+void setApPass() {
+  if (app::apPassValid(s_pend_pass)) applyApPass(s_pend_pass);
+}
+
+// kActCommitCreds: the join of a request or a provision has an address; its credentials are
+// stored now and only now (try-then-commit, D-W22).
+void commitCreds() {
+  const bool saved = WifiCreds::save(s_pend_ssid, s_pend_pass);
+  if (saved) memcpy(s_sta_ssid, s_pend_ssid, sizeof s_sta_ssid);
+  const unsigned id = app::netFsmJoinId(&s_fsm);
+  if (saved) Serial.printf("[wifi_link] creds: t=%lu committed id=%u\n", (unsigned long)millis(), id);
+  if (!saved) Serial.printf("[wifi_link] creds: t=%lu nvs write failed id=%u\n", (unsigned long)millis(), id);
+}
+
+// kActEraseCreds: the station keys go, and the station leaves its network.
+void eraseCreds() {
+  WifiCreds::clear();
+  app::secureZero(s_sta_ssid, sizeof s_sta_ssid);
+  staLeave();
+  s_join_tag = 0;
+}
+
+// ---------------------------------------------------------------------------
+// Reports (plan 20 §6.10 item 5, §21.4): the bus, the serial link: line, the protocol-1 link
+// frame and the LCD hook. Every copy of the password made here is wiped.
+// ---------------------------------------------------------------------------
+void buildReport(app::LinkReport* r) {
+  *r = app::LinkReport{};
+  app::netFsmFill(&s_fsm, millis(), r);
+  r->ap_clients = s_stations;
+  r->sta_saved = s_fsm.has_creds;
+  r->ap_pass_saved = s_appw_saved;
+  if (r->mode == app::LinkMode::Sta) {
+    r->rssi = (int8_t)WiFi.RSSI();
+    ipText(WiFi.localIP(), r->sta_ip, sizeof r->sta_ip);
+  }
+  if (r->ap_on) ipText(WiFi.softAPIP(), r->ap_ip, sizeof r->ap_ip);
+  if (s_mdns_up) copyText(r->host, sizeof r->host, kMdnsFqdn);
+  const bool pending = s_fsm.join == app::JoinKind::Lcd || s_fsm.join == app::JoinKind::Provision;
+  copyText(r->sta_ssid, sizeof r->sta_ssid, pending ? s_pend_ssid : s_sta_ssid);
+  copyText(r->ap_ssid, sizeof r->ap_ssid, s_ap_ssid);
+  copyText(r->ap_pass, sizeof r->ap_pass, s_appw);
+}
+
+// The protocol-1 link frame (plan 20 §20.3.1, F7): names and appw through jsonEscape, 384 bytes.
+void emitLinkFrame(const app::LinkReport& r) {
+  char name[app::kSsidBufLen * 6];
+  char esc[app::kPassBufLen * 2];
+  char out[384];
+  const bool ap = r.mode == app::LinkMode::Ap || r.mode == app::LinkMode::Fallback;
+  app::jsonEscape(ap ? r.ap_ssid : r.sta_ssid, name, sizeof name);
+  if (ap) {
+    app::jsonEscape(r.ap_pass, esc, sizeof esc);
+    snprintf(out, sizeof out,
+             "{\"t\":\"link\",\"mode\":\"AP\",\"ssid\":\"%s\",\"ip\":\"%s\","
+             "\"rssi\":0,\"mdns\":\"%s\",\"appw\":\"%s\"}\n",
+             name, r.ap_ip, kMdnsHost, esc);
+  } else {
+    snprintf(out, sizeof out,
+             "{\"t\":\"link\",\"mode\":\"%s\",\"ssid\":\"%s\",\"ip\":\"%s\","
+             "\"rssi\":%d,\"mdns\":\"%s\"}\n",
+             modeText(r.mode), name, r.sta_ip, (int)r.rssi, kMdnsHost);
+  }
+  socketEmit(out);
+  app::secureZero(esc, sizeof esc);
+  app::secureZero(out, sizeof out);
+}
+
+void printLink(const app::LinkReport& r) {
+  const char* ip = (r.mode == app::LinkMode::Sta && r.sta_ip[0]) ? r.sta_ip : (r.ap_on ? r.ap_ip : "-");
+  Serial.printf("[wifi_link] link: t=%lu mode=%s ap=%s reason=%s ip=%s sta=%s\n", (unsigned long)millis(),
+                modeName(r.mode), r.ap_on ? "on" : "off", reasonName(r.fallback), ip,
+                s_fsm.has_creds ? "<set>" : "none");
+}
+
+// full: the machine asked (kActReport): bus, serial line, link frame, LCD hook. Otherwise only the
+// bus (a refreshed retry_s or client count; the printed fields have not changed).
+void report(bool full) {
+  app::LinkReport r;
+  buildReport(&r);
+  app_bus::reportLink(r);
+  s_reported_retry = r.retry_s;
+  if (full) {
+    printLink(r);
+    emitLinkFrame(r);
+    const bool ap = r.mode == app::LinkMode::Ap || r.mode == app::LinkMode::Fallback;
+    if (s_hooks.onLink) s_hooks.onLink(ap ? r.ap_ip : r.sta_ip, ap ? r.ap_ssid : r.sta_ssid, modeText(r.mode));
+  }
+  app::secureZero(&r, sizeof r);
+}
+
+void emitLinkNow() {
+  app::LinkReport r;
+  buildReport(&r);
+  emitLinkFrame(r);
+  app::secureZero(&r, sizeof r);
+}
+
+// [wifi_link] mem: (plan 20 §21.4, R3-8): caps MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT; stack marks
+// in bytes (ESP-IDF StackType_t is one byte).
+void memLine(const char* ev) {
+  const uint32_t caps = MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT;
+  const uint32_t mgr = s_hooks.mgrStackFree ? s_hooks.mgrStackFree() : 0;
+  s_last_mem = millis();
+  Serial.printf("[wifi_link] mem: t=%lu mode=%s ev=%s free_int=%u low_int=%u big_int=%u stack_free=%u "
+                "mgr_stack_free=%lu psram_free=%u\n",
+                (unsigned long)s_last_mem, modeName(s_fsm.mode), ev, (unsigned)heap_caps_get_free_size(caps),
+                (unsigned)heap_caps_get_minimum_free_size(caps), (unsigned)heap_caps_get_largest_free_block(caps),
+                (unsigned)uxTaskGetStackHighWaterMark(nullptr), (unsigned long)mgr,
+                (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM));
+}
+
+// ---------------------------------------------------------------------------
+// The one clearing of the busy flag (plan 20 §21.3 rule 6, R3-3): the handling of kActReleaseBusy.
+// The request's pending credentials end here (rule 5); a protocol-1 scan without an answer gets
+// its failure.
+// ---------------------------------------------------------------------------
+void releaseBusy() {
+  app::secureZero(s_pend_ssid, sizeof s_pend_ssid);
+  app::secureZero(s_pend_pass, sizeof s_pend_pass);
+  if (s_frame_scan && !s_frame_answered) socketEmit(kAckScanFailed);
+  s_frame_scan = false;
+  s_net_busy.store(false);
+}
+
+// The action bits of one step, in ascending order of their value (plan 20 §21.2).
+void perform(uint32_t a, app::LinkMode before) {
+  if (a & app::kActAbortJoin) { staLeave(); s_join_tag = 0; }
+  if (a & app::kActScanAbort) scanAbort();
+  if (a & app::kActEraseCreds) eraseCreds();
+  if (a & app::kActCommitCreds) commitCreds();
+  if (a & app::kActNewApPass) newApPass();
+  if (a & app::kActSetApPass) setApPass();
+  if (a & app::kActApOn) apOn();
+  if (a & app::kActJoinSaved) joinSaved(s_fsm.join);
+  if (a & app::kActJoinPending) staJoin(s_pend_ssid, s_pend_pass, s_fsm.join);
+  if (a & app::kActScanSaved) scanStart(true);
+  if (a & app::kActScanAll) scanStart(false);
+  if (a & app::kActPublishScan) publishScan();
+  if (a & app::kActEmitScanRes) emitScanRes();
+  if (a & app::kActApOff) apOff();
+  if (s_fsm.mode == app::LinkMode::Sta && before != app::LinkMode::Sta) startMdns();   // station address
+  if (a & app::kActReport) report(true);
+  if (a & app::kActReleaseBusy) releaseBusy();
+  if (a & app::kActReboot) {
+    vTaskDelay(pdMS_TO_TICKS(150));   // the ack of forgetWifi flushes first (today's behaviour)
+    ESP.restart();
+  }
+}
+
+// One machine step and its actions. holds_busy: the event took the busy flag; when the machine
+// refuses it (no action), the flag is given back through the kActReleaseBusy handling. Afterwards
+// a station the machine holds no identity for is made idle (the framework's one retry).
+uint32_t step(const app::NetEvent& e, bool holds_busy) {
+  const app::LinkMode before = s_fsm.mode;
+  uint32_t a = app::netFsmStep(&s_fsm, e);
+  if (a == 0 && holds_busy) a = app::kActReleaseBusy;
+  perform(a, before);
+  if (s_sta_active && app::netFsmJoinId(&s_fsm) == 0) {
+    staLeave();
+    s_join_tag = 0;
+  }
+  if (s_fsm.mode != before) memLine("mode");
+  return a;
+}
+
+app::NetEvent event(app::NetEv ev) {
+  app::NetEvent e{};
+  e.ev = ev;
+  e.now_ms = millis();
+  return e;
+}
+
+// ---- WiFi events, in order ----------------------------------------------------------------------
+void onScanDone(const EvRec& r) {
+  const bool current = s_scan_running && r.tag != 0 && r.tag == s_scan_tag;
+  bool ok = false, found = false;
+  if (current) {
+    s_scan_running = false;
+    const int16_t n = WiFi.scanComplete();
+    ok = r.reason == 0 && n >= 0;
+    if (ok && s_scan_saved) found = savedSeen(n);
+    if (s_scan_saved) printRetry(ok ? "ok" : "fail", found);
+  }
+  app::NetEvent e = event(app::NetEv::ScanDone);
+  e.scan_id = r.tag;
+  e.ok = ok ? 1 : 0;
+  e.found = found ? 1 : 0;
+  step(e, false);
+  if (current) WiFi.scanDelete();   // the results were used inside the step, if at all
+}
+
+void handleEvent(const EvRec& r) {
+  switch (r.kind) {
+    case kEvGotIp: {
+      app::NetEvent e = event(app::NetEv::GotIp);
+      e.join_id = r.tag;
+      step(e, false);
       break;
+    }
+    case kEvDisc: {
+      const bool retried = fwRetried(r);
+      if (r.reason == kReasonLeave && s_leave_late) { s_leave_late = false; break; }   // a late leave
+      if (retried) s_sta_active = true;
+      else if (r.tag == s_join_tag) s_sta_active = false;
+      app::NetEvent e = event(app::NetEv::StaLost);
+      e.join_id = r.tag;
+      e.fail = app::staFailFromReason(r.reason);   // an unexpected leave (8) is Other
+      step(e, false);
+      break;
+    }
+    case kEvScanDone: onScanDone(r); break;
+    default: break;
   }
 }
 
-// ---------------------------------------------------------------------------
-// Bring up SoftAP with a guaranteed-valid WPA2 passphrase (D14). Records the
-// AP identity, starts mDNS, and pushes the link state.
-// ---------------------------------------------------------------------------
-void startSoftAp() {
-  char ssid[WifiCreds::SSID_BUFLEN];
-  char pw[24];
-  deriveApIdentity(ssid, sizeof(ssid), pw, sizeof(pw));
-
-  // D14 assertion: passphrase MUST be 8..63 chars or softAP() silently
-  // downgrades to OPEN. Our derivation yields 15 chars; guard anyway.
-  if (strlen(pw) < 8) {
-    // Should be unreachable; fall back to a fixed valid literal.
-    strncpy(pw, "siggen12345", sizeof(pw) - 1);
-    pw[sizeof(pw) - 1] = '\0';
-  }
-
-  WiFi.mode(WIFI_AP);
-  const bool ok = WiFi.softAP(ssid, pw);  // channel 1 default (WiFiAP.h:84)
-  if (!ok) {
-    log_e("[wifi_link] softAP() failed");
-  }
-
-  strncpy(s_ssid, ssid, sizeof(s_ssid) - 1); s_ssid[sizeof(s_ssid) - 1] = '\0';
-  strncpy(s_appw, pw,   sizeof(s_appw) - 1); s_appw[sizeof(s_appw) - 1] = '\0';
-  const IPAddress apIp = WiFi.softAPIP();
-  snprintf(s_ip, sizeof(s_ip), "%u.%u.%u.%u", apIp[0], apIp[1], apIp[2], apIp[3]);
-  s_mode = Mode::AP;
-
-  // Print the SoftAP credentials so bring-up is observable on the serial
-  // monitor and the user can join manually (the app derives the same pw).
-  Serial.printf("[wifi_link] SoftAP %s : ssid=\"%s\" pass=\"%s\" ip=%s tcp=%d\n",
-                ok ? "up" : "FAILED", ssid, pw, s_ip, (int)kTcpPort);
-
-  startMdns();   // AP IP exists immediately after softAP()
-  pushLink();
+void drainEvents() {
+  EvRec r;
+  while (nextEvent(&r)) handleEvent(r);
 }
 
-// ---------------------------------------------------------------------------
-// Begin a STA join attempt for the given creds (non-blocking; GOT_IP /
-// DISCONNECTED arrive via events). Returns immediately.
-// ---------------------------------------------------------------------------
-void beginStaJoin(const char* ssid, const char* pass) {
-  s_evtGotIp = false;
-  s_evtStaDiscon = false;
-  strncpy(s_ssid, ssid, sizeof(s_ssid) - 1); s_ssid[sizeof(s_ssid) - 1] = '\0';
-  s_ip[0] = '\0';
-  s_mode = Mode::CONNECTING;
-  WiFi.mode(WIFI_STA);
-  WiFi.begin(ssid, pass);
-  pushLink();  // report CONNECTING (no IP yet)
+// ---- The owner's requests ---------------------------------------------------------------------
+class WifiNetControl final : public ports::INetControl {
+ public:
+  bool request(const app::NetRequest& r) override;
+};
+
+// Manager task. Never blocks: forget into its own slot (no busy flag, it preempts); any other
+// request takes the busy flag with one exchange, then one short critical section copies it.
+bool WifiNetControl::request(const app::NetRequest& r) {
+  if (r.kind == app::NetRequest::Kind::Forget) {
+    portENTER_CRITICAL(&s_mb_mux);
+    s_mb_forget = 1;
+    s_mb_forget_seq = r.seq;
+    portEXIT_CRITICAL(&s_mb_mux);
+    return true;
+  }
+  if (!netBusyTryAcquire()) return false;
+  portENTER_CRITICAL(&s_mb_mux);
+  s_mb = r;
+  s_mb_full = 1;
+  portEXIT_CRITICAL(&s_mb_mux);
+  return true;
 }
 
-// Promote a successful STA join: capture IP, start mDNS, push link.
-void onStaGotIp() {
-  const IPAddress ip = WiFi.localIP();
-  snprintf(s_ip, sizeof(s_ip), "%u.%u.%u.%u", ip[0], ip[1], ip[2], ip[3]);
-  // SSID() reflects the joined network.
-  const String ssid = WiFi.SSID();
-  strncpy(s_ssid, ssid.c_str(), sizeof(s_ssid) - 1);
-  s_ssid[sizeof(s_ssid) - 1] = '\0';
-  s_mode = Mode::STA;
-  startMdns();  // STA IP now exists
-  pushLink();
+WifiNetControl s_net_control;
+
+// Wifi task: the waiting request first (its seq is older), then a forget.
+void takeRequests() {
+  app::NetRequest req;
+  bool have = false;
+  uint8_t forget = 0, forget_seq = 0;
+  portENTER_CRITICAL(&s_mb_mux);
+  if (s_mb_full) { req = s_mb; s_mb_full = 0; have = true; }
+  forget = s_mb_forget;
+  forget_seq = s_mb_forget_seq;
+  s_mb_forget = 0;
+  portEXIT_CRITICAL(&s_mb_mux);
+  if (have) {
+    app::secureZero(&s_mb, sizeof s_mb);   // the busy flag is held: no writer until its release
+    copyText(s_pend_ssid, sizeof s_pend_ssid, req.ssid);
+    copyText(s_pend_pass, sizeof s_pend_pass, req.pass);
+    app::NetEvent e = event(app::NetEv::Request);
+    e.kind = req.kind;
+    e.seq = req.seq;
+    app::secureZero(&req, sizeof req);
+    step(e, true);
+  }
+  if (forget) {
+    app::NetEvent e = event(app::NetEv::Request);
+    e.kind = app::NetRequest::Kind::Forget;
+    e.seq = forget_seq;
+    step(e, false);
+  }
 }
 
 // ---------------------------------------------------------------------------
 // Link/query frame handlers (NOT queued — handled inside wifi_link).
 // ---------------------------------------------------------------------------
 void handleScan() {
-  const int16_t n = WiFi.scanNetworks();  // blocking, but only on explicit req
-  // Build incrementally; one scanRes line. Cap to keep within s_tel-ish size.
-  // We stream into a heap-free static buffer via chunked writes.
-  socketEmit("{\"t\":\"scanRes\",\"nets\":[");
-  for (int16_t i = 0; i < n; ++i) {
-    char row[160];
-    String ssid = WiFi.SSID(i);
-    // Escape minimal: SSIDs rarely contain quotes; replace any '"' with ' '.
-    char ss[40]; size_t k = 0;
-    for (const char* c = ssid.c_str(); *c && k + 1 < sizeof(ss); ++c) {
-      ss[k++] = (*c == '"' || *c == '\\') ? ' ' : *c;
-    }
-    ss[k] = '\0';
-    snprintf(row, sizeof(row),
-             "%s{\"ssid\":\"%s\",\"rssi\":%d,\"sec\":%d,\"ch\":%d}",
-             (i == 0) ? "" : ",",
-             ss, (int)WiFi.RSSI(i),
-             (int)WiFi.encryptionType(i), (int)WiFi.channel(i));
-    socketEmit(row);
-  }
-  socketEmit("]}\n");
-  WiFi.scanDelete();
+  if (!netBusyTryAcquire()) { socketEmit(kAckBusy); return; }
+  s_frame_scan = true;
+  s_frame_answered = false;
+  step(event(app::NetEv::ScanFrame), true);
 }
 
+// Try-then-commit (D-W22): the ack means "accepted" and is sent at once, as today; the
+// credentials are stored only when the join has an address.
 void handleProvision(const char* line) {
-  char ssid[WifiCreds::SSID_BUFLEN] = {0};
-  char pass[WifiCreds::PASS_BUFLEN] = {0};
-  if (!jsonGetStr(line, "ssid", ssid, sizeof(ssid)) || ssid[0] == '\0') {
-    socketEmit("{\"t\":\"ack\",\"ok\":false,\"err\":\"bad ssid\"}\n");
-    return;
+  char ssid[app::kSsidBufLen] = {0};
+  char key[app::kPassBufLen] = {0};
+  const bool named = jsonGetStr(line, "ssid", ssid, sizeof ssid) && app::netSsidValid(ssid);
+  jsonGetStr(line, "pass", key, sizeof key);   // may be empty (open network)
+  if (!named) {
+    socketEmit(kAckBadSsid);
+  } else if (!netBusyTryAcquire()) {
+    socketEmit(kAckBusy);
+  } else {
+    memcpy(s_pend_ssid, ssid, sizeof s_pend_ssid);
+    memcpy(s_pend_pass, key, sizeof s_pend_pass);
+    socketEmit(kAckOk);
+    step(event(app::NetEv::Provision), true);
   }
-  jsonGetStr(line, "pass", pass, sizeof(pass));  // pass may be empty (open AP)
-
-  // Persist, then ACK IMMEDIATELY (do NOT wait for the join). The SoftAP
-  // socket is EXPECTED to drop once we WiFi.begin(STA) — plan §2.4.
-  const bool saved = WifiCreds::save(ssid, pass);
-  socketEmit(saved ? "{\"t\":\"ack\",\"ok\":true}\n"
-                   : "{\"t\":\"ack\",\"ok\":false,\"err\":\"nvs\"}\n");
-  if (!saved) return;
-
-  // Switch to STA. The AP client socket will likely die here — that is normal.
-  beginStaJoin(ssid, pass);
+  app::secureZero(key, sizeof key);
+  app::secureZero(ssid, sizeof ssid);
 }
 
+// Never answers busy; forget preempts (plan 20 §21.2 rule 11). The machine reboots the board.
 void handleForget() {
-  WifiCreds::clear();
-  socketEmit("{\"t\":\"ack\",\"ok\":true}\n");
-  // Give the ACK a moment to flush, then reboot to SoftAP (plan §2.4 step 7).
-  vTaskDelay(pdMS_TO_TICKS(150));
-  ESP.restart();
+  socketEmit(kAckOk);
+  step(event(app::NetEv::ForgetFrame), false);
 }
 
 void handleHello() {
   // hello -> reply link + a fresh telemetry frame + full catalog.
-  emitLinkFrame();
+  emitLinkNow();
   // telemetry is pushed by the periodic path; emit one now for immediacy.
   wifiLinkEmitTelemetryNow();
   cmd_emit_catalog(socketEmit);
@@ -390,6 +906,7 @@ void buildAndSendTelemetry() {
 // ---------------------------------------------------------------------------
 // Inbound byte pump: drain available bytes, assemble lines into s_line, and
 // dispatch on '\n'. Non-blocking; processes whatever is buffered this tick.
+// A line may hold a provision password: the buffer is wiped after every line.
 // ---------------------------------------------------------------------------
 void pumpInbound() {
   if (!(s_client && s_client.connected())) { s_lineLen = 0; return; }
@@ -406,6 +923,7 @@ void pumpInbound() {
           cmd_dispatch(s_line, socketEmit);
         }
       }
+      app::secureZero(s_line, sizeof s_line);
       s_lineLen = 0;
       continue;
     }
@@ -413,6 +931,7 @@ void pumpInbound() {
       s_line[s_lineLen++] = c;
     } else {
       // Overlong line — reset to avoid wedging on a garbage stream.
+      app::secureZero(s_line, sizeof s_line);
       s_lineLen = 0;
     }
   }
@@ -430,7 +949,7 @@ void acceptClient() {
       s_client.setNoDelay(true);
       s_lineLen = 0;
       // Greet the new client with the current link state.
-      emitLinkFrame();
+      emitLinkNow();
     }
   }
   // Reap a dead client.
@@ -440,66 +959,120 @@ void acceptClient() {
 }
 
 // ---------------------------------------------------------------------------
+// Housekeeping of the loop: SoftAP stations and link clients through it (ApClients, R3-14), the
+// mem: line every 10 s while it is wanted (plan 20 §21.4), dropped event records, and the
+// countdown of the next search in the bus.
+// ---------------------------------------------------------------------------
+void pollClients(uint32_t now) {
+  if ((uint32_t)(now - s_last_poll) < kClientPollMs) return;
+  s_last_poll = now;
+  const bool tcp = s_client && s_client.connected();
+  const uint8_t st = s_fsm.ap_on ? WiFi.softAPgetStationNum() : 0;
+  const uint8_t link = (tcp && s_fsm.ap_on && s_client.localIP() == WiFi.softAPIP()) ? 1 : 0;
+  if (tcp != s_client_was) {
+    s_client_was = tcp;
+    memLine("client");
+  }
+  if (st == s_stations && link == s_link_clients) return;
+  const bool stations_changed = st != s_stations;
+  s_stations = st;
+  s_link_clients = link;
+  app::NetEvent e = event(app::NetEv::ApClients);
+  e.stations = st;
+  e.link = link;
+  const uint32_t a = step(e, false);
+  if (stations_changed) memLine("client");
+  if ((a & app::kActReport) == 0) report(false);   // the client count on the page
+}
+
+void housekeeping(uint32_t now) {
+  pollClients(now);
+  const app::LinkMode m = s_fsm.mode;
+  const bool wanted = s_client_was || m == app::LinkMode::Fallback || m == app::LinkMode::Connecting ||
+                      m == app::LinkMode::Disconnected || now < kMemBootWindowMs;
+  if (wanted && (uint32_t)(now - s_last_mem) >= kMemPeriodMs) memLine("tick");
+  const uint32_t dropped = s_evq_dropped + s_defer_dropped;
+  if (dropped != s_evq_printed) {
+    s_evq_printed = dropped;
+    Serial.printf("[wifi_link] evq: t=%lu dropped=%lu\n", (unsigned long)now, (unsigned long)dropped);
+  }
+  if (m == app::LinkMode::Fallback && (uint32_t)(now - s_last_refresh) >= kRetryRefreshMs) {
+    s_last_refresh = now;
+    app::LinkReport r;
+    buildReport(&r);
+    const bool changed = r.retry_s != s_reported_retry;
+    app::secureZero(&r, sizeof r);
+    if (changed) report(false);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// The SoftAP SSID stays "SignalGen-XXXX" from the efuse MAC (plan 20 §6.10 item 1).
+// ---------------------------------------------------------------------------
+void apSsidFromMac() {
+  uint8_t mac[6] = {0};
+  esp_read_mac(mac, ESP_MAC_WIFI_STA);
+  snprintf(s_ap_ssid, sizeof s_ap_ssid, "SignalGen-%02X%02X", mac[4], mac[5]);
+}
+
+// Starts the radio in the mode of the boot (station when credentials are stored, else SoftAP)
+// and loads or makes the SoftAP password. False: no radio, no password, no SoftAP (RadioFailed).
+bool radioStart(bool has_creds) {
+  if (!WiFi.mode(has_creds ? WIFI_STA : WIFI_AP)) {
+    Serial.print("[wifi_link] wifi start failed\n");
+    return false;
+  }
+  if (WifiCreds::loadApPass(s_appw, sizeof s_appw)) {
+    s_appw_saved = 1;
+    Serial.print("[wifi_link] appw: loaded\n");
+    return true;
+  }
+  char fresh[app::kPassBufLen] = {0};
+  const bool made = makeApPass(WiFi.getMode(), fresh);
+  if (made) Serial.print("[wifi_link] appw: generated\n");
+  if (made) applyApPass(fresh);
+  app::secureZero(fresh, sizeof fresh);
+  if (!made) Serial.print("[wifi_link] wifi start failed\n");
+  return made;
+}
+
+// ---------------------------------------------------------------------------
 // The task body.
 // ---------------------------------------------------------------------------
 [[noreturn]] void wifiLinkTask(void* /*arg*/) {
   // Event handler must be registered before any WiFi.begin/softAP.
   WiFi.onEvent(onWifiEvent);
-  WiFi.persistent(false);   // we manage creds in our own NVS namespace
+  WiFi.persistent(false);         // we manage creds in our own NVS namespace
+  WiFi.setAutoReconnect(false);   // NetFsm owns every attempt (plan 20 §21.3 rule 1, R3-1)
+  app::netFsmInit(&s_fsm);
+  apSsidFromMac();
 
-  // ---- Bring-up: STA-with-timeout from stored creds, else SoftAP ----
-  char ssid[WifiCreds::SSID_BUFLEN] = {0};
-  char pass[WifiCreds::PASS_BUFLEN] = {0};
-  bool started = false;
-  bool staAttempted = false;
+  char key[app::kPassBufLen];
+  const bool has_creds = WifiCreds::load(s_sta_ssid, sizeof s_sta_ssid, key, sizeof key);
+  app::secureZero(key, sizeof key);
 
-  if (WifiCreds::load(ssid, sizeof(ssid), pass, sizeof(pass))) {
-    staAttempted = true;
-    beginStaJoin(ssid, pass);
-    const uint32_t t0 = millis();
-    while (millis() - t0 < kStaJoinMs) {
-      if (s_evtGotIp)     { onStaGotIp(); started = true; break; }
-      if (s_evtStaDiscon) { break; }   // failed early — fall back
-      vTaskDelay(pdMS_TO_TICKS(50));
-    }
-  }
-  if (!started) {
-    // Only tear down a half-open STA if we actually attempted one — calling
-    // WiFi.disconnect() before any WiFi.mode()/begin() errors with
-    // ESP_ERR_WIFI_NOT_INIT (harmless, but noisy). startSoftAp() sets the mode.
-    if (staAttempted) WiFi.disconnect(true);
-    startSoftAp();
+  if (!radioStart(has_creds)) {
+    step(event(app::NetEv::RadioFailed), false);   // Unavailable, reported (plan 20 §21.2 rule 12)
+    vTaskDelete(nullptr);
   }
 
-  // ---- Server up ----
   s_server.begin();
   s_server.setNoDelay(true);
 
+  app::NetEvent boot = event(app::NetEv::Boot);
+  boot.has_creds = has_creds ? 1 : 0;
+  step(boot, false);
+
   uint32_t lastTel = millis();
-
   for (;;) {
-    // Handle late STA events (e.g. provisioning join completing after ACK, or
-    // a roaming disconnect). GOT_IP after provisioning re-advertises mDNS.
-    if (s_evtGotIp) {
-      s_evtGotIp = false;
-      onStaGotIp();
-    }
-    if (s_evtStaDiscon) {
-      s_evtStaDiscon = false;
-      if (s_mode == Mode::STA || s_mode == Mode::CONNECTING) {
-        // Lost / failed STA. Report; the framework auto-reconnects for STA,
-        // but if creds are gone we stay disconnected. Keep serving on whatever
-        // interface remains; do NOT tear down the server.
-        s_mode = Mode::DISCONNECTED;
-        s_ip[0] = '\0';
-        pushLink();
-      }
-    }
-
+    takeRequests();
+    drainEvents();
+    step(event(app::NetEv::Tick), false);
     acceptClient();
     pumpInbound();
 
     const uint32_t now = millis();
+    housekeeping(now);
     if (now - lastTel >= kTelPeriodMs) {
       lastTel = now;
       buildAndSendTelemetry();
@@ -516,18 +1089,22 @@ void wifiLinkEmitTelemetryNow() {
   buildAndSendTelemetry();
 }
 
-// ---------------------------------------------------------------------------
-// Public init: copy hooks, spawn the task on Core 0 prio 1.
-// ---------------------------------------------------------------------------
-void wifiLinkInit(const WifiLinkTelemetry* hooks) {
-  if (hooks) s_hooks = *hooks;
+ports::INetControl* wifiLinkNetControl() { return &s_net_control; }
 
-  xTaskCreatePinnedToCore(
+// ---------------------------------------------------------------------------
+// Public init: copy hooks, create the event queue, spawn the task on Core 0 prio 1.
+// ---------------------------------------------------------------------------
+bool wifiLinkInit(const WifiLinkTelemetry* hooks) {
+  if (hooks) s_hooks = *hooks;
+  if (s_evq == nullptr) s_evq = xQueueCreate(kEvqDepth, sizeof(EvRec));
+  if (s_evq == nullptr) return false;
+  const BaseType_t ok = xTaskCreatePinnedToCore(
       wifiLinkTask,
       "wifi_link",
-      8192,                      // stack: WiFi/mDNS/snprintf headroom
+      kTaskStackBytes,           // stack: WiFi/mDNS/snprintf headroom
       nullptr,
       tskIDLE_PRIORITY + 1,      // prio 1 (below LVGL), plan §2.1
       nullptr,
       0);                        // Core 0 (never Core 1)
+  return ok == pdPASS;
 }

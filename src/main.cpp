@@ -85,6 +85,7 @@ static const app::ExecPorts gPorts = {
   app::UiSink{nullptr, uiRpm, uiPattern, uiRunning, uiInverted, uiChannels, uiError, uiSaved},
   app_exec::execLogOps(&gLog),
   exec_ports_esp::diagOps(),
+  exec_ports_esp::netOps(wifiLinkNetControl()),   // cycle 20: always bound (plan 20 §6.10 item 6)
 };
 
 // ---- manager task (core 1) --------------------------------------------------------------------
@@ -113,6 +114,21 @@ static void wlOnLink(const char* ip, const char* ssid, const char* mode) {
   ui_update_link(ip, ssid, mode);
 }
 static WifiLinkTelemetry gWifiHooks;   // filled once in setup(), read by the wifi_link task
+
+// Cycle 20 (plan 20 §21.4, A-R4-5): the manager task's stack mark for the wifi_link mem: line.
+// s_manager is written once in setup() before wifiLinkInit; read by the wifi_link task.
+static TaskHandle_t s_manager = nullptr;
+static uint32_t mgrStackFree() {
+  return s_manager != nullptr ? (uint32_t)uxTaskGetStackHighWaterMark(s_manager) : 0u;
+}
+
+// WiFi was not started (plan 20 §6.10 item 6, F3): the owner then answers every Net* command with
+// Unsupported without calling NetOps.request, and the WIFI page says so.
+static void reportWifiUnavailable() {
+  app::LinkReport off{};
+  off.mode = app::LinkMode::Unavailable;
+  app_bus::reportLink(off);
+}
 
 // ---- UI wiring (cycle 16, plan 16 D5, §6.7) ---------------------------------------------------
 // The pending-notification lock of the UI: a short critical section around the record that
@@ -251,12 +267,21 @@ void setup() {
   // internal heap left is at the level that aborted once WiFi started (F24), so the WiFi link is
   // not started; display, touch, generator, serial CLI and storage run as usual. The two lines in
   // the else branch keep their original indentation (no line of c19-base is removed, row U0.5).
+  // Cycle 20: both branches without a WiFi task report LinkMode::Unavailable (rows W.9, m5).
+  s_manager = manager;
   if (sg_lv_pool_where() == 2) {
     genLog(&gLog, "[boot] wifi:    skipped: LVGL pool is in internal RAM (PSRAM missing or short)\n");
     ui_show_error("No PSRAM: WiFi off");
+    app::LinkReport off{};
+    off.mode = app::LinkMode::Unavailable;
+    app_bus::reportLink(off);
   } else {
   gWifiHooks = app_exec::telHooks(wlOnLink);
-  wifiLinkInit(&gWifiHooks);
+  gWifiHooks.mgrStackFree = mgrStackFree;
+  if (!wifiLinkInit(&gWifiHooks)) {
+    genLog(&gLog, "[boot] wifi:    not started: queue or task could not be created\n");
+    reportWifiUnavailable();
+  }
   }
 
   // The UI's first values: the executor's state after the boot block, and the engine's mask.
