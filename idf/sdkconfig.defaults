@@ -1,0 +1,41 @@
+# idf/sdkconfig.defaults - board-independent settings (plan 21 §6.2). Every symbol was checked
+# against the Kconfig files of ESP-IDF v6.0.2 or of the pinned component; the generated
+# idf/build/<board>/sdkconfig is the proof (row D.2).
+
+# FreeRTOS tick 1 kHz (freertos/Kconfig), as the S3 image.
+CONFIG_FREERTOS_HZ=1000
+
+# Main task = Arduino setup()/loop() twin: core 1, 16 KiB (esp_system/Kconfig; D8).
+CONFIG_ESP_MAIN_TASK_STACK_SIZE=16384
+CONFIG_ESP_MAIN_TASK_AFFINITY_CPU1=y
+
+# -O2, as the spike (D19).
+CONFIG_COMPILER_OPTIMIZATION_PERF=y
+
+# Cache-safe timer ISR (D12, F9) and the IRAM placement the pulse engine and console rely on.
+CONFIG_GPTIMER_ISR_CACHE_SAFE=y
+CONFIG_GPIO_CTRL_FUNC_IN_IRAM=y
+CONFIG_UART_ISR_IN_IRAM=y
+
+# LVGL: no example sources (lv_conf.h decides the rest, D5).
+CONFIG_LV_BUILD_EXAMPLES=n
+
+CONFIG_LOG_DEFAULT_LEVEL_WARN=y
+
+# Console UART at 921,600 baud (D13; esp_stdio/Kconfig).
+CONFIG_ESP_CONSOLE_UART_BAUDRATE=921600
+
+# The board's sdkconfig.defaults.board names the table file.
+CONFIG_PARTITION_TABLE_CUSTOM=y
+
+# LittleFS (joltwallet/littlefs): the S3's build values (F16).
+CONFIG_LITTLEFS_OBJ_NAME_LEN=64
+CONFIG_LITTLEFS_READ_SIZE=128
+CONFIG_LITTLEFS_WRITE_SIZE=128
+CONFIG_LITTLEFS_LOOKAHEAD_SIZE=128
+CONFIG_LITTLEFS_CACHE_SIZE=512
+CONFIG_LITTLEFS_BLOCK_CYCLES=512
+CONFIG_LITTLEFS_PAGE_SIZE=256
+CONFIG_LITTLEFS_USE_MTIME=y
+CONFIG_LITTLEFS_MTIME_USE_SECONDS=y
+CONFIG_LITTLEFS_MALLOC_STRATEGY_DEFAULT=y

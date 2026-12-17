@@ -1,0 +1,9 @@
+menu "Signal generator"
+
+    config SG_BENCH
+        bool "Bench image ([bench] lines, pin read-back, interrupt map, rotation toggle)"
+        default n
+        help
+            Plan 21 D18. The hand-over image is built without it.
+
+endmenu

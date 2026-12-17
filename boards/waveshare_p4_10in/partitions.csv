@@ -1,0 +1,12 @@
+# boards/waveshare_p4_10in/partitions.csv - plan 21 D14 (32 MB flash). Names equal the S3's table
+# (partitions_signalgen.csv), so the storage code is the same. 0xE000-0xFFFF stays clear (master
+# plan §2). 0xC10000-0x1FFFFFF is not allocated.
+#
+#   nvs      20 KiB  0x9000   + 0x5000
+#   app0      8 MiB  0x10000  + 0x800000   factory
+#   spiffs    4 MiB  0x810000 + 0x400000   LittleFS (pack store)
+#
+# Name,     Type, SubType, Offset,    Size,       Flags
+nvs,        data, nvs,     0x9000,    0x5000,
+app0,       app,  factory, 0x10000,   0x800000,
+spiffs,     data, spiffs,  0x810000,  0x400000,

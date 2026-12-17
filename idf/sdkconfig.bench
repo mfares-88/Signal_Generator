@@ -1,0 +1,2 @@
+# idf/sdkconfig.bench - the bench image (plan 21 D18): build_board.sh <board> bench.
+CONFIG_SG_BENCH=y

@@ -1,0 +1,34 @@
+menu "Board: Waveshare ESP32-P4 10.1in"
+
+    config SG_BOARD_HAS_FS
+        bool "The board has a LittleFS partition (pack store)"
+        default y
+        help
+            Plan 21 §6.2: gives SIGGEN_USE_LITTLEFS=1 to lib/link_fw/store_fw.cpp. Off = cut C-FS.
+
+    choice SG_ROTATION_DEFAULT_CHOICE
+        prompt "Landscape direction when NVS board/rot is not set"
+        default SG_ROTATION_DEFAULT_90
+        help
+            Plan 21 D9, Q3: 90 (the spike's, kept by the user). 270 = the other long edge up.
+
+        config SG_ROTATION_DEFAULT_90
+            bool "90"
+        config SG_ROTATION_DEFAULT_270
+            bool "270"
+    endchoice
+
+    config SG_ROTATION_DEFAULT
+        int
+        default 90 if SG_ROTATION_DEFAULT_90
+        default 270 if SG_ROTATION_DEFAULT_270
+
+    config SG_FAULT_DRAW_LINES
+        int "Fault build only: LVGL draw-buffer lines (0 = normal, 32)"
+        default 0
+        range 0 800
+        help
+            Plan 21 §6.3 step 4, row B-P4.F. Above 0 replaces the 32 lines so that the pre-flight
+            cannot fit. Never set in the hand-over image.
+
+endmenu

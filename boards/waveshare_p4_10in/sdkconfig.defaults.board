@@ -1,0 +1,25 @@
+# boards/waveshare_p4_10in/sdkconfig.defaults.board - Waveshare ESP32-P4-WIFI6-Touch-LCD-10.1,
+# chip rev v1.3 (plan 21 §6.2). Symbols checked against ESP-IDF v6.0.2 Kconfig files.
+CONFIG_IDF_TARGET="esp32p4"
+
+# Silicon group below v3.0 (generated: ESP_REV_MIN_FULL=100, ESP_REV_MAX_FULL=199).
+CONFIG_ESP32P4_SELECTS_REV_LESS_V3=y
+CONFIG_ESP32P4_REV_MIN_100=y
+
+CONFIG_ESPTOOLPY_FLASHSIZE_32MB=y
+
+# In-package PSRAM, hex mode, 200 MHz. Never set here: SPIRAM_ALLOW_BSS_SEG_EXTERNAL_MEMORY,
+# SPIRAM_XIP_FROM_PSRAM (I9).
+CONFIG_SPIRAM=y
+CONFIG_SPIRAM_MODE_HEX=y
+CONFIG_SPIRAM_SPEED_200M=y
+
+# Console on UART0 = the board's USB-UART bridge (CH343). Plan 21 §6.2 names ESP_CONSOLE_UART_DEFAULT,
+# but under it esp_stdio/Kconfig:150-155 hides ESP_CONSOLE_UART_BAUDRATE (fixed 115200); the 921,600 of D13
+# needs the custom channel. UART0, and the TX/RX pins left at the Kconfig defaults of the ESP32-P4
+# (esp_stdio/Kconfig ESP_CONSOLE_UART_TX_GPIO / RX_GPIO, = UART0's IOMUX pins of F17). Recorded deviation.
+CONFIG_ESP_CONSOLE_UART_CUSTOM=y
+CONFIG_ESP_CONSOLE_UART_CUSTOM_NUM_0=y
+
+# Partition table (D14), relative to the project directory idf/.
+CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="../boards/waveshare_p4_10in/partitions.csv"

@@ -1,0 +1,3 @@
+lib/app_exec/StoredDir.cpp|-Wstringop-truncation|1
+lib/storage/NvsStore.cpp|-Wformat-truncation|2
+lib/storage/NvsStore.cpp|-Wunused-function|1

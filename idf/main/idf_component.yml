@@ -1,0 +1,11 @@
+## idf/main - the composition root (plan 21 §6.2). Exact pins only (esp-idf-rules); the resolved
+## set is committed in ../dependencies.lock.
+## joltwallet/littlefs is a community component; reason: it is the file system the S3 data format
+## already uses (master plan §4.2). The display components are declared by the board component.
+dependencies:
+  idf:
+    version: "==6.0.2"
+  lvgl/lvgl:
+    version: "==9.2.2"
+  joltwallet/littlefs:
+    version: "==1.23.4"

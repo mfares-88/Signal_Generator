@@ -1,0 +1,16 @@
+## boards/waveshare_p4_10in - display, touch and LVGL port of the Waveshare
+## ESP32-P4-WIFI6-Touch-LCD-10.1 (plan 21 §6.2, D6). Exact pins, the spike's set
+## (spikes/idf_p4_waveshare10/main/idf_component.yml; esp_lvgl_port ==2.7.2 for the reason given there).
+dependencies:
+  idf:
+    version: "==6.0.2"
+  lvgl/lvgl:
+    version: "==9.2.2"
+  espressif/esp_lvgl_port:
+    version: "==2.7.2"
+  espressif/esp_lcd_jd9365:
+    version: "==2.0.2"
+  espressif/esp_lcd_touch:
+    version: "==1.2.1"
+  espressif/esp_lcd_touch_gt911:
+    version: "==1.2.2"

@@ -23,3 +23,9 @@ spikes/*/managed_components/
 spikes/*/sdkconfig
 spikes/*/sdkconfig.old
 spikes/.out/
+
+# ESP-IDF project of cycle 21 (plan 21 §6.2): per-board build trees and downloaded components
+idf/build/
+idf/managed_components/
+idf/sdkconfig
+idf/sdkconfig.old
