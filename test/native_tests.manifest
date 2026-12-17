@@ -54,3 +54,8 @@ test_app_executor_diff  | -O1 -g -fsanitize=address,undefined -fno-sanitize-reco
 test_app_stored         | -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -Icore -Itest | test/test_app_stored.cpp core/app_core/Stored.cpp
 # cycle 17 (G2)
 test_exec_stored        | -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -Icore -Iports -Ilib/app_exec | test/test_exec_stored.cpp lib/app_exec/StoredDir.cpp core/app_core/Stored.cpp
+# cycle 17 (G3)
+test_ui_metrics         | -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -Wframe-larger-than=512 -Werror=frame-larger-than=512 -Icore -Iports -Ilib/ui_model -Itest | test/test_ui_metrics.cpp lib/ui_model/Metrics.cpp core/app_core/UiPolicy.cpp boards/jc4827w543/board_jc4827w543.cpp
+test_ui_numentry        | -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -Wframe-larger-than=512 -Werror=frame-larger-than=512 -Ilib/ui_model -Itest | test/test_ui_numentry.cpp lib/ui_model/NumEntry.cpp
+test_ui_picker          | -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -Wframe-larger-than=512 -Werror=frame-larger-than=512 -Icore -Ilib/ui_model -Ilib/patterns -Ilib/ckp_gen -Itest | test/test_ui_picker.cpp lib/ui_model/PickerModel.cpp lib/patterns/PatternLibrary.cpp
+test_ui_stepper         | -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -Wframe-larger-than=512 -Werror=frame-larger-than=512 -Ilib/ui_model -Itest | test/test_ui_stepper.cpp lib/ui_model/Stepper.cpp
