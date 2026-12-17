@@ -1,0 +1,12 @@
+P1 O.1 count=1: _1.Plans/19 plan file (architect ruling P.7-R1 committed in the same commit by the orchestrator); not an agent territory breach.
+B-PRE.1 PASS: captures/cycle19/s3-cycle-start-4MB.bin 4,194,304 B sha256 70430d20064eb3668b228e187309bc3ffb41dff7d2b9da3aa117252ae79f199b (git-ignored), read --after no-reset, S3 on c17-G9 firmware.
+B-PRE.2 PARTIAL: [NVS] loaded key='four_minus_one_with_cam' rpm=1000 inv=0x01 sweep=(600,6000,m=0,2000000); STAT run=1 base=1000 stk=7052. Plan deviation: no serial verb lists saved/stored entries (LIST = built-ins only; NDJSON {"t":"list"} has no serial reply, WiFi only, wifi_link.cpp:350). Saved/stored lists are covered by the 4 MB byte backup, not by a list log.
+B-P4.1 PASS: ESP32-P4 revision v1.3 (C19-B-P4.1-chip-id.log). B-P4.2 PASS: backup sha256 OK.
+B-P4.3 FAIL (first flash c19-P2): reset loop; "Not enough memory for LVGL buffer (rotation buffer)"; swap_xy not supported; dma2d writeback failed. Routed to platform-esp (P2 fix round, P4-only hardware permission).
+B-P4.3 PASS after P2 fix (c19-P2fix): one boot, display/touch/bl ok, 0 E lines (orchestrator capture C19-B-P4.3-serial-orch.log). B-P4.4 PASS: 3 configurations recorded.
+B-S3.0 PASS (last bench_s01 run had green restore, cycle 17; B-PRE.2 settings equal).
+B-S3.1 PASS: s3-pre-spike-20261217T103024Z 4 MB sha256 655b0ec3...c1d, nvs 28,672 B, fs 1,048,576 B, both equal to the 4 MB image; spike written.
+B-S3.2 PASS (after RTS reset; opening USB-Serial-JTAG does not reset under IDF): one boot, SPIKE display=ok touch=ok bl=on, psram=8388608, GT911 ID 911. B-S3.3: HEAP internal_free=181531; ROT partial rot0 fps_x10=285.
+B-S3.4 PASS: REGIONS nvs=same fs=same.
+B-S3.5 FAIL: main firmware c19-R3a (U0+R1+R3a) boot-loops: abort() in newlib lock_init_generic (mutex alloc failed) from wifi_link startMdns -> mdns_service_add, ~1.6 s after boot; free_internal at boot 181,356 (c17-G9: 214,172). Settings loaded intact every boot. Cause: U0 +32 KiB internal pool starves WiFi/mDNS (D1 risk). B-U0.2 threshold (>=176,000) was too loose. Per plan: D1b ruling triggered.
+Recovery: c17-G9 rebuilt in clean worktree and uploaded; one boot, NVS key four_minus_one_with_cam rpm=1000 inv=0x01 sweep=(600,6000,m=0,2000000), STAT run=1 stk=7052, SoftAP up.

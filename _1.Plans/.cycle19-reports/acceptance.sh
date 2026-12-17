@@ -76,6 +76,15 @@ RE_OK_IDF='^spikes/[^/:]+/CMakeLists\.txt:[0-9]+:include\(\$ENV\{IDF_PATH\}/tool
 RE_BUILDESC_OK="$RE_OK_CSV|$RE_OK_IDF"
 # Gate file lists (plan 7), for row O.1.
 OK_U0='^include/lv_conf\.h$'
+# Ruling D1b-R1 (plan 19 section 17): the pool moves to PSRAM; gate U0b owns these four files.
+OK_U0B='^(include/lv_conf\.h|include/lv_pool_alloc\.h|src/lv_pool_alloc\.cpp|src/main\.cpp)$'
+RE_POOLGUARD='^[[:space:]]*#[[:space:]]*ifdef[[:space:]]+BOARD_HAS_PSRAM\b'
+RE_POOLDEF='^[[:space:]]*#[[:space:]]*define[[:space:]]+LV_MEM_POOL_(INCLUDE[[:space:]]+"lv_pool_alloc\.h"|ALLOC[[:space:]]+sg_lv_pool_alloc)[[:space:]]*(/\*.*)?$'
+RE_POOLUNDEF='^[[:space:]]*#[[:space:]]*undef[[:space:]]+LV_MEM_POOL_(INCLUDE|ALLOC)\b'
+POOL_H=include/lv_pool_alloc.h
+POOL_CPP=src/lv_pool_alloc.cpp
+ELF=.pio/build/esp32-s3-n4r8/firmware.elf
+export PATH="$HOME/.platformio/packages/toolchain-xtensa-esp-elf/bin:$PATH"
 OK_UI='^(lib/ui_lvgl/(ui_widgets\.cpp|ui_internal\.h|ui_keypad\.cpp|ui_picker\.cpp|screens_base/screen_(sweep|home|wave)\.cpp)|sim/lvgl/(scenarios/[^/]+|scenarios\.h|audit_baseline\.txt|harness\.(h|cpp)|fake_bus\.(h|cpp))|boards/host_sim/[^/]+)$'
 OK_R3A='^(lib/ui_model/Wave(Measure|Raster)\.(h|cpp)|test/test_ui_wave_(measure|raster)\.cpp|test/reference/frozen19/.+|test/native_tests\.manifest)$'
 OK_P='^(spikes/.+|\.gitignore)$'
@@ -109,6 +118,12 @@ print("fit=" + ("ok" if not bad else "BAD " + ",".join(sorted(bad))))'
 flash_report() { # <prefix> <flasher_args.json> <offset:end,...>
   if [ -f "$2" ]; then python3 -I -c "$PY_FLASH" "$2" "$3" 2>/dev/null | sed "s/^/$1_/" || echo "$1_offsets=PARSE-ERROR"
   else echo "$1_offsets=NO-ARTIFACT"; echo "$1_fit=NO-ARTIFACT"; fi; }
+pp() { # <header> [cpp flags]: what the pool macros expand to in that configuration (preprocessor only)
+  printf '#include "%s"\nPOOL_ALLOC=LV_MEM_POOL_ALLOC\nMEM_SIZE=LV_MEM_SIZE\nMEM_ADR=LV_MEM_ADR\n' "$1" |
+    gcc -E -P -x c -I. -Iinclude "${@:2}" - 2>/dev/null | grep -E '^(POOL_ALLOC|MEM_SIZE|MEM_ADR)=' | tr -s ' '; }
+pool_in_bss() { # bytes of the LVGL pool that the device build keeps as a static array
+  if [ "$(pp $CONF -DBOARD_HAS_PSRAM | awk -F= '$1=="POOL_ALLOC"{print $2}')" = sg_lv_pool_alloc ]; then echo 0
+  else grep -E '^[[:space:]]*#define[[:space:]]+LV_MEM_SIZE' $CONF | grep -oE '[0-9]+ \* 1024' | awk '{print $1*1024}'; fi; }
 field() { printf '%s\n' "$1" | tr ' ' '\n' | awk -F= -v k="$2" '$1==k{print $2; exit}'; }
 
 id=${1:-list}
@@ -123,17 +138,41 @@ case "$id" in
   # ---- build figures (after tools/run_pipeline.sh --firmware) ----
   SIZE) f="$OUT/firmware/esp32-s3-n4r8.size.txt"
         if [ -f "$f" ]; then grep -E '^(ram_used|flash_used|image_bytes|warnings)=' "$f"
-          pool=$(grep -E '^[[:space:]]*#define[[:space:]]+LV_MEM_SIZE' $CONF | grep -oE '[0-9]+ \* 1024' | awk '{print $1*1024}')
-          awk -F= -v p="${pool:-0}" '$1=="ram_used"{print "ram_delta=" $2-141472; print "pool_bytes=" p; print "ram_nonpool=" $2-p}
+          pool=$(pool_in_bss)
+          awk -F= -v p="${pool:-0}" '$1=="ram_used"{print "ram_delta=" $2-141472; print "pool_in_bss=" p; print "ram_nonpool=" $2-p}
                                      $1=="image_bytes"{print "image_delta=" $2-1621264}' "$f"
         else echo "NO-ARTIFACT $f"; fi ;;
 
   # ---- U0 ----
-  U0.1) # lv_conf.h: exactly one line differs from BASE, and it is the pool size
-        git diff "$BASE" --numstat -- $CONF | awk '{a+=$1; d+=$2} END{print "changed_lines=" (a>d?a:d)+0; print "added=" a+0; print "removed=" d+0}'
+  U0.1) # lv_conf.h against BASE: the pool size line, and (ruling D1b-R1) the PSRAM guard block: five added lines
+        git diff "$BASE" --numstat -- $CONF | awk '{a+=$1; d+=$2} END{print "added=" a+0; print "removed=" d+0}'
         grep -cE "$RE_MEMSIZE" $CONF | sed 's/^/mem_size_line=/'
         grep -cE '^[[:space:]]*#define[[:space:]]+LV_MEM_ADR[[:space:]]+0\b' $CONF | sed 's/^/mem_adr_zero=/'
-        grep -cE '^[[:space:]]*#[[:space:]]*define[[:space:]]+LV_MEM_POOL_(ALLOC|INCLUDE)\b' $CONF | sed 's/^/pool_alloc_defines=/' ;;
+        grep -cE "$RE_POOLGUARD" $CONF | sed 's/^/pool_guard_lines=/'
+        grep -cE "$RE_POOLDEF" $CONF | sed 's/^/pool_alloc_defines=/'
+        grep -cE "$RE_POOLUNDEF" $CONF | sed 's/^/pool_undef_lines=/'
+        g='^[[:space:]]*#[[:space:]]*(if|ifdef|ifndef|elif)\b.*(ESP_PLATFORM|ARDUINO|CONFIG_IDF|__XTENSA__|SIM|HOST)'
+        grep -cE "$g" $CONF | sed 's/^/other_platform_guards=/'
+        git show "$BASE:$CONF" | grep -cE "$g" | sed 's/^/other_platform_guards_base=/' ;;
+  U0.3) # after --firmware: the static pool array is gone from the image and the allocator is linked
+        if [ -f "$ELF" ]; then n=$(xtensa-esp-elf-nm "$ELF" 2>/dev/null)
+          printf '%s\n' "$n" | grep -c 'work_mem_int' | sed 's/^/work_mem_int_syms=/'
+          printf '%s\n' "$n" | grep -cE '[[:space:]]sg_lv_pool_alloc$' | sed 's/^/pool_alloc_syms=/'
+        else echo "NO-ARTIFACT $ELF"; fi ;;
+  U0.4) # the host simulator keeps the static array of the same size; the device configuration selects the allocator
+        pp $SIM/lv_conf_sim.h | sed 's/^/host_/'
+        pp $CONF -DBOARD_HAS_PSRAM | sed 's/^/device_/'
+        pp $CONF | sed 's/^/nopsram_/'
+        grep -rn 'BOARD_HAS_PSRAM' $SIM boards/host_sim test/native_tests.manifest 2>/dev/null | wc -l | sed 's/^/sim_psram_defines=/' ;;
+  U0.5) # the allocator files and the one boot line (gate U0b)
+        n=0; for f in $POOL_H $POOL_CPP; do [ -f "$f" ] && n=$((n+1)); done; echo "files=$n"
+        echo "header_extern_c=$(cat $POOL_H 2>/dev/null | grep -c 'extern "C"')"
+        echo "header_decl=$(cat $POOL_H 2>/dev/null | grep -cE 'void[[:space:]]*\*[[:space:]]*sg_lv_pool_alloc\(size_t')"
+        echo "spiram_calls=$(hits $POOL_CPP 'MALLOC_CAP_SPIRAM')"
+        echo "internal_fallback=$(hits $POOL_CPP 'MALLOC_CAP_INTERNAL')"
+        git diff "$BASE" --numstat -- src/main.cpp | awk '{a+=$1; d+=$2} END{print "main_added=" a+0; print "main_removed=" d+0}'
+        echo "boot_lvgl_lines=$(grep -c '\[boot\] lvgl:' src/main.cpp)"
+        echo "allocator_users=$(grep -rlE 'sg_lv_pool_(alloc|where|bytes)' src lib boards core ports 2>/dev/null | grep -vE '^(src/lv_pool_alloc\.cpp|src/main\.cpp)$' | wc -l)" ;;
   U0.2) f="$OUT/sim/summary.txt"
         if [ -f "$f" ]; then echo "status=$(kv "$f" status)"; echo "pool_peak_pct=$(kv "$f" pool_peak_pct)"; else echo "NO-ARTIFACT $f"; fi ;;
 
@@ -141,7 +180,8 @@ case "$id" in
   K.1) # locked areas (lv_conf.h is row U0.1)
        git diff "$BASE" --numstat -- partitions_signalgen.csv boards/esp32-s3-n4r8.json boards/jc4827w543 | count ;;
   K.2) # no contract, core, port, wiring, engine, storage, link, build or pipeline change; frozen references of earlier cycles
-       git diff "$BASE" --numstat -- core ports contracts src platformio.ini tools/run_pipeline.sh \
+       # (ruling D1b-R1: src/lv_pool_alloc.cpp and src/main.cpp belong to gate U0b; rows U0.5 and O.1 judge them)
+       git diff "$BASE" --numstat -- core ports contracts src ':(exclude)src/lv_pool_alloc.cpp' ':(exclude)src/main.cpp' platformio.ini tools/run_pipeline.sh \
          lib/app_exec lib/app_host lib/ckp_gen lib/ckp_capture lib/sweep lib/dsl lib/wifi_link lib/patterns lib/storage \
          $UI/serial_cli.cpp $UI/serial_cli.h $UI/Registry.cpp $UI/Registry.h $UI/ui_lvgl.h $UI/ui_shell.cpp \
          $UM/Metrics.h $UM/Metrics.cpp $UM/NumEntry.h $UM/NumEntry.cpp $UM/PickerModel.h $UM/PickerModel.cpp $UM/Stepper.h $UM/Stepper.cpp \
@@ -152,8 +192,8 @@ case "$id" in
        grep -cE 'if \(pct > 75\)' $SIM/harness.cpp | sed 's/^/pool_gate_lines=/' ;;
   O.1) # <from> <to> <gate>: every file between two commits belongs to the gate (plan 6.4 rule 4, plan 7)
        case "$GATE" in
-         U0) ok=$OK_U0 ;; R1|R2|R3b) ok=$OK_UI ;; R3a) ok=$OK_R3A ;; P0|P1|P2) ok=$OK_P ;;
-         *) echo "usage: acceptance.sh O.1 <from> <to> <U0|R1|R2|R3a|R3b|P0|P1|P2>" >&2; exit 2 ;;
+         U0) ok=$OK_U0 ;; U0b) ok=$OK_U0B ;; R1|R2|R3b) ok=$OK_UI ;; R3a) ok=$OK_R3A ;; P0|P1|P2) ok=$OK_P ;;
+         *) echo "usage: acceptance.sh O.1 <from> <to> <U0|U0b|R1|R2|R3a|R3b|P0|P1|P2>" >&2; exit 2 ;;
        esac
        echo "range=$REF..$TO gate=$GATE files=$(git diff --name-only "$REF" "$TO" | wc -l)"
        git diff --name-only "$REF" "$TO" | grep -vE "$ok" | grep -vE "$OK_REPORTS" | count ;;
@@ -248,6 +288,16 @@ case "$id" in
     eqv() { if [ "$2" = "$3" ]; then echo "PASS $1"; pass=$((pass+1)); else echo "FAIL $1 (got $2, want $3)"; fail=$((fail+1)); fi; }
     ctl memsize.96      "$RE_MEMSIZE" '    #define LV_MEM_SIZE (96 * 1024U)          /*[bytes]*/'
     neg memsize.64      "$RE_MEMSIZE" '    #define LV_MEM_SIZE (64 * 1024U)          /*[bytes]*/'
+    ctl pool.guard      "$RE_POOLGUARD" '        #ifdef BOARD_HAS_PSRAM      /* device build only */'
+    neg pool.guard.esp  "$RE_POOLGUARD" '        #ifdef ESP_PLATFORM'
+    ctl pool.def.inc    "$RE_POOLDEF" '            #define LV_MEM_POOL_INCLUDE "lv_pool_alloc.h"'
+    ctl pool.def.alloc  "$RE_POOLDEF" '            #define LV_MEM_POOL_ALLOC   sg_lv_pool_alloc'
+    neg pool.def.other  "$RE_POOLDEF" '            #define LV_MEM_POOL_ALLOC   ps_malloc'
+    ctl pool.undef      "$RE_POOLUNDEF" '        #undef LV_MEM_POOL_ALLOC'
+    ctl gate.u0b.conf   "$OK_U0B" 'include/lv_conf.h'
+    ctl gate.u0b.cpp    "$OK_U0B" 'src/lv_pool_alloc.cpp'
+    neg gate.u0b.bus    "$OK_U0B" 'src/app_bus.cpp'
+    neg gate.u0b.ui     "$OK_U0B" 'lib/ui_lvgl/ui_widgets.cpp'
     ctl forbid.nvs      "$RE_SPIKE_FORBID" '  ESP_ERROR_CHECK(nvs_flash_init());'
     ctl forbid.littlefs "$RE_SPIKE_FORBID" '  esp_vfs_littlefs_register(&conf);'
     ctl forbid.wifi     "$RE_SPIKE_FORBID" '  esp_wifi_start();'
@@ -331,6 +381,12 @@ case "$id" in
       'include($ENV{IDF_PATH}/tools/cmake/project.cmake) # x' 'set(B $ENV{IDF_PATH}/../../include)' 'set(C "../../common/spike_screen.c")' > "$t"
     eqv esc.path.counted "$(esc_lines "$t" spikes/idf_x/CMakeLists.txt | wc -l)" 4
     eqv esc.path.nested "$(esc_lines "$t" spikes/idf_x/main/CMakeLists.txt | wc -l)" 5
+    # U0.4's preprocessor probe: a guarded configuration gives the allocator to the device build only
+    d=$(mktemp -d); mkdir -p "$d/include"
+    printf '#define LV_MEM_SIZE (96 * 1024U)\n#define LV_MEM_ADR 0\n#if LV_MEM_ADR == 0\n#ifdef BOARD_HAS_PSRAM\n#define LV_MEM_POOL_INCLUDE "lv_pool_alloc.h"\n#define LV_MEM_POOL_ALLOC sg_lv_pool_alloc\n#else\n#undef LV_MEM_POOL_INCLUDE\n#undef LV_MEM_POOL_ALLOC\n#endif\n#endif\n' > "$d/include/c.h"
+    eqv pp.device "$(cd "$d" && pp include/c.h -DBOARD_HAS_PSRAM | tr '\n' ' ')" 'POOL_ALLOC=sg_lv_pool_alloc MEM_SIZE=(96 * 1024U) MEM_ADR=0 '
+    eqv pp.host   "$(cd "$d" && pp include/c.h | tr '\n' ' ')" 'POOL_ALLOC=LV_MEM_POOL_ALLOC MEM_SIZE=(96 * 1024U) MEM_ADR=0 '
+    rm -rf "$d"
     rm -f "$t"
     echo "selftest pass=$pass fail=$fail"; [ "$fail" = 0 ] ;;
 
