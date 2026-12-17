@@ -76,3 +76,8 @@ test_app_net_fsm        | -O1 -g -fsanitize=address,undefined -fno-sanitize-reco
 test_app_net_secrets    | -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -Icore | test/test_app_net_secrets.cpp core/app_core/Executor.cpp core/app_core/AppState.cpp core/app_core/Net.cpp core/app_core/NetExec.cpp
 test_protocol_reference | python | contracts/protocol/reference_protocol.py | --check-fixtures
 test_protocol_schema    | python | contracts/protocol/check_protocol.py | contracts/protocol.json contracts/fixtures/protocol
+# cycle 20 (L2)
+test_rec_store          | -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -Icore -Itest | test/test_rec_store.cpp core/rec_store/PackStore.cpp core/sig_model/Profile.cpp core/sig_codec/Crc32.cpp core/sig_codec/Record.cpp
+test_rec_store_io       | -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -Icore -Itest | test/test_rec_store_io.cpp core/rec_store/PackStore.cpp core/sig_model/Profile.cpp core/sig_codec/Crc32.cpp core/sig_codec/Record.cpp
+test_rec_store_powercut | -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -Icore -Itest | test/test_rec_store_powercut.cpp core/rec_store/PackStore.cpp core/sig_model/Profile.cpp core/sig_codec/Crc32.cpp core/sig_codec/Record.cpp
+test_rec_store_fill     | -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -Icore -Itest | test/test_rec_store_fill.cpp core/rec_store/PackStore.cpp core/sig_model/Profile.cpp core/sig_codec/Crc32.cpp core/sig_codec/Record.cpp
