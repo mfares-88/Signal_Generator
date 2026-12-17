@@ -58,8 +58,8 @@ RE_SHADOW='shadow_width\([^,]+, *[1-9]'
 RE_SPINBOX='lv_spinbox_[a-z_]+\('
 RE_SIMNET='FetchContent|ExternalProject|git +clone|\bcurl\b|\bwget\b|https?://'
 RE_SIMSDL='\bSDL[0-9_]|sdl2|LV_USE_SDL'
-RE_SIMCONF_OK='^(LV_USE_OS|LV_BUILD_EXAMPLES|LV_USE_ASSERT_(NULL|MALLOC|STYLE|MEM_INTEGRITY|OBJ)|LV_USE_LOG|LV_LOG_LEVEL|LV_LOG_PRINTF|LV_USE_OBJ_ID|LV_USE_OBJ_ID_BUILTIN|LV_OBJ_ID_AUTO_ASSIGN)$'
-RE_HOSTLEAK='host_sim|hostsim|fakebus|sim/lvgl'
+RE_SIMCONF_OK='^(LV_CONF_SIM_H|LV_USE_OS|LV_BUILD_EXAMPLES|LV_ASSERT_HANDLER(_INCLUDE)?|LV_USE_ASSERT_(NULL|MALLOC|STYLE|MEM_INTEGRITY|OBJ)|LV_USE_LOG|LV_LOG_LEVEL|LV_LOG_PRINTF|LV_USE_OBJ_ID|LV_USE_OBJ_ID_BUILTIN|LV_OBJ_ID_AUTO_ASSIGN)$'
+RE_HOSTLEAK='host_sim|hostsim|fakebus|fake_bus|sim/lvgl|sim_lvgl|lv_conf_sim|sim_modules'
 RE_STOREDSYNC='app_exec::storedSync\('
 RE_U5ROW='add\("U5 '
 
@@ -120,6 +120,121 @@ fresh() {
 lvgl_hash() { ( cd "$LVGL" 2>/dev/null && find . -type f -print0 | sort -z | xargs -0 sha256sum | sha256sum | cut -d' ' -f1 ); }
 # stdin: text. Removes the size forms that are not pixel literals.
 no_fractions() { sed -E 's/lv_pct\([0-9]+\)//g; s/LV_GRID_FR\([0-9]+\)//g'; }
+
+# ---- Loop A rows (plan 17 section 20, rev 3) -------------------------------------------------
+# Baseline lines of a rule other than target_min/gap that the architect approved: one exact line
+# each (section 20, X2). Every other such line counts in not_waivable.
+A5_APPROVED='offscreen home|dropdown-list|-|475x182'
+RE_A5LINE='^(target_min|gap|offscreen|covered|overlap|text_clipped) [a-z_]+\|[^|]+\|.*\|[0-9]+x[0-9]+$'
+A6_SIZES='480x272 1280x800'   # the sizes run_sim.sh runs; the gating size first
+kv() { sed -n "s/^$2=//p" "$1" 2>/dev/null | head -1; }   # kv <file> <key>
+key() { sed -n "s/^$1=//p" | head -1; }                    # stdin: key=value lines
+# Files that define main(): the simulator driver is identified by this, not by a file name.
+sim_main_defs() { grep -rlE '^[[:space:]]*int[[:space:]]+main[[:space:]]*\(' "$@" --include='*.cpp' 2>/dev/null | wc -l; }
+# Names in the scenario table(s): entries of the form {"name", function}.
+sim_scenarios() { grep -rhoE '\{ *"[a-z0-9_]+" *, *[A-Za-z_][A-Za-z0-9_]* *\}' "$1/scenarios" --include='*.cpp' 2>/dev/null | sed -E 's/^\{ *"([a-z0-9_]+)".*/\1/'; }
+# UI modules a composition root registers (calls outside // comments).
+ui_modules_of() { sed -E 's://.*$::' "$1" 2>/dev/null | grep -oE '\bui_[a-z0-9_]+_register\(\)' | LC_ALL=C sort -u; }
+module_set_diff() { diff <(ui_modules_of "$1") <(ui_modules_of "$2") | grep -c '^[<>]'; }
+# Warning rules of the simulator build. Approved exception (section 20, X5): the two -Wno-error
+# flags on screen_home.cpp only, until G6. -w is allowed on the vendored LVGL library only.
+sim_flags() {  # <CMakeLists.txt>
+  perl -0777 -ne '
+    s/^[ \t]*#.*$//mg;
+    my $werror = () = /target_compile_options\(\s*sim_lvgl\b[^)]*?-Werror(?![=\w-])/g;
+    my @ex = /(-Wno-[A-Za-z0-9=_+-]+)/g;
+    my $un = grep { !/^-Wno-error=unused-(function|variable)$/ } @ex;
+    while (/\b(\w+)\(([^)]*)\)/g) {
+      my ($cmd, $args) = ($1, $2);
+      my $off = $args =~ /(^|[\s";])-w(?=[\s";]|$)/;
+      next unless $off || $args =~ /-Wno-|COMPILE_(OPTIONS|FLAGS)/;
+      if ($cmd eq "set_source_files_properties") {
+        my ($files) = $args =~ /^(.*?)\bPROPERTIES\b/s;
+        my @f = defined $files ? ($files =~ /(\S+)/g) : ();
+        $un++ unless @f == 1 && $f[0] =~ m{/lib/ui_lvgl/screens_base/screen_home\.cpp"?$} && !$off;
+      } elsif ($cmd eq "target_compile_options" && $args =~ /^\s*lvgl_sim\b/) {
+      } else { $un++ }
+    }
+    print "werror=$werror\nwerror_exceptions=" . scalar(@ex) . "\nwerror_unapproved=$un\n";
+  ' "$1" 2>/dev/null
+}
+a2_names() { grep -oE "^[[:space:]]*#[[:space:]]*($1)[[:space:]]+[A-Za-z0-9_]+" "$2" 2>/dev/null | awk '{print $NF}' | LC_ALL=C sort -u; }
+a2_report() {  # <lv_conf_sim.h>
+  local f=$1 inc='^[[:space:]]*#[[:space:]]*include[[:space:]]+"(\.\./)+include/lv_conf\.h"'
+  grep -cE "$inc" "$f" 2>/dev/null | sed 's/^/device_conf_includes=/'
+  grep -E '^[[:space:]]*#[[:space:]]*include\b' "$f" 2>/dev/null | grep -cvE "$inc" | sed 's/^/other_includes=/'
+  a2_names 'define|undef' "$f" | grep -vE "$RE_SIMCONF_OK" | count
+  LC_ALL=C comm -23 <(a2_names undef "$f") <(a2_names define "$f") | wc -l | sed 's/^/undef_only=/'
+  awk '/^[[:space:]]*#[[:space:]]*define[[:space:]]/ {
+      l = $0; sub(/^[[:space:]]*#[[:space:]]*define[[:space:]]+/, "", l)
+      name = l; sub(/[^A-Za-z0-9_].*$/, "", name)
+      v = substr(l, length(name) + 1); sub(/[[:space:]]*(\/\/.*|\/\*.*)$/, "", v); sub(/^[[:space:]]+/, "", v); sub(/[[:space:]]+$/, "", v)
+      if (name == "LV_USE_OS") want = "LV_OS_NONE"
+      else if (name == "LV_BUILD_EXAMPLES") want = "0"
+      else if (name == "LV_ASSERT_HANDLER") want = "abort();"
+      else if (name == "LV_ASSERT_HANDLER_INCLUDE") want = "<stdlib.h>"
+      else if (name ~ /^LV_USE_ASSERT_/ || name == "LV_USE_LOG") want = "1"
+      else next
+      if (v != want) bad++
+    } END { print "bad_values=" bad + 0 }' "$f" 2>/dev/null
+}
+a5_report() {  # <audit_baseline.txt>
+  local f=$1 s n
+  for s in home advanced sweep wave keypad keyboard picker other; do
+    if [ "$s" = other ]; then n=$(list_lines "$f" | grep -cvE '^[a-z_]+ +(home|advanced|sweep|wave|keypad|keyboard|picker)\|')
+    else n=$(list_lines "$f" | grep -cE "^[a-z_]+ +$s\|"); fi
+    echo "$s=$n"; done
+  list_lines "$f" | awk '{print $1}' | sort | uniq -c | awk '{print "rule_" $2 "=" $1}'
+  list_lines "$f" | grep -vE '^(target_min|gap) ' | grep -cxFf <(printf '%s\n' "$A5_APPROVED") | sed 's/^/nonplan_waivers=/'
+  list_lines "$f" | grep -vE '^(target_min|gap) ' | grep -cvxFf <(printf '%s\n' "$A5_APPROVED") | sed 's/^/not_waivable=/'
+  list_lines "$f" | grep -cvE "$RE_A5LINE" | sed 's/^/malformed=/'
+  list_lines "$f" | LC_ALL=C sort | LC_ALL=C uniq -d | wc -l | sed 's/^/duplicates=/'
+  list_lines "$f" | wc -l | sed 's/^/waivers=/'
+}
+a6_report() {  # <expected_fail.txt>: lines "<scenario> <assertion id> [<W>x<H>]"
+  list_lines "$1"
+  list_lines "$1" | awk -v sizes="$A6_SIZES" '
+    BEGIN { n = split(sizes, S, " "); for (i = 1; i <= n; i++) ok[S[i]] = 1 }
+    { lines++
+      if ($0 !~ /^[a-z0-9_]+ +[a-z0-9_]+( +[0-9]+x[0-9]+)?$/ || (NF == 3 && !($3 in ok))) { mal++; next }
+      if ($2 == "crash") res++   # the id the driver gives a child that died: never an expected failure
+      k = $1 "@" (NF == 3 ? $3 : "*"); if (k in seen) dup++; seen[k] = 1
+      if (NF == 2) { def[$1] = 1; for (i = 1; i <= n; i++) at[S[i] " " $1] = 1 }
+      else { if (!($1 in def)) early[k] = 1; sized[k] = $1; at[$3 " " $1] = 1 }
+    }
+    END {
+      for (k in sized) { if (!(sized[k] in def)) nodef++; else if (k in early) before++ }
+      for (k in at) { split(k, p, " "); cnt[p[1]]++ }
+      printf "lines=%d\nexpected_fail=%d\n", lines, cnt[S[1]]
+      for (i = 2; i <= n; i++) printf "xfail_%s=%d\n", S[i], cnt[S[i]]
+      printf "malformed=%d\nduplicates=%d\nsized_without_default=%d\nsized_before_default=%d\nreserved_ids=%d\n", mal, dup, nodef, before, res
+    }'
+}
+a6_unknown() {  # <expected_fail.txt> <sim dir>: listed scenario names that are not in the scenario table
+  LC_ALL=C comm -23 <(list_lines "$1" | awk '{print $1}' | LC_ALL=C sort -u) <(sim_scenarios "$2" | LC_ALL=C sort -u) | wc -l
+}
+a4_report() {  # <artifact dir> <sim dir>: the SIM keys, and whether they agree with the list files
+  local d=$1 sim=$2 f=$1/summary.txt bad="" np sf sx a5 a6
+  [ -f "$f" ] || { echo "NO-ARTIFACT $f"; return; }
+  cat "$f"
+  np=$(kv "$f" nonplan_waivers)
+  [ -n "$np" ] || { np=$(kv "$d/${A6_SIZES%% *}/summary.txt" nonplan_waivers); echo "nonplan_waivers=$np"; }
+  sf=$(kv "$d/${A6_SIZES##* }/summary.txt" failed); sx=$(kv "$d/${A6_SIZES##* }/summary.txt" xfail)
+  echo "smoke_failed=$sf"; echo "smoke_xfail=$sx"
+  a5=$(a5_report "$sim/audit_baseline.txt"); a6=$(a6_report "$sim/expected_fail.txt")
+  [ "$(kv "$f" scenarios)" = "$(sim_scenarios "$sim" | LC_ALL=C sort -u | wc -l)" ] || bad="$bad scenarios"
+  [ "$(kv "$f" xfail)" = "$(printf '%s\n' "$a6" | key expected_fail)" ] || bad="$bad xfail"
+  [ "$sx" = "$(printf '%s\n' "$a6" | key "xfail_${A6_SIZES##* }")" ] || bad="$bad smoke_xfail"
+  [ "$np" = "$(( $(printf '%s\n' "$a5" | key nonplan_waivers) + $(printf '%s\n' "$a5" | key not_waivable) ))" ] || bad="$bad nonplan_waivers"
+  local w s; w=$(kv "$f" waived); s=$(kv "$f" stale_waivers)
+  [ "$(( ${w:-0} + ${s:-0} ))" = "$(printf '%s\n' "$a5" | key waivers)" ] || bad="$bad waived"
+  if [ -z "$bad" ]; then echo "consistent=yes"; else echo "consistent=no ($(echo $bad))"; fi
+}
+a7_report() {  # <run_pipeline.sh>: the runner counts on lines that are not comments
+  grep -c 'loop not built (Phase 2)' "$1" | sed 's/^/stub_lines=/'
+  grep -vE '^[[:space:]]*#' "$1" | grep -c 'sim/lvgl/run_sim\.sh' | sed 's/^/runner_lines=/'
+  grep -c 'loop not built (Phases 5-6)' "$1" | sed 's/^/studio_stub_lines=/'
+}
 
 id=${1:-list}
 case "$id" in
@@ -243,41 +358,39 @@ case "$id" in
          done | awk '{c=c $1 " "; l=l ($2==""?0:$2) " "} END{print "calls=" c; print "lines=" l}' ;;
   R14.6) code_hits 'lastError|LastError|markStored|MarkStored|textAlloc|TextAlloc|storedSave|storedRemove|saveDslSafe|listPatternsBounded' src/exec_ports_esp.cpp | count ;;
 
-  # ---- B5: Loop A (G5, G5b) ----
-  A.1) absent_count $HOSTB/board_host_sim.cpp $HOSTB/host_sim.h $SIM/CMakeLists.txt $SIM/lv_conf_sim.h $SIM/run_sim.sh \
-         $SIM/fake_bus.cpp $SIM/fake_bus.h $SIM/sim_main.cpp $SIM/audit.cpp $SIM/audit_baseline.txt $SIM/expected_fail.txt
-       ls $SIM/scenarios/*.cpp 2>/dev/null | wc -l | sed 's/^/scenario_files=/' ;;
+  # ---- B5: Loop A (G5, G5b). Rows revised in rev 3 (plan section 20); expected values in 8.1 ----
+  A.1) # simulator inventory and build rules; the driver is the one file that defines main()
+       absent_count $HOSTB/board_host_sim.cpp $HOSTB/host_sim.h $SIM/CMakeLists.txt $SIM/lv_conf_sim.h $SIM/run_sim.sh \
+         $SIM/fake_bus.cpp $SIM/fake_bus.h $SIM/audit.cpp $SIM/audit_baseline.txt $SIM/expected_fail.txt $SIM/sim_modules.cpp
+       echo "main_defs=$(sim_main_defs $SIM $HOSTB)"
+       ls $SIM/scenarios/*.cpp 2>/dev/null | wc -l | sed 's/^/scenario_files=/'
+       sim_scenarios $SIM | LC_ALL=C sort -u | wc -l | sed 's/^/scenarios_registered=/'
+       sim_scenarios $SIM | LC_ALL=C sort | LC_ALL=C uniq -d | wc -l | sed 's/^/scenario_name_duplicates=/'
+       ui_modules_of $SIM/sim_modules.cpp | wc -l | sed 's/^/sim_modules=/'
+       echo "module_set_diff=$(module_set_diff $SIM/sim_modules.cpp src/ui_modules_base.cpp)"
+       sim_flags $SIM/CMakeLists.txt ;;
   A.2) # the simulator configuration is the device configuration plus named overrides, never a copy
-       grep -cE '#include +"(\.\./)+include/lv_conf\.h"' $SIM/lv_conf_sim.h 2>/dev/null | sed 's/^/device_conf_includes=/'
-       grep -oE '^[[:space:]]*#[[:space:]]*define[[:space:]]+[A-Z0-9_]+' $SIM/lv_conf_sim.h 2>/dev/null | awk '{print $NF}' | sort -u |
-         grep -vE "$RE_SIMCONF_OK" | count ;;
+       if [ -f $SIM/lv_conf_sim.h ]; then a2_report $SIM/lv_conf_sim.h; else echo "NO-FILE $SIM/lv_conf_sim.h"; fi ;;
   A.3) # headless and offline
        { grep -rnE "$RE_SIMSDL" $SIM $HOSTB 2>/dev/null; grep -rnE "$RE_SIMNET" $SIM $HOSTB 2>/dev/null; } | count ;;
-  A.4) f="$OUT/sim/summary.txt"
-       if [ -f "$f" ]; then cat "$f"; else echo "NO-ARTIFACT $f"; fi ;;
+  A.4) # the last run, cross-checked against the list files; a summary older than its inputs is not evidence
+       a4_report "$OUT/sim" $SIM
+       if [ -f "$OUT/sim/summary.txt" ]; then
+         fresh "$OUT/sim/summary.txt" $(find $SIM $HOSTB $UI $UM include/lv_conf.h -type f 2>/dev/null); fi ;;
   A.5) # waiver ratchet: known findings of screens that are not migrated yet, per screen
        f=$SIM/audit_baseline.txt
        if [ -f "$f" ]; then
-         for s in home advanced sweep wave keypad picker other; do
-           if [ "$s" = other ]; then n=$(list_lines "$f" | grep -cvE '^[a-z_]+ +(home|advanced|sweep|wave|keypad|picker)\|')
-           else n=$(list_lines "$f" | grep -cE "^[a-z_]+ +$s\|"); fi
-           echo "$s=$n"; done
-         list_lines "$f" | awk '{print $1}' | sort | uniq -c | awk '{print "rule_" $2 "=" $1}'
-         list_lines "$f" | grep -vE '^(target_min|gap) ' | wc -l | sed 's/^/not_waivable=/'
-         list_lines "$f" | wc -l | sed 's/^/waivers=/'
+         a5_report "$f"
          if git cat-file -e "$REF:$f" 2>/dev/null; then
            comm -13 <(git show "$REF:$f" | grep -vE '^[[:space:]]*(#|$)' | sort) <(list_lines "$f" | sort) | wc -l | sed 's/^/added_since_ref=/'
          else echo "added_since_ref=NO-REF"; fi
        else echo "NO-FILE $f"; fi ;;
   A.6) f=$SIM/expected_fail.txt
-       if [ -f "$f" ]; then list_lines "$f"; list_lines "$f" | wc -l | sed 's/^/expected_fail=/'
-         list_lines "$f" | awk 'NF!=2' | wc -l | sed 's/^/malformed=/'   # a line is: <scenario> <assertion id>
+       if [ -f "$f" ]; then a6_report "$f"; echo "unknown_scenarios=$(a6_unknown "$f" $SIM)"
        else echo "NO-FILE $f"; fi ;;
-  A.7) grep -c 'loop not built (Phase 2)' tools/run_pipeline.sh | sed 's/^/stub_lines=/'
-       grep -c 'sim/lvgl/run_sim.sh' tools/run_pipeline.sh | sed 's/^/runner_lines=/'
-       grep -c 'loop not built (Phases 5-6)' tools/run_pipeline.sh | sed 's/^/studio_stub_lines=/' ;;
-  A.8) # nothing of the simulator in the device build
-       { code_hits "$RE_HOSTLEAK" lib src core ports boards/jc4827w543; grep -nE "$RE_HOSTLEAK" platformio.ini; } | count ;;
+  A.7) a7_report tools/run_pipeline.sh ;;
+  A.8) # nothing of the simulator in the device build (every board but the host board)
+       { code_hits "$RE_HOSTLEAK" lib src core ports include $(ls -d boards/*/ 2>/dev/null | grep -v "^$HOSTB/"); grep -nE "$RE_HOSTLEAK" platformio.ini; } | count ;;
 
   # ---- B6: S1 UI (G6) ----
   P7.1) grep -c 'lv_dropdown_set_text' $HOME_CPP | sed 's/^/count=/' ;;
@@ -428,6 +541,158 @@ case "$id" in
     printf '# known findings\n\ntarget_min home|lv_dropdown|-|212x34\n  # note\ngap sweep|lv_button|STOP|120x40\n' > "$t/base.txt"
     n=$(list_lines "$t/base.txt" | wc -l)
     [ "$n" = 2 ] && { echo "PASS list_lines"; pass=$((pass+1)); } || { echo "FAIL list_lines ($n)"; fail=$((fail+1)); }
+    # ---- Loop A rows (rev 3): every changed row on a seeded good input and on seeded bad ones ----
+    eq() { # eq <name> <actual> <expected>
+      if [ "$2" = "$3" ]; then echo "PASS $1"; pass=$((pass+1)); else echo "FAIL $1 (got '$2', want '$3')"; fail=$((fail+1)); fi; }
+    # A.1: one file defines main(); a second main, or none, shows whatever the files are called
+    mkdir -p "$t/s1/scenarios" "$t/s2" "$t/s0"
+    printf 'int main(int argc, char** argv) {\n  return 0;\n}\n' > "$t/s1/main.cpp"
+    printf '// int main() lives in main.cpp\nstatic int domain(int x);\n' > "$t/s1/harness.cpp"
+    cp "$t/s1/main.cpp" "$t/s2/main.cpp"; cp "$t/s1/main.cpp" "$t/s2/sim_main.cpp"
+    printf 'void helper() {}\n' > "$t/s0/sim_main.cpp"
+    eq A1_main_one       "$(sim_main_defs "$t/s1")" 1
+    eq A1_main_two_neg   "$(sim_main_defs "$t/s2")" 2
+    eq A1_main_none_neg  "$(sim_main_defs "$t/s0")" 0
+    printf '  static const std::vector<Scenario> v = {\n    {"audit_all_screens", audit_all_screens}, {"sweep_roundtrip", sweep_roundtrip},\n    {"wave_smoke", wave_smoke}};\n  expectCmd("Start");\n' > "$t/s1/scenarios/scenarios.cpp"
+    eq A1_scenarios          "$(sim_scenarios "$t/s1" | LC_ALL=C sort -u | wc -l)" 3
+    eq A1_scenarios_none_neg "$(sim_scenarios "$t/s0" | wc -l)" 0
+    printf 'void registerUiModules() { ui_base_register(); }\n' > "$t/m_dev.cpp"
+    printf 'void registerUiModules() { ui_base_register(); ui_ecu_register(); }\n' > "$t/m_more.cpp"
+    printf '// ui_base_register();\nvoid registerUiModules() {}\n' > "$t/m_none.cpp"
+    eq A1_modules_same        "$(module_set_diff "$t/m_dev.cpp" "$t/m_dev.cpp")" 0
+    eq A1_modules_diff_neg    "$(module_set_diff "$t/m_dev.cpp" "$t/m_more.cpp")" 1
+    eq A1_modules_comment_neg "$(ui_modules_of "$t/m_none.cpp" | wc -l)" 0
+    cm_ok='target_compile_options(lvgl_sim PRIVATE -w -std=gnu11)
+target_compile_options(sim_lvgl PRIVATE -std=gnu++17 -Wall -Wextra -Werror)
+# -Wno-error=sign-compare was considered and not used
+set_source_files_properties("${REPO}/lib/ui_lvgl/screens_base/screen_home.cpp" PROPERTIES
+  COMPILE_OPTIONS "-Wno-error=unused-function;-Wno-error=unused-variable")'
+    printf '%s\n' "$cm_ok" > "$t/cm.txt"
+    eq A1_flags_b5 "$(sim_flags "$t/cm.txt" | tr '\n' ' ')" 'werror=1 werror_exceptions=2 werror_unapproved=0 '
+    printf '%s\n' "$cm_ok" | head -3 > "$t/cm.txt"
+    eq A1_flags_b6 "$(sim_flags "$t/cm.txt" | tr '\n' ' ')" 'werror=1 werror_exceptions=0 werror_unapproved=0 '
+    printf '%s\n' "$cm_ok" | sed 's/screen_home\.cpp/screen_sweep.cpp/' > "$t/cm.txt"
+    eq A1_flags_other_file_neg "$(sim_flags "$t/cm.txt" | key werror_unapproved)" 1
+    printf '%s\n' "$cm_ok" | sed 's/-Wno-error=unused-variable/-Wno-error=sign-compare/' > "$t/cm.txt"
+    eq A1_flags_other_flag_neg "$(sim_flags "$t/cm.txt" | key werror_unapproved)" 1
+    printf '%s\n' "$cm_ok" | sed 's/-Wno-error=unused-variable/-Wno-error/' > "$t/cm.txt"
+    eq A1_flags_blanket_neg "$(sim_flags "$t/cm.txt" | key werror_unapproved)" 1
+    printf '%s\n' "$cm_ok" | sed 's/ -Werror)/)/' > "$t/cm.txt"
+    eq A1_flags_no_werror_neg "$(sim_flags "$t/cm.txt" | key werror)" 0
+    printf '%s\n' "$cm_ok" | sed 's/-Wall -Wextra -Werror/-w/' > "$t/cm.txt"
+    eq A1_flags_warnings_off_neg "$(sim_flags "$t/cm.txt" | tr '\n' ' ')" 'werror=0 werror_exceptions=2 werror_unapproved=1 '
+    # A.2: the approved overrides give zeros; a removed setting, a lowered switch, a hanging handler and a second include show
+    conf_ok='#ifndef LV_CONF_SIM_H
+#define LV_CONF_SIM_H
+#include "../../include/lv_conf.h"
+#undef LV_USE_OS
+#define LV_USE_OS LV_OS_NONE
+#undef LV_BUILD_EXAMPLES
+#define LV_BUILD_EXAMPLES 0
+// An LVGL assertion aborts the run
+#undef LV_ASSERT_HANDLER_INCLUDE
+#undef LV_ASSERT_HANDLER
+#define LV_ASSERT_HANDLER_INCLUDE <stdlib.h>
+#define LV_ASSERT_HANDLER abort();
+#endif'
+    conf_with() { { printf '%s\n' "$conf_ok" | grep -v '^#endif'; printf '%s\n' "$1"; echo '#endif'; } > "$t/conf.h"; }
+    printf '%s\n' "$conf_ok" > "$t/conf.h"
+    eq A2_g5 "$(a2_report "$t/conf.h" | tr '\n' ' ')" 'device_conf_includes=1 other_includes=0 count=0 undef_only=0 bad_values=0 '
+    conf_with '#undef LV_FONT_MONTSERRAT_14'
+    eq A2_undef_only_neg "$(a2_report "$t/conf.h" | grep -E '^(count|undef_only)=' | tr '\n' ' ')" 'count=1 undef_only=1 '
+    conf_with '#define LV_MEM_SIZE (128 * 1024)'
+    eq A2_pool_neg "$(a2_report "$t/conf.h" | key count)" 1
+    conf_with '#define LV_USE_ASSERT_NULL 0'
+    eq A2_lowered_switch_neg "$(a2_report "$t/conf.h" | grep -E '^(count|bad_values)=' | tr '\n' ' ')" 'count=0 bad_values=1 '
+    printf '%s\n' "$conf_ok" | sed 's/abort();/while(1);/' > "$t/conf.h"
+    eq A2_hanging_handler_neg "$(a2_report "$t/conf.h" | key bad_values)" 1
+    conf_with '#include <SDL2/SDL.h>'
+    eq A2_other_include_neg "$(a2_report "$t/conf.h" | key other_includes)" 1
+    printf '%s\n' "$conf_ok" | sed 's:^#include:// #include:' > "$t/conf.h"
+    eq A2_copy_neg "$(a2_report "$t/conf.h" | key device_conf_includes)" 0
+    # A.5: only the approved exact line is an exception; any other line of a rule that cannot be waived counts
+    base_ok='# known findings
+gap home|dropdown&textarea|-&-|4x0
+target_min home|btn|START|113x30
+target_min keyboard|btnmatrix:key| |166x23
+target_min keypad|btnmatrix:key|0|93x35
+offscreen home|dropdown-list|-|475x182'
+    base_with() { { printf '%s\n' "$base_ok"; printf '%s\n' "$1"; } > "$t/b.txt"; }
+    a5_keys() { a5_report "$t/b.txt" | grep -E "^($1)=" | tr '\n' ' '; }
+    printf '%s\n' "$base_ok" > "$t/b.txt"
+    eq A5_approved "$(a5_keys 'home|keypad|keyboard|other|nonplan_waivers|not_waivable|malformed|duplicates|waivers')" \
+      'home=3 keypad=1 keyboard=1 other=0 nonplan_waivers=1 not_waivable=0 malformed=0 duplicates=0 waivers=5 '
+    printf '%s\n' "$base_ok" | sed 's/475x182/476x182/' > "$t/b.txt"
+    eq A5_other_size_neg   "$(a5_keys 'nonplan_waivers|not_waivable')" 'nonplan_waivers=0 not_waivable=1 '
+    base_with 'offscreen sweep|dropdown-list|-|475x182'
+    eq A5_other_screen_neg "$(a5_keys 'nonplan_waivers|not_waivable')" 'nonplan_waivers=1 not_waivable=1 '
+    base_with 'covered home|btn|START|113x30'
+    eq A5_covered_neg      "$(a5_keys 'not_waivable')" 'not_waivable=1 '
+    base_with 'text_clipped home|label|RPM|40x12'
+    eq A5_clipped_neg      "$(a5_keys 'not_waivable')" 'not_waivable=1 '
+    base_with '  offscreen home|dropdown-list|-|475x182'
+    eq A5_indented_neg     "$(a5_keys 'not_waivable|malformed')" 'not_waivable=1 malformed=1 '
+    base_with 'offscreen home|dropdown-list|-|475x182'
+    eq A5_twice_neg        "$(a5_keys 'duplicates')" 'duplicates=1 '
+    base_with 'target_min bench|btn|GO|20x20'
+    eq A5_unknown_screen_neg "$(a5_keys 'other')" 'other=1 '
+    base_with 'target_min home btn'
+    eq A5_malformed_neg    "$(a5_keys 'malformed')" 'malformed=1 '
+    # A.6: a third field is a run size that overrides the line without one; anything else is malformed
+    xf_ok='# <scenario> <assertion id> [<size>]
+home_closed_text closed_name_after_filter
+keypad_readout readout_unoccluded
+keypad_readout keys_primary_target 1280x800'
+    xf_keys() { a6_report "$t/x.txt" | grep '=' | tr '\n' ' '; }
+    printf '%s\n' "$xf_ok" > "$t/x.txt"
+    eq A6_b5 "$(xf_keys)" 'lines=3 expected_fail=2 xfail_1280x800=2 malformed=0 duplicates=0 sized_without_default=0 sized_before_default=0 reserved_ids=0 '
+    : > "$t/x.txt"
+    eq A6_b6_empty "$(xf_keys)" 'lines=0 expected_fail=0 xfail_1280x800=0 malformed=0 duplicates=0 sized_without_default=0 sized_before_default=0 reserved_ids=0 '
+    printf 'keypad_readout readout_unoccluded\nkeypad_readout keys_primary_target 800x480\n' > "$t/x.txt"
+    eq A6_unknown_size_neg "$(a6_report "$t/x.txt" | key malformed)" 1
+    printf 'keypad_readout readout_unoccluded smoke\n' > "$t/x.txt"
+    eq A6_word_field_neg   "$(a6_report "$t/x.txt" | key malformed)" 1
+    printf 'keypad_readout readout_unoccluded 1280x800 always\n' > "$t/x.txt"
+    eq A6_four_fields_neg  "$(a6_report "$t/x.txt" | key malformed)" 1
+    printf 'keypad_readout\n' > "$t/x.txt"
+    eq A6_one_field_neg    "$(a6_report "$t/x.txt" | key malformed)" 1
+    printf 'wave_smoke zoom_narrows 1280x800\n' > "$t/x.txt"
+    eq A6_sized_only_neg   "$(a6_report "$t/x.txt" | key sized_without_default)" 1
+    printf 'keypad_readout keys_primary_target 1280x800\nkeypad_readout readout_unoccluded\n' > "$t/x.txt"
+    eq A6_order_neg        "$(a6_report "$t/x.txt" | key sized_before_default)" 1
+    printf 'keypad_readout readout_unoccluded\nkeypad_readout keys_primary_target\n' > "$t/x.txt"
+    eq A6_duplicate_neg    "$(a6_report "$t/x.txt" | key duplicates)" 1
+    printf 'wave_smoke crash\n' > "$t/x.txt"
+    eq A6_crash_neg        "$(a6_report "$t/x.txt" | key reserved_ids)" 1
+    printf 'wave_smoke zoom_narrows\n' > "$t/x.txt"
+    eq A6_known_scenario   "$(a6_unknown "$t/x.txt" "$t/s1")" 0
+    printf '%s\n' "$xf_ok" > "$t/x.txt"
+    eq A6_unknown_scenario_neg "$(a6_unknown "$t/x.txt" "$t/s1")" 2
+    # A.4: the summary must agree with the scenario table and the two list files
+    mkdir -p "$t/art/480x272" "$t/art/1280x800"
+    printf '%s\n' "$base_ok" > "$t/s1/audit_baseline.txt"; printf 'wave_smoke zoom_narrows\n' > "$t/s1/expected_fail.txt"
+    mk_sum() { # <scenarios> <xfail> <waived> <nonplan> <smoke xfail>
+      printf 'status=PASS\nscenarios=%s\nfailed=0\nxfail=%s\nfindings=0\nwaived=%s\nstale_waivers=0\n' "$1" "$2" "$3" > "$t/art/summary.txt"
+      printf 'xfail=%s\nnonplan_waivers=%s\n' "$2" "$4" > "$t/art/480x272/summary.txt"
+      printf 'failed=0\nxfail=%s\n' "$5" > "$t/art/1280x800/summary.txt"; }
+    mk_sum 3 1 5 1 1; eq A4_consistent          "$(a4_report "$t/art" "$t/s1" | key consistent)" yes
+    eq A4_nonplan_shown "$(a4_report "$t/art" "$t/s1" | key nonplan_waivers)" 1
+    mk_sum 3 1 5 0 1; eq A4_nonplan_hidden_neg  "$(a4_report "$t/art" "$t/s1" | key consistent)" 'no (nonplan_waivers)'
+    mk_sum 5 1 5 1 1; eq A4_scenarios_neg       "$(a4_report "$t/art" "$t/s1" | key consistent)" 'no (scenarios)'
+    mk_sum 3 2 5 1 1; eq A4_xfail_neg           "$(a4_report "$t/art" "$t/s1" | key consistent)" 'no (xfail)'
+    mk_sum 3 1 5 1 0; eq A4_smoke_xfail_neg     "$(a4_report "$t/art" "$t/s1" | key consistent)" 'no (smoke_xfail)'
+    mk_sum 3 1 4 1 1; eq A4_waived_neg          "$(a4_report "$t/art" "$t/s1" | key consistent)" 'no (waived)'
+    eq A4_no_artifact_neg "$(a4_report "$t/none" "$t/s1" | cut -d' ' -f1)" NO-ARTIFACT
+    # A.7: a comment that names the runner is not the runner
+    printf '# Loop A runs sim/lvgl/run_sim.sh (plan 17)\nrun_loop A sim stub "loop not built (Phase 2)"\n' > "$t/rp.sh"
+    eq A7_comment_neg "$(a7_report "$t/rp.sh" | tr '\n' ' ')" 'stub_lines=1 runner_lines=0 studio_stub_lines=0 '
+    printf 'run_loop_a() { "$ROOT/sim/lvgl/run_sim.sh" "$1"; }\n' > "$t/rp.sh"
+    eq A7_runner "$(a7_report "$t/rp.sh" | tr '\n' ' ')" 'stub_lines=0 runner_lines=1 studio_stub_lines=0 '
+    # A.8: the simulator's names as G5 wrote them
+    ctl RE_HOSTLEAK2     "$RE_HOSTLEAK"    '#include "fake_bus.h"'
+    ctl RE_HOSTLEAK3     "$RE_HOSTLEAK"    '  -DLV_CONF_PATH=sim/lv_conf_sim.h'
+    ctl RE_HOSTLEAK4     "$RE_HOSTLEAK"    '  fakebus::setState(s);'
+    neg RE_HOSTLEAK_neg  "$RE_HOSTLEAK"    '  if (!app_bus::submit(c)) ui_show_error("busy");  // host simulation is elsewhere'
     rm -rf "$t"; echo "selftest pass=$pass fail=$fail" ;;
 
   *) echo "unknown id: $id" >&2; exit 2 ;;

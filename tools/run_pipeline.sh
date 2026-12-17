@@ -2,7 +2,7 @@
 # tools/run_pipeline.sh - single entry point for the automated gates (plan 12, section 6.4).
 #   Loop C (--logic)    native tests listed in test/native_tests.manifest
 #   Loop D (--firmware) PlatformIO build; app size from the BUILT partition table
-#   Loop A (--sim)      not built yet (NOT-RUN)
+#   Loop A (--sim)      sim/lvgl/run_sim.sh (plan 17 §5.10); exit 0 PASS, 1 FAIL, 3 NOT-RUN
 #   Loop B (--studio)   not built yet (NOT-RUN)
 # Exit codes: 0 every requested loop PASS; 1 a loop FAILED; 3 nothing failed but a loop is
 # NOT-RUN; 2 usage error. Each loop runs in a subshell; an unexpected exit becomes a FAIL line.
@@ -620,6 +620,48 @@ run_loop_d() {
   fi
 }
 
+# ---------------------------------------------------------------- loop A
+# Runs the simulator runner. Its last stdout line is the "SIM <status> key=value ... msg=<text>"
+# summary; the keys become the LOOP line's keys and msg its message. Exit 0/1/3 map to
+# PASS/FAIL/NOT-RUN; any other exit, or a SIM status that disagrees with the exit, is FAIL.
+run_loop_a() {
+  local dir="$OUT/sim" runner="$ROOT/sim/lvgl/run_sim.sh" rc=0 last="" body st rest keys msg want
+  L_ARTIFACT=$dir; L_KEYS=""; L_STATUS=FAIL; L_EXIT=1; L_MSG=""
+  if [ ! -f "$runner" ]; then
+    L_STATUS=NOT-RUN; L_EXIT=-; L_MSG="loop not built"; return 0
+  fi
+  rm -rf -- "$dir"
+  mkdir -p -- "$dir"
+  "$runner" "$dir" > "$dir/runner.stdout" 2> "$dir/runner.stderr" || rc=$?
+  last=$(grep '^SIM ' "$dir/runner.stdout" | tail -n 1)
+  case $rc in
+    0) want=PASS ;; 1) want=FAIL ;; 3) want=NOT-RUN ;; *) want= ;;
+  esac
+  if [ -z "$want" ]; then
+    L_MSG="sim/lvgl/run_sim.sh exited $rc (see $dir/runner.stderr)"; return 0
+  fi
+  if [ -z "$last" ]; then
+    L_STATUS=$want; L_EXIT=$rc; L_MSG="run_sim.sh printed no SIM line (see $dir/runner.stdout)"
+    [ "$want" = NOT-RUN ] && L_EXIT=-
+    [ "$want" = PASS ] && { L_STATUS=FAIL; L_EXIT=1; }
+    return 0
+  fi
+  body=${last#SIM }; st=${body%% *}; rest=${body#"$st"}
+  keys=${rest%% msg=*}; keys=${keys%% }; msg=${rest#*msg=}
+  [ "$msg" = "-" ] && msg=""
+  if [ "$st" != "$want" ]; then
+    L_STATUS=FAIL; L_EXIT=1; L_KEYS=" ${keys# }"
+    L_MSG="SIM status $st disagrees with run_sim.sh exit $rc"; return 0
+  fi
+  L_KEYS=" ${keys# }"
+  if [ "$want" = PASS ]; then
+    L_STATUS=PASS; L_EXIT=0; L_MSG=""
+  else
+    L_STATUS=$want; L_MSG=${msg:-run_sim.sh gave no message}
+    if [ "$want" = NOT-RUN ]; then L_EXIT=-; else L_EXIT=$rc; fi
+  fi
+}
+
 # ---------------------------------------------------------------- main
 if [ "$want_c" -eq 1 ]; then n_req=$((n_req + 1)); fi
 if [ "$want_d" -eq 1 ]; then n_req=$((n_req + 1)); fi
@@ -633,8 +675,7 @@ if [ "$want_d" -eq 1 ]; then
   run_loop D firmware run_loop_d "$OUT/firmware"
 fi
 if [ "$want_a" -eq 1 ]; then
-  L_STATUS=NOT-RUN; L_EXIT=-; L_KEYS=""; L_ARTIFACT=-; L_MSG="loop not built (Phase 2)"
-  report "$(emit_line A sim)"
+  run_loop A sim run_loop_a "$OUT/sim"
 fi
 if [ "$want_b" -eq 1 ]; then
   L_STATUS=NOT-RUN; L_EXIT=-; L_KEYS=""; L_ARTIFACT=-; L_MSG="loop not built (Phases 5-6)"
