@@ -364,6 +364,14 @@ void open_picker(const PickerCfg& cfg) {
 
 void picker_refresh(const PickerCfg& cfg) {
   if (!overlay_picker) return;
+  // A finger held on a row: the table picks its row from the finger position at release, and the
+  // rebuild below may put another entry under it. Cancel the press; the row is not picked.
+  if (tbl && lv_obj_has_state(tbl, LV_STATE_PRESSED)) {
+    for (lv_indev_t* i = lv_indev_get_next(NULL); i; i = lv_indev_get_next(i)) {
+      lv_indev_reset(i, tbl);        // drop the press on the table (no RELEASED, no VALUE_CHANGED)
+      lv_indev_wait_release(i);      // and do not re-press the new row under the finger
+    }
+  }
   load_items(cfg);
   s_on_pick = cfg.on_pick;
   const uint16_t keep = s_first;

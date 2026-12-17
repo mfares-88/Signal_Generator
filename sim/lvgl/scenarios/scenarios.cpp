@@ -8,6 +8,7 @@
 #include <string>
 #include <vector>
 
+#include "board.h"
 #include "Metrics.h"
 #include "PatternLibrary.h"
 #include "PickerModel.h"
@@ -432,6 +433,7 @@ void listsForPicker() {
 }
 
 void pickerStaleCase();
+void pickerRefreshDuringPressCase();
 void pickerRowMinTargetCase();
 void pickerKbAfterCloseCase();
 
@@ -500,6 +502,7 @@ void picker_select() {
   (void)m;
 
   pickerStaleCase();
+  pickerRefreshDuringPressCase();
   pickerRowMinTargetCase();
   pickerKbAfterCloseCase();
 }
@@ -525,6 +528,34 @@ void pickerStaleCase() {
   wait(200);
   setPageName("");
   expectCmd("picker_stale_payload", ("LoadStored " + cell).c_str());
+}
+
+// G9 R-2: a finger is held on a row while a publish rebuilds the list and puts another entry under
+// it. The release must not load that entry (the press was cancelled by the refresh).
+void pickerRefreshDuringPressCase() {
+  fakebus::World& w = fakebus::world();
+  listsForPicker();
+  openPicker();
+  Rect rr{0, 0, -1, -1};
+  for (const Target& t : collectTargets(findRoot()))
+    if (t.cls == "table:row" && t.text == "bravo_dsl") rr = t.r;
+  expectTrue("held_row_found", rr.x2 >= rr.x1, "bravo_dsl is not in the table");
+  const int x = (rr.x1 + rr.x2) / 2, y = (rr.y1 + rr.y2) / 2;
+  hostsim::pointer(x, y, true);
+  wait(120);                                // the table has its row_act on bravo_dsl
+  app::storedBegin(&w.stored);              // the owner rescans: a new name sorts above, rows shift
+  const char* names[] = {"aaa_dsl", "bravo_dsl", "charlie_dsl"};
+  for (size_t i = 0; i < 3; ++i) snprintf(w.stored.name[i], sizeof w.stored.name[i], "%s", names[i]);
+  app::storedAdopt(&w.stored, 3, false);
+  ui_update_saved();
+  wait(120);                                // the refresh runs while the finger is still down
+  hostsim::pointer(x, y, false);
+  wait(200);
+  expectTrue("refresh_press_picker_open", tableObj() != nullptr, "the picker closed on a release after a refresh");
+  expectNoCmd("refresh_press_no_load");
+  tapText("Back");                          // a later press on a row still works: the next case reopens
+  wait(200);
+  setPageName("");
 }
 
 // Every row and chip is at least min_target of the running class high, and rows list_row_h.
@@ -661,6 +692,41 @@ void home_rpm_entry() {
              "the arc or the RPM label did not return to the owner's RPM");
   expectTrue("stepper_refused_no_error", findLabel("Control queue full") == nullptr, "a refused step showed an error box");
   checkpoint("home_rpm_refused");
+
+  // G9-R1: the owner's queue holds three SetRpm; the fourth step is refused and restores the owner's
+  // (older) RPM. When the queue drains, the screen follows the owner to the last accepted value.
+  fakebus::setQueueDepth(3);
+  w.state.base_rpm = 1000;
+  ui_update_rpm(1000);
+  wait(400);
+  for (int i = 0; i < 4; ++i) tapText(LV_SYMBOL_PLUS);
+  wait(100);
+  expectTrue("stepper_drain_before", lv_arc_get_value(arc) == 1000 && findLabel("1000") != nullptr,
+             "the refused fourth step did not show the owner's RPM before the drain");
+  fakebus::drain();
+  wait(400);
+  expectTrue("stepper_drain_owner_rpm", w.state.base_rpm == 1003 && lv_arc_get_value(arc) == 1003 && findLabel("1003") != nullptr,
+             "after the queue drained the arc and label do not show the owner's RPM");
+  checkpoint("home_rpm_drained");
+
+  // The same through the arc: three values held, the fourth refused with the error line.
+  fakebus::clearCommands();
+  w.state.base_rpm = 2000;
+  ui_update_rpm(2000);
+  wait(400);
+  for (int v = 2100; v <= 2400; v += 100) {
+    lv_arc_set_value(arc, v);
+    lv_obj_send_event(arc, LV_EVENT_VALUE_CHANGED, NULL);
+    wait(70);
+  }
+  wait(50);
+  expectTrue("arc_refused_error", findLabel("Control queue full") != nullptr, "the refused arc value showed no error line");
+  expectTrue("arc_refused_before", lv_arc_get_value(arc) == 2000, "the refused arc did not return to the owner's RPM before the drain");
+  fakebus::drain();
+  wait(400);
+  expectTrue("arc_refused_drain_owner_rpm", w.state.base_rpm == 2300 && lv_arc_get_value(arc) == 2300 && findLabel("2300") != nullptr,
+             "after the queue drained the shown RPM is not the last accepted value");
+  fakebus::setQueueDepth(0);
 }
 
 // F4: a refused stored load leaves the button on the owner's pattern and can be retried.
@@ -797,6 +863,7 @@ void stripDrag(lv_obj_t* strip, int x1, int x2) {
 bool haveText(const std::string& s) { return findLabel(s.c_str()) != nullptr; }
 
 void waveTableChangeCase();
+void waveNoTableCase();
 
 void wave_cursors() {
   fillTable();
@@ -910,6 +977,50 @@ void wave_cursors() {
   checkpoint("wave_cursors_reopened");
   closePage();
   waveTableChangeCase();
+  waveNoTableCase();
+}
+
+// Every canvas pixel is the page background.
+bool canvasAllBg(lv_obj_t* cv) {
+  lv_draw_buf_t* db = cv ? lv_canvas_get_draw_buf(cv) : nullptr;
+  if (!db) return false;
+  const int stride = (int)(db->header.stride / 2);
+  const uint16_t* px = (const uint16_t*)db->data;
+  for (uint32_t y = 0; y < db->header.h; ++y)
+    for (uint32_t x = 0; x < db->header.w; ++x)
+      if (px[(size_t)y * stride + x] != c16(0x0B1020)) return false;
+  return true;
+}
+
+// G9 R-3: the engine publishes a valid table with no slots (no active table): WAVE shows "No table",
+// the canvas holds nothing of the old table, the cursors are off; a real table brings the view back.
+void waveNoTableCase() {
+  fillTable();
+  fakebus::World& w = fakebus::world();
+  w.live.edge = 100;
+  openPage("wave", "WAVEFORM");
+  wait(300);
+  lv_obj_t* cv = waveCanvas();
+  if (!cv) { expectTrue("wave_canvas", false, "the WAVE page has no canvas"); return; }
+  tapText("CURSORS");
+  wait(150);
+  expectTrue("no_table_precondition", waveStrip() != nullptr && !canvasAllBg(cv), "no drawn table or no strip before the test");
+  w.table_info.valid = 1; w.table_info.seq = 7; w.table_info.slot_count = 0;
+  w.table_info.degrees = 0; w.table_info.channel_mask = 0;
+  wait(200);
+  expectTrue("no_table_canvas_clear", canvasAllBg(cv), "the canvas still shows the previous table");
+  expectTrue("no_table_cursors_off", waveStrip() == nullptr, "the cursor strip is still shown with no table");
+  expectTrue("no_table_label", findLabel("No table") != nullptr, "the readout does not say No table");
+  checkpoint("wave_no_table");
+  tapText("CURSORS");                       // nothing to measure: stays off
+  wait(100);
+  expectTrue("no_table_cursors_stay_off", waveStrip() == nullptr, "CURSORS turned the strip on with no table");
+  fillWaveTable(240, 360, 8, 4, 10, 20);
+  wait(200);
+  std::string why;
+  expectTrue("no_table_recovers", waveFrameMatches(cv, 240, 256, 0, false, 0, 0, 100, &why), why.c_str());
+  checkpoint("wave_table_back");
+  closePage();
 }
 
 // A different table while WAVE is open is a view change: a full repaint, both cursors back at
@@ -949,6 +1060,44 @@ void waveTableChangeCase() {
 
 // With the output running and nothing touched, a tick flushes only the columns the play cursor
 // leaves and enters; a view change flushes the canvas once.
+// A label with exactly this text anywhere under `o`, shown or not (the screen may be too small to show it).
+bool anyLabel(lv_obj_t* o, const char* text) {
+  if (lv_obj_check_type(o, &lv_label_class) && !strcmp(lv_label_get_text(o), text)) return true;
+  for (uint32_t i = 0; i < lv_obj_get_child_count(o); ++i)
+    if (anyLabel(lv_obj_get_child(o, (int32_t)i), text)) return true;
+  return false;
+}
+
+int ledCount(lv_obj_t* o) {
+  int n = lv_obj_check_type(o, &lv_led_class) ? 1 : 0;
+  for (uint32_t i = 0; i < lv_obj_get_child_count(o); ++i) n += ledCount(lv_obj_get_child(o, (int32_t)i));
+  return n;
+}
+
+// G9 UI-5: a canvas cell shorter than one lane gets no canvas and says "Too small", not "PSRAM required".
+void waveSmallCellCase() {
+  // G9 UI-3 (the sim board has 3 outputs, so this cannot fail before the fix): HOME has one LED per output.
+  expectTrue("home_led_count_is_outputs", ledCount(lv_screen_active()) == (int)board::caps().signal_outputs,
+             "the HOME LED count differs from BoardCaps.signal_outputs");
+  lv_display_t* d = lv_display_get_default();
+  const int32_t h0 = lv_display_get_vertical_resolution(d);
+  const int32_t w0 = lv_display_get_horizontal_resolution(d);
+  tapText("ADVANCED");
+  wait(100);
+  lv_display_set_resolution(d, w0, 150);   // the page is built into a screen with no room for the canvas
+  wait(100);
+  tapText("WAVEFORM");
+  wait(300);
+  setPageName("wave");
+  expectTrue("small_cell_no_canvas", waveCanvas() == nullptr, "a canvas was created in a cell shorter than one lane");
+  lv_obj_t* scr = lv_screen_active();
+  expectTrue("small_cell_label", anyLabel(scr, "Too small") && !anyLabel(scr, "PSRAM required"),
+             "the small cell is not labelled 'Too small' (or is labelled 'PSRAM required')");
+  lv_display_set_resolution(d, w0, h0);
+  wait(100);
+  closePage();
+}
+
 void wave_flush_area() {
   fillTable();
   fakebus::World& w = fakebus::world();
@@ -973,6 +1122,7 @@ void wave_flush_area() {
              ("a view change flushed " + std::to_string((unsigned long long)once) + " px; the canvas is " + std::to_string((unsigned long long)cw * ch)).c_str());
   checkpoint("wave_flush_zoomed");
   closePage();
+  waveSmallCellCase();
 }
 }  // namespace
 

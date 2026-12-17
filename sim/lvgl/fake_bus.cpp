@@ -9,6 +9,15 @@ namespace {
 World g_w;
 std::vector<std::string> g_cmds;
 long g_allocs = 0, g_frees = 0;
+unsigned g_depth = 0;
+std::vector<int32_t> g_held;
+
+// Executor::setRpm: the owner's RPM is the request clamped to 100..6000.
+void applyRpm(int32_t v) {
+  if (v < 100) v = 100;
+  if (v > 6000) v = 6000;
+  g_w.state.base_rpm = (uint32_t)v;
+}
 
 std::string describe(const app::Command& c) {
   char b[200];
@@ -43,6 +52,13 @@ void reset() {
   app::savedInit(&g_w.saved);
   app::storedInit(&g_w.stored);
   g_cmds.clear();
+  g_depth = 0;
+  g_held.clear();
+}
+void setQueueDepth(unsigned n) { g_depth = n; }
+void drain() {
+  for (int32_t v : g_held) applyRpm(v);
+  g_held.clear();
 }
 std::vector<std::string>& commands() { return g_cmds; }
 void clearCommands() { g_cmds.clear(); }
@@ -55,7 +71,12 @@ namespace app_bus {
 bool submit(const app::Command& c, bool) {
   using app::CmdType;
   if (fakebus::g_w.queue_full) return false;
+  if (c.type == CmdType::SetRpm && fakebus::g_depth > 0 && fakebus::g_held.size() >= fakebus::g_depth) return false;
   fakebus::g_cmds.push_back(fakebus::describe(c));
+  if (c.type == CmdType::SetRpm) {
+    if (fakebus::g_depth > 0) fakebus::g_held.push_back(c.u.val);
+    else fakebus::applyRpm(c.u.val);
+  }
   switch (c.type) {   // owned text is freed by the executor
     case CmdType::LoadDsl: case CmdType::SelectSaved: case CmdType::LoadStored:
       textFree(c.u.text); break;

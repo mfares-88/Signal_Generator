@@ -68,6 +68,7 @@ int64_t   s_left = 0;
 bool      s_paused = false;
 uint16_t  s_frozen = 0;         // play cursor slot captured on pause
 bool      s_dirty = true;       // view change pending: the next tick renders all lanes
+bool      s_no_table = false;   // the published table has no slots: canvas cleared, cursors off
 
 // Measurement cursors: slot positions, so they move with the waveform.
 bool      s_cur_on = false;
@@ -234,7 +235,10 @@ void set_text_if_changed(lv_obj_t* lbl, char* cache, size_t cache_n, const char*
 
 void update_readout(const WaveSrc& p) {
   char l1[96], l2[96];
-  if (!s_cur_on) {
+  if (p.slot_count == 0 || !p.table) {
+    snprintf(l1, sizeof l1, "No table");
+    l2[0] = 0;
+  } else if (!s_cur_on) {
     snprintf(l1, sizeof l1, "Cursors off");
     l2[0] = 0;
   } else {
@@ -315,9 +319,33 @@ void reset_cursors(const Frame& f) {
   s_dirty = true;
 }
 
+void set_tool_on(lv_obj_t* b, bool on);
+
+// A published table with no slots (or no source) is "no table": clear the canvas once, switch the
+// cursors off, keep nothing of the previous table's view.
+void show_no_table() {
+  if (s_no_table) return;
+  s_no_table = true;
+  lv_canvas_fill_bg(canvas_wave, lv_color_hex(COL_BG), LV_OPA_COVER);
+  s_cur_on = false;
+  s_active = kNone;
+  s_cur_ready = false;
+  s_col_play = s_col_a = s_col_b = -1;
+  s_handle_x[0] = s_handle_x[1] = -1;
+  set_tool_on(btn_cursors, false);
+  set_cursor_widgets_shown(false);
+  lv_obj_invalidate(canvas_wave);
+}
+
 void wave_update() {
   if (!canvas_wave) return;
   const WaveSrc p = wave_source();
+  if (p.slot_count == 0 || !p.table) {
+    show_no_table();
+    update_readout(p);
+    return;
+  }
+  if (s_no_table) { s_no_table = false; s_dirty = true; }
   Frame f = make_frame(p);
   if (!f.ok) return;
   if (!s_cur_ready || s_ready_gen != table_gen || s_ready_slots != f.view.slot_count) reset_cursors(f);
@@ -416,6 +444,7 @@ void on_wave_pause(lv_event_t* e) {
 
 void on_wave_cursors(lv_event_t* e) {
   LV_UNUSED(e);
+  if (s_no_table) return;          // nothing to measure
   s_cur_on = !s_cur_on;
   s_active = kNone;
   set_tool_on(btn_cursors, s_cur_on);
@@ -674,14 +703,20 @@ void open_wave_panel() {
   int32_t ch = lv_obj_get_content_height(cont_canvas);
   ch -= ch % kLaneLcm;
 
-  const size_t buf_bytes = LV_CANVAS_BUF_SIZE(cw, ch, LV_COLOR_DEPTH, LV_DRAW_BUF_STRIDE_ALIGN);
-  // PSRAM-first; on PSRAM-alloc failure do NOT fall back to the internal heap (the buffer would
-  // risk internal OOM): show a "PSRAM required" label instead.
-  canvas_buf = (lv_color_t*)board::pixelAlloc(buf_bytes, board::PixelMem::External);
+  // A cell with less than one lane of height has no canvas: say so, and allocate nothing for it.
+  const bool fits = cw > 0 && ch > 0;
+  s_no_table = false;
+  canvas_buf = nullptr;
+  if (fits) {
+    const size_t buf_bytes = LV_CANVAS_BUF_SIZE(cw, ch, LV_COLOR_DEPTH, LV_DRAW_BUF_STRIDE_ALIGN);
+    // PSRAM-first; on PSRAM-alloc failure do NOT fall back to the internal heap (the buffer would
+    // risk internal OOM): show a "PSRAM required" label instead.
+    canvas_buf = (lv_color_t*)board::pixelAlloc(buf_bytes, board::PixelMem::External);
+  }
   table_seq = 0;
   table_slots = 0;
-  table_buf = (uint8_t*)board::pixelAlloc(kTableCap, board::PixelMem::External);
-  if (canvas_buf && table_buf && cw > 0 && ch > 0) {
+  table_buf = fits ? (uint8_t*)board::pixelAlloc(kTableCap, board::PixelMem::External) : nullptr;
+  if (fits && canvas_buf && table_buf) {
     canvas_wave = lv_canvas_create(cont_canvas);
     lv_canvas_set_buffer(canvas_wave, canvas_buf, cw, ch, LV_COLOR_FORMAT_NATIVE);
     lv_obj_set_size(canvas_wave, cw, ch);
@@ -693,7 +728,7 @@ void open_wave_panel() {
     tmr_wave = lv_timer_create(on_wave_tick, 50, NULL);
   } else {
     lv_obj_t* lbl = lv_label_create(cont_canvas);
-    lv_label_set_text(lbl, "PSRAM required");
+    lv_label_set_text(lbl, fits ? "PSRAM required" : "Too small");
     lv_obj_add_style(lbl, &style_caption, 0);
     lv_obj_center(lbl);
   }

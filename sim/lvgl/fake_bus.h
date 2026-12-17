@@ -27,5 +27,10 @@ std::vector<std::string>& commands();    // one line per accepted command, in or
 void   clearCommands();
 long   textAllocs();
 long   textFrees();
+// Queue mode (plan 19 G9f). Depth 0 (default): a SetRpm takes effect on the fake owner's base_rpm at
+// once. Depth n > 0: accepted SetRpm commands are held; a submit beyond n held ones is refused;
+// drain() applies the held ones to base_rpm in order.
+void   setQueueDepth(unsigned n);
+void   drain();
 long   textOutstanding();                // allocs - frees
 }  // namespace fakebus

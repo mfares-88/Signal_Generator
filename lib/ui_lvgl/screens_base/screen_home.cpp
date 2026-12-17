@@ -13,6 +13,7 @@
 #include "PatternLibrary.h"
 #include "PickerModel.h"
 #include "Stepper.h"
+#include "board.h"
 
 namespace uiint {
 
@@ -49,6 +50,14 @@ static bool s_suppress_invert_cb = false;
 
 static uint32_t s_rpm_flash_until_ms = 0;
 static ui::Stepper s_step{};   // the +/- stepper's value and repeat count (D7)
+
+// Reconcile with the owner (ruling G9-R1): the time of the last local RPM action, and the keys to
+// test for a press. Zero time is "never".
+static uint32_t   s_rpm_action_ms = 0;
+static bool       s_rpm_action_any = false;
+static uint32_t   s_reconcile_ms = 0;
+static lv_obj_t*  btn_step[2] = {nullptr, nullptr};
+static void note_rpm_action() { s_rpm_action_ms = lv_tick_get(); s_rpm_action_any = true; }
 
 static void on_arc_changed(lv_event_t* e);
 static void on_pattern_clicked(lv_event_t* e);
@@ -179,6 +188,8 @@ void build_home_tab(lv_obj_t* page) {
   lv_obj_t* plus = row_key(rpm_row, LV_SYMBOL_PLUS, true, m.font_body);
   lv_obj_set_size(plus, m.min_target, m.min_target);
   lv_obj_t* steppers[2] = {minus, plus};
+  btn_step[0] = minus;
+  btn_step[1] = plus;
   for (int i = 0; i < 2; ++i) {
     void* dir = (void*)(intptr_t)(i == 0 ? -1 : 1);
     lv_obj_add_event_cb(steppers[i], on_step_event, LV_EVENT_SHORT_CLICKED, dir);
@@ -210,9 +221,12 @@ void build_home_tab(lv_obj_t* page) {
   lv_obj_set_flex_flow(status, LV_FLEX_FLOW_ROW);
   lv_obj_set_flex_align(status, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
   lv_obj_set_style_pad_column(status, m.gap, 0);
+  // One LED per signal output of the board, at most the three the pattern format has (as WAVE).
+  uint8_t outs = board::caps().signal_outputs;
+  if (outs == 0 || outs > 3) outs = 3;
   led_crank = make_led(status, COL_ACCENT, 255);
-  led_cam1  = make_led(status, COL_LED_OFF, 60);
-  led_cam2  = make_led(status, COL_LED_OFF, 60);
+  led_cam1  = outs >= 2 ? make_led(status, COL_LED_OFF, 60) : nullptr;
+  led_cam2  = outs >= 3 ? make_led(status, COL_LED_OFF, 60) : nullptr;
   lbl_link = lv_label_create(status);
   lv_obj_add_style(lbl_link, &style_caption, 0);
   lv_obj_set_style_text_font(lbl_link, font_px(m.font_label), 0);
@@ -263,6 +277,7 @@ static void on_arc_changed(lv_event_t* e) {
   if (released || (throttled_ok && rpm != s_last_sent_rpm)) {
     s_last_sent_rpm = rpm;
     s_last_send_ms  = now_ms;
+    note_rpm_action();
     s_on_rpm((uint32_t)rpm);
   }
 }
@@ -272,6 +287,7 @@ static void on_arc_changed(lv_event_t* e) {
 static void on_rpm_keypad_commit(void* ctx, int32_t v) {
   LV_UNUSED(ctx);
   show_rpm(v);
+  note_rpm_action();
   if (s_on_rpm) s_on_rpm((uint32_t)v);
 }
 
@@ -304,6 +320,7 @@ static void on_step_event(lv_event_t* e) {
   const int32_t before = s_step.value;
   const int32_t v = ui::stepApply(&s_step, dir, held);
   if (v == before) return;   // at a limit: nothing to send
+  note_rpm_action();
   app::Command c{};
   c.type = app::CmdType::SetRpm;
   c.u.val = v;
@@ -437,6 +454,29 @@ static void apply_channel_leds(uint8_t channel_mask, uint8_t invert_mask) {
   s_visible_invert_mask  = invert_mask;
 }
 
+// Ruling G9-R1: the screen follows the owner. With no RPM control pressed and 300 ms since the last
+// local action, a shown RPM that differs from AppState.base_rpm is replaced by the owner's value
+// (arc, label, stepper base). Runs on every UI tick (the shell calls home_apply each time).
+static void reconcile_rpm() {
+  if (!arc_rpm) return;
+  const uint32_t now = lv_tick_get();
+  if (s_rpm_action_any && (uint32_t)(now - s_rpm_action_ms) < 300) return;
+  if ((uint32_t)(now - s_reconcile_ms) < 50) return;
+  s_reconcile_ms = now;
+  if (lv_obj_has_state(arc_rpm, LV_STATE_PRESSED)) return;
+  for (int i = 0; i < 2; ++i)
+    if (btn_step[i] && lv_obj_has_state(btn_step[i], LV_STATE_PRESSED)) return;
+  app::AppState st{};
+  app_bus::readState(&st);
+  int32_t owner = (int32_t)st.base_rpm;
+  const int32_t lo = lv_arc_get_min_value(arc_rpm), hi = lv_arc_get_max_value(arc_rpm);
+  if (owner < lo) owner = lo;
+  if (owner > hi) owner = hi;
+  if (owner == lv_arc_get_value(arc_rpm)) return;
+  show_rpm(owner);
+  ui::stepBegin(&s_step, lo, hi, owner);
+}
+
 // Notifications for HOME (the former apply_pending_updates body): one harvest, applied in the
 // same order as before.
 void home_apply(const ui::Updates& u) {
@@ -512,6 +552,8 @@ void home_apply(const ui::Updates& u) {
     lv_obj_set_style_text_color(lbl_rpm_value, lv_color_hex(COL_ACCENT), 0);
     s_rpm_flash_until_ms = 0;
   }
+
+  reconcile_rpm();
 }
 
 }  // namespace uiint
