@@ -36,8 +36,3 @@ target_include_directories(sim_lvgl PRIVATE
   ${PNG_INCLUDE_DIRS})
 target_link_libraries(sim_lvgl PRIVATE lvgl_sim ${PNG_LIBRARIES} m)
 
-# Two warnings that the cycle-16 screen_home.cpp already has (an unused function and an unused
-# variable, both in the pick-list code that G6 deletes). They stay visible; they are not errors
-# for that one file. G6 removes this line together with the code.
-set_source_files_properties("${REPO}/lib/ui_lvgl/screens_base/screen_home.cpp" PROPERTIES
-  COMPILE_OPTIONS "-Wno-error=unused-function;-Wno-error=unused-variable")

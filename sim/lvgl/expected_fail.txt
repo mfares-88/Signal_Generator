@@ -1,8 +1,3 @@
 # <scenario> <assertion id>: the scenario must fail, and its first failing assertion must be this
 # one. An expected failure that passes, or that fails on another assertion, fails the loop.
-# G6 empties this file.
-home_closed_text closed_name_after_filter
-keypad_readout readout_unoccluded
-# At 1280x800 the old keypad's literal 300x216 box leaves the readout alone (it is not covered
-# there), so the first failing assertion at that size is the key size.
-keypad_readout keys_primary_target 1280x800
+# Empty since G6 (plan 17 section 6.1).

@@ -22,20 +22,6 @@ lv_style_t style_btn;        // shared OUTLINE button (1px accent border, transp
 // On-screen keyboard for the filter textarea. Lazily created on
 // lv_layer_top() the first time a textarea is focused (see ui_get_keyboard).
 static lv_obj_t* kb_filter = nullptr;
-// Modal numeric keypad (D8) — replaces spinbox steppers. The map MUST be a
-// file-scope `static const char* const`: lv_buttonmatrix_set_map STORES the
-// pointer (does NOT copy), so a stack-local array would dangle -> crash.
-static const char* const kKeypadMap[] = {
-  "1", "2", "3", "\n",
-  "4", "5", "6", "\n",
-  "7", "8", "9", "\n",
-  "Clear", "0", LV_SYMBOL_BACKSPACE, "\n",
-  "Back", "OK", ""
-};
-lv_obj_t* overlay_keypad    = nullptr;
-static lv_obj_t* lbl_keypad_value  = nullptr;
-static struct { lv_obj_t* target; int32_t min, max; char buf[16]; uint8_t len; } s_kp;
-
 // Per-value-box keypad field descriptor (D9). lv_spinbox_get_range/get_min/
 // get_max DO NOT EXIST in 9.2.2, so min/max/name are bound per box via
 // lv_obj_set_user_data and read back in on_value_box_clicked. <=3 boxes/page,
@@ -45,11 +31,6 @@ static KpField  s_kp_fields[8];
 uint8_t  s_kp_field_n = 0;
 
 
-// File-private forward declarations.
-static void open_numeric_keypad(lv_obj_t* target_spin, const char* field_name, int32_t min, int32_t max);
-static void close_numeric_keypad(bool commit);
-static void keypad_update_display();
-static void on_keypad_button_click(lv_event_t* e);
 static void on_value_box_clicked(lv_event_t* e);
 
 void init_styles() {
@@ -151,11 +132,21 @@ void make_value_box(lv_obj_t* parent, const char* caption, lv_obj_t** out_spin,
   if (out_spin) *out_spin = spin;
 }
 
-// Tap a value box -> open the modal keypad with the bound field's limits/name.
+static void commit_value_box(void* ctx, int32_t v) {
+  lv_spinbox_set_value((lv_obj_t*)ctx, v);
+}
+
+// Tap a value box -> open the keypad with the bound field's limits/name; OK writes the spinbox.
 static void on_value_box_clicked(lv_event_t* e) {
   lv_obj_t* spin = lv_event_get_target_obj(e);
   KpField* f = (KpField*)lv_obj_get_user_data(spin);
-  if (f) open_numeric_keypad(spin, f->name, f->min, f->max);
+  if (!f) return;
+  const char* unit = "";
+  const size_t n = f->name ? strlen(f->name) : 0;
+  if (f->name && strstr(f->name, "RPM")) unit = "RPM";
+  else if (n >= 3 && strcmp(f->name + n - 3, " us") == 0) unit = "us";
+  KeypadReq r{f->name, unit, f->min, f->max, lv_spinbox_get_value(spin), 0, commit_value_box, spin};
+  open_keypad(r);
 }
 
 
@@ -350,108 +341,6 @@ void on_ta_focused(lv_event_t* e) {
 void on_ta_defocused(lv_event_t* e) {
   LV_UNUSED(e);
   kb_hide();
-}
-
-// =====================================================
-// Modal numeric keypad (D8) — full-screen overlay on lv_layer_top(),
-// replaces the spinbox steppers. Single-modal: kb_hide() on open.
-// =====================================================
-
-// Repaint the live value label from s_kp.buf ("0" when empty).
-static void keypad_update_display() {
-  if (!lbl_keypad_value) return;
-  lv_label_set_text(lbl_keypad_value, s_kp.len ? s_kp.buf : "0");
-}
-
-// commit: clamp buf to [min,max] and write into the target spinbox; discard
-// otherwise. Always tears down the overlay (D8).
-static void close_numeric_keypad(bool commit) {
-  if (commit && s_kp.target) {
-    long v = strtol(s_kp.buf, NULL, 10);
-    if (v < s_kp.min) v = s_kp.min;
-    if (v > s_kp.max) v = s_kp.max;
-    lv_spinbox_set_value(s_kp.target, (int32_t)v);
-  }
-  if (overlay_keypad) { lv_obj_del(overlay_keypad); overlay_keypad = nullptr; }
-  lbl_keypad_value = nullptr;
-  s_kp.target = nullptr;
-}
-
-// VALUE_CHANGED dispatch (D8): get_selected_button -> get_button_text -> strcmp.
-static void on_keypad_button_click(lv_event_t* e) {
-  lv_obj_t* bm = lv_event_get_target_obj(e);
-  uint32_t id = lv_buttonmatrix_get_selected_button(bm);
-  if (id == LV_BUTTONMATRIX_BUTTON_NONE) return;
-  const char* t = lv_buttonmatrix_get_button_text(bm, id);
-  if (!t) return;
-
-  if (strcmp(t, "OK") == 0) { close_numeric_keypad(true); return; }
-  if (strcmp(t, "Back") == 0) { close_numeric_keypad(false); return; }
-  if (strcmp(t, "Clear") == 0) { s_kp.len = 0; s_kp.buf[0] = '\0'; }
-  else if (strcmp(t, LV_SYMBOL_BACKSPACE) == 0) {
-    if (s_kp.len) s_kp.buf[--s_kp.len] = '\0';
-  } else if (t[0] >= '0' && t[0] <= '9' && t[1] == '\0') {
-    if (s_kp.len < 8) { s_kp.buf[s_kp.len++] = t[0]; s_kp.buf[s_kp.len] = '\0'; }
-  }
-  keypad_update_display();
-}
-
-// Open the modal over `target_spin`, seeded empty, header "name (min-max)".
-static void open_numeric_keypad(lv_obj_t* target_spin, const char* field_name, int32_t min, int32_t max) {
-  if (overlay_keypad) return;            // single-modal
-  kb_hide();                             // hide on-screen keyboard first
-
-  s_kp.target = target_spin;
-  s_kp.min = min;
-  s_kp.max = max;
-  s_kp.len = 0;
-  s_kp.buf[0] = '\0';
-
-  overlay_keypad = lv_obj_create(lv_layer_top());
-  lv_obj_set_size(overlay_keypad, lv_pct(100), lv_pct(100));
-  lv_obj_set_style_bg_color(overlay_keypad, lv_color_hex(COL_BG), 0);
-  lv_obj_set_style_bg_opa(overlay_keypad, LV_OPA_COVER, 0);
-  lv_obj_set_style_border_width(overlay_keypad, 0, 0);
-  lv_obj_set_style_pad_all(overlay_keypad, 12, 0);
-  lv_obj_clear_flag(overlay_keypad, LV_OBJ_FLAG_SCROLLABLE);
-
-  lv_obj_t* hdr = lv_label_create(overlay_keypad);
-  lv_obj_add_style(hdr, &style_title, 0);
-  lv_label_set_text_fmt(hdr, "%s  (%ld-%ld)", field_name ? field_name : "",
-                        (long)min, (long)max);
-  lv_obj_align(hdr, LV_ALIGN_TOP_MID, 0, 8);
-
-  lbl_keypad_value = lv_label_create(overlay_keypad);
-  lv_obj_add_style(lbl_keypad_value, &style_value, 0);
-  lv_label_set_text(lbl_keypad_value, "0");
-  lv_obj_align(lbl_keypad_value, LV_ALIGN_TOP_MID, 0, 44);
-
-  lv_obj_t* bm = lv_buttonmatrix_create(overlay_keypad);
-  lv_buttonmatrix_set_map(bm, kKeypadMap);
-  lv_obj_set_size(bm, 300, 216);
-  lv_obj_align(bm, LV_ALIGN_BOTTOM_MID, 0, 0);
-  // Force montserrat_14 so LV_SYMBOL_BACKSPACE renders (default font lacks it).
-  lv_obj_set_style_text_font(bm, &lv_font_montserrat_14, 0);
-  lv_obj_set_style_bg_opa(bm, LV_OPA_TRANSP, LV_PART_MAIN);
-  lv_obj_set_style_border_width(bm, 0, LV_PART_MAIN);
-  lv_obj_set_style_pad_all(bm, 0, LV_PART_MAIN);
-  // FILLED keys (D11): dark-on-cyan, no per-key shadow.
-  lv_obj_set_style_bg_color(bm, lv_color_hex(COL_ACCENT), LV_PART_ITEMS);
-  lv_obj_set_style_bg_opa(bm, LV_OPA_COVER, LV_PART_ITEMS);
-  lv_obj_set_style_text_color(bm, lv_color_hex(COL_BG), LV_PART_ITEMS);
-  lv_obj_set_style_border_color(bm, lv_color_hex(COL_ACCENT), LV_PART_ITEMS);
-  lv_obj_set_style_border_width(bm, 1, LV_PART_ITEMS);
-  lv_obj_set_style_shadow_width(bm, 0, LV_PART_ITEMS);
-  lv_obj_set_style_radius(bm, 6, LV_PART_ITEMS);
-  lv_obj_add_event_cb(bm, on_keypad_button_click, LV_EVENT_VALUE_CHANGED, NULL);
-
-  // Inline cyan glow on the primary actions only — OK + Back (D11).
-  const lv_style_selector_t items_pressed = (lv_style_selector_t)LV_PART_ITEMS | (lv_style_selector_t)LV_STATE_PRESSED;
-  lv_obj_set_style_shadow_width(bm, 8, items_pressed);
-  lv_obj_set_style_shadow_color(bm, lv_color_hex(COL_ACCENT), items_pressed);
-  lv_obj_set_style_shadow_opa(bm, LV_OPA_50, items_pressed);
-
-  keypad_update_display();
 }
 
 }  // namespace uiint

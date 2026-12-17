@@ -3,21 +3,19 @@
 #include "ui_lvgl.h"
 #include "ui_internal.h"
 
-#include <ctype.h>
-#include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
 #include "AppBus.h"
 #include "PatternLibrary.h"
+#include "PickerModel.h"
 
 namespace uiint {
 
 static lv_obj_t* arc_rpm = nullptr;
 static lv_obj_t* lbl_rpm_value = nullptr;
 static lv_obj_t* lbl_rpm_caption = nullptr;
-static lv_obj_t* lbl_title = nullptr;
 static lv_obj_t* lbl_pattern = nullptr;
 static lv_obj_t* dd_patterns = nullptr;
 static lv_obj_t* btn_run = nullptr;
@@ -38,25 +36,20 @@ static lv_obj_t* led_cam2  = nullptr;
 static uint8_t s_visible_channel_mask = 0x01;
 static uint8_t s_visible_invert_mask  = 0x00;
 
-// M3.4: 64-pattern dropdown — we substitute lv_dropdown's "options"
-// string with all builtin patterns, prefixed by category section
-// markers. The mapping s_pattern_dd_to_builtin[] resolves a dropdown
-// selection (incl. section-marker offsets we skip via re-selection
-// logic) to a PatternLibrary::builtinByIndex(...) index. We hold up to
-// 128 entries to leave room for user patterns later.
-// 128 builtins + 4 category headers = 132 possible rows; +4 slack.
-#define UI_PATTERN_DD_CAP 136
-static int16_t s_pattern_dd_to_builtin[UI_PATTERN_DD_CAP];
-static uint8_t s_pattern_dd_entry_count = 0;
+// Pattern dropdown (plan 17 §5.9): its rows come from ui::PickerModel (SAVED = registered then
+// stored sources, then the four built-in categories). The UI keeps its own copies of the two
+// lists, each read with one app_bus call. The closed box shows a fixed text (P7).
+static constexpr size_t kPickItemsCap = app::kSavedMax + app::kStoredMax + 128;
+static ui::PickItem  s_items[kPickItemsCap];
+static ui::PickModel s_model;
 static lv_obj_t* ta_pattern_filter = nullptr;
 static char s_pattern_filter[32] = {0};
+static char s_dd_closed[app::kKeyBufLen];   // the closed-box text; refresh_closed_text() only
 
-// SAVED category (plan 16 §6.8): the UI's own copy of the saved list, refreshed
-// by one app_bus::readSaved() (list and active index are consistent). A saved
-// row holds -2 - k (k = index in this copy) in s_pattern_dd_to_builtin[]; a
-// header row holds -1.
-static app::SavedList s_saved{};
+static app::SavedList  s_saved{};
+static app::StoredList s_stored{};
 static uint8_t s_last_pattern = 0;   // last built-in index from ui_update_pattern
+static bool    s_have_pattern = false;
 
 static bool s_suppress_rpm_cb = false;
 static bool s_suppress_pattern_cb = false;
@@ -75,9 +68,10 @@ static void update_rpm_label(int32_t rpm);
 
 static void rebuild_pattern_dropdown_options(const char* filter);
 static void select_saved_row(int k);
+static void load_stored_row(int k);
 static void resync_saved();
+static void refresh_closed_text();
 static void on_pattern_filter_changed(lv_event_t* e);
-static const char* category_for_pattern(const PatternRef* p);
 
 // HOME-tab density (inline, Decision 12a).
 static constexpr int HOME_GAP    = 3;
@@ -148,7 +142,9 @@ void build_home_tab(lv_obj_t* page) {
   // D15: nudged down to (232,52) to clear the relocated LED row @ (321,15).
   dd_patterns = lv_dropdown_create(page);
   app_bus::readSaved(&s_saved);
+  app_bus::readStored(&s_stored);
   rebuild_pattern_dropdown_options(nullptr);
+  lv_dropdown_set_text(dd_patterns, s_dd_closed);
   lv_obj_align(dd_patterns, LV_ALIGN_TOP_LEFT, 232, 52);
   lv_obj_set_size(dd_patterns, 212, 34);
   lv_obj_set_style_radius(dd_patterns, HOME_RADIUS, 0);
@@ -162,6 +158,7 @@ void build_home_tab(lv_obj_t* page) {
   }
   lv_obj_add_event_cb(dd_patterns, on_pattern_changed, LV_EVENT_VALUE_CHANGED, NULL);
   lv_obj_add_event_cb(dd_patterns, on_pattern_open, LV_EVENT_CLICKED, NULL);
+  refresh_closed_text();
 
   // D15: nudged to (232,90), directly below the reflowed dropdown.
   ta_pattern_filter = lv_textarea_create(page);
@@ -258,32 +255,26 @@ static void on_arc_changed(lv_event_t* e) {
 
 static void on_pattern_changed(lv_event_t* e) {
   lv_obj_t* dd = lv_event_get_target_obj(e);
-  uint16_t sel = lv_dropdown_get_selected(dd);
-
   if (s_suppress_pattern_cb) return;
-  if (sel >= s_pattern_dd_entry_count) return;
+  int row = (int)lv_dropdown_get_selected(dd);
+  if (row >= (int)s_model.count) return;
 
-  // Resolve through the dd->builtin mapping. Category headers map to -1
-  // and the next real entry is auto-selected.
-  int16_t builtin_idx = s_pattern_dd_to_builtin[sel];
-  if (builtin_idx == -1) {
-    // Header row — advance to next valid entry (built-in or saved).
-    for (uint8_t i = sel + 1; i < s_pattern_dd_entry_count; ++i) {
-      if (s_pattern_dd_to_builtin[i] != -1) {
-        s_suppress_pattern_cb = true;
-        lv_dropdown_set_selected(dd, i);
-        s_suppress_pattern_cb = false;
-        builtin_idx = s_pattern_dd_to_builtin[i];
-        break;
-      }
-    }
-    if (builtin_idx == -1) return;
+  // A header row selects the next real row.
+  if (s_model.rows[row].kind == ui::RowKind::Header) {
+    const int next = ui::pickNextSelectable(&s_model, row);
+    if (next < 0) return;
+    s_suppress_pattern_cb = true;
+    lv_dropdown_set_selected(dd, (uint16_t)next);
+    s_suppress_pattern_cb = false;
+    row = next;
   }
-  if (builtin_idx <= -2) {
-    select_saved_row((int)(-2 - builtin_idx));
-    return;
+  const ui::PickRow& r = s_model.rows[row];
+  switch (r.kind) {
+    case ui::RowKind::Builtin:    if (s_on_pattern) s_on_pattern((uint8_t)r.index); break;
+    case ui::RowKind::Registered: select_saved_row(r.index); break;
+    case ui::RowKind::Stored:     load_stored_row(r.index); break;
+    default: break;
   }
-  if (s_on_pattern) s_on_pattern((uint8_t)builtin_idx);
 }
 
 
@@ -388,18 +379,15 @@ void home_apply(const ui::Updates& u) {
     }
   }
 
-  if (hasPattern) s_last_pattern = pattern;
+  if (hasPattern) { s_last_pattern = pattern; s_have_pattern = true; }
   if (hasPattern && dd_patterns) {
-    // M3.4: reverse-map builtin index -> dd row.
-    int row = -1;
-    for (uint8_t i = 0; i < s_pattern_dd_entry_count; ++i) {
-      if (s_pattern_dd_to_builtin[i] == (int16_t)pattern) { row = i; break; }
-    }
+    const int row = ui::pickFind(&s_model, ui::RowKind::Builtin, (int16_t)pattern);
     if (row >= 0) {
       s_suppress_pattern_cb = true;
       lv_dropdown_set_selected(dd_patterns, (uint16_t)row);
       s_suppress_pattern_cb = false;
     }
+    refresh_closed_text();   // also when the filter hides the announced row
   }
 
   // Saved list or active saved pattern changed: one read, rebuild, reselect.
@@ -439,226 +427,48 @@ void home_apply(const ui::Updates& u) {
 }
 
 // =====================================================
-// M3.4 — 64-pattern dropdown with category headers + search
+// Pattern dropdown on PickerModel
 // =====================================================
 
-static const char* category_for_pattern(const PatternRef* p) {
-  if (!p || !p->name_key) return "Other";
-  if (strncmp(p->name_key, "dizzy_", 6) == 0) return "Distributor";
-  if (p->channel_mask & 0x06) return "Crank+Cam";
-  if (p->channel_mask == 0x01) {
-    // Heuristic: missing-tooth wheels have name keys containing "_minus_"
-    // (e.g. sixty_minus_two, thirty_six_minus_one) or numeric "X_minus_Y".
-    if (strstr(p->name_key, "_minus_") != nullptr) return "Missing-tooth";
-    return "Angular OEM";
-  }
-  return "Angular OEM";
+static const char* builtin_label(size_t i) {
+  const PatternRef* p = PatternLibrary::builtinByIndex(i);
+  if (!p) return "";
+  const char* f = PatternLibrary::friendlyName(p->name_key);
+  return f ? f : (p->name_key ? p->name_key : "");
 }
 
-// ---- Fuzzy search (R3) ----
-//
-// fzf-lite subsequence scorer. `name_matches_filter` is kept as a thin
-// wrapper so the two existing call sites in the dropdown rebuild are
-// unchanged; the rebuild itself uses fuzzy_score() to rank rows.
-
-static inline char ci_lower(char c) {
-  return (char)tolower((unsigned char)c);
+// The only writer of the closed-box text. LVGL does not repaint a dropdown whose text pointer is
+// unchanged, so the box is invalidated every time.
+static void refresh_closed_text() {
+  const char* stored = (s_stored.active >= 0 && s_stored.active < (int8_t)s_stored.count) ? s_stored.name[s_stored.active] : "";
+  const char* saved = (s_saved.active >= 0 && s_saved.active < (int8_t)s_saved.count) ? s_saved.entry[s_saved.active].key : "";
+  const char* built = s_have_pattern ? builtin_label(s_last_pattern) : "";
+  snprintf(s_dd_closed, sizeof s_dd_closed, "%s", ui::pickActiveName(stored, saved, built));
+  if (dd_patterns) lv_obj_invalidate(dd_patterns);
 }
-
-// Case-insensitive substring test — lifted from the old matcher loop so we
-// don't depend on the non-portable strcasestr.
-static bool ci_substr(const char* hay, const char* needle) {
-  if (!hay || !needle) return false;
-  if (!*needle) return true;
-  const size_t nlen = strlen(needle);
-  for (const char* p = hay; *p; ++p) {
-    size_t i = 0;
-    for (; i < nlen; ++i) {
-      char a = ci_lower(p[i]);
-      char b = ci_lower(needle[i]);
-      if (!a || a != b) break;
-    }
-    if (i == nlen) return true;
-  }
-  return false;
-}
-
-// True if `c` begins a "word" relative to the preceding char `prev`:
-// after a separator, or on a digit<->alpha transition.
-static inline bool is_word_boundary(char prev, char c) {
-  if (prev == '_' || prev == '-' || prev == ' ') return true;
-  const bool prev_d = isdigit((unsigned char)prev) != 0;
-  const bool cur_d  = isdigit((unsigned char)c) != 0;
-  const bool prev_a = isalpha((unsigned char)prev) != 0;
-  const bool cur_a  = isalpha((unsigned char)c) != 0;
-  if (prev_d && cur_a) return true;
-  if (prev_a && cur_d) return true;
-  return false;
-}
-
-// Case-insensitive subsequence walk of `needle` over `hay`. Returns INT_MIN
-// when `needle` is not a subsequence; otherwise a positive-ish score that
-// rewards consecutive / word-boundary / start-of-string matches and
-// penalises gaps. Allocation-free, O(|hay|).
-static int fuzzy_score_one(const char* hay, const char* needle) {
-  if (!hay) return INT_MIN;
-  if (!needle || !*needle) return 0;
-
-  int score = 0;
-  bool prev_matched = false;   // was the previous hay char a match?
-  size_t ni = 0;               // index into needle
-  const char* h = hay;
-  char prev_c = '\0';
-
-  for (size_t hi = 0; h[hi]; ++hi) {
-    char hc = ci_lower(h[hi]);
-    char nc = ci_lower(needle[ni]);
-    if (hc == nc) {
-      score += 4;                                  // MATCH
-      if (prev_matched) score += 8;                // CONSECUTIVE
-      if (hi == 0) score += 12;                     // START-OF-STRING
-      else if (is_word_boundary(prev_c, h[hi])) score += 10;  // WORD-BOUNDARY
-      prev_matched = true;
-      if (!needle[++ni]) return score;             // consumed whole needle
-    } else {
-      if (prev_matched == false) score -= 1;       // GAP (only between hits)
-      prev_matched = false;
-    }
-    prev_c = h[hi];
-  }
-  return INT_MIN;  // needle not fully consumed → not a subsequence
-}
-
-// Best score over the friendly name and the raw key, with a strong bonus
-// when either contains the filter as a contiguous (case-insensitive)
-// substring so exact hits rank above scattered subsequences.
-static int fuzzy_score(const PatternRef* p, const char* friendly,
-                       const char* filter) {
-  if (!filter || !*filter) return 0;
-  const char* key = p ? p->name_key : nullptr;
-  int best = INT_MIN;
-  const int sf = fuzzy_score_one(friendly, filter);
-  const int sk = fuzzy_score_one(key, filter);
-  if (sf > best) best = sf;
-  if (sk > best) best = sk;
-  if (best == INT_MIN) return INT_MIN;
-  if (ci_substr(friendly, filter) || ci_substr(key, filter)) best += 100;
-  return best;
-}
-
-static bool name_matches_filter(const char* friendly, const char* key,
-                                 const char* filter) {
-  if (!filter || !*filter) return true;
-  // Wrapper over the scorer so existing call sites stay unchanged: a row
-  // matches iff the filter is a (fuzzy) subsequence of name or key.
-  PatternRef tmp{};
-  tmp.name_key = key;
-  return fuzzy_score(&tmp, friendly, filter) > INT_MIN;
-}
-
-// One scored dropdown candidate. Kept tiny + plain-old-data so the working
-// array below can live in .bss (see note on the static array).
-struct Cand {
-  int16_t     idx;    // builtin index (>= 0) or saved row (-2 - k); never a header
-  int         score;  // fuzzy_score(); 0 when no filter is active
-  const char* label;  // friendly name (or raw key) — .rodata, or s_saved for SAVED rows
-};
 
 static void rebuild_pattern_dropdown_options(const char* filter) {
   if (!dd_patterns) return;
-  // Build options string in 4 category-ordered passes, ranking rows within
-  // each category by fuzzy score when a filter is active.
   static char opts[4096];
-  size_t off = 0;
-  s_pattern_dd_entry_count = 0;
-
-  // Scratch candidate buffer for the current category. STATIC on purpose:
-  // ~136 * 16 B ≈ 2.2 KB belongs in .bss, NOT on the 8 KB loopTask stack
-  // that LVGL event dispatch already burdens.
-  static Cand cands[UI_PATTERN_DD_CAP];
-
-  const char* cats[] = { "SAVED", "Distributor", "Missing-tooth", "Crank+Cam", "Angular OEM" };
-  const size_t n = PatternLibrary::builtinCount();
-  const bool has_filter = (filter && *filter);
-
-  for (int ci = 0; ci < 5; ++ci) {
-    // Collect (and score) every matching pattern in this category.
-    int cand_count = 0;
-    if (ci == 0) {
-      // SAVED rows first, so the capacity cuts never remove them. Row label =
-      // the key; the filter applies to keys.
-      for (int k = 0; k < (int)s_saved.count && k < (int)app::kSavedMax; ++k) {
-        const char* key = s_saved.entry[k].key;
-        const int score = fuzzy_score(nullptr, key, filter);
-        if (score == INT_MIN) continue;
-        if (cand_count >= UI_PATTERN_DD_CAP) break;
-        cands[cand_count].idx   = (int16_t)(-2 - k);
-        cands[cand_count].score = score;
-        cands[cand_count].label = key;
-        ++cand_count;
-      }
-    }
-    for (size_t i = 0; ci > 0 && i < n; ++i) {
-      const PatternRef* p = PatternLibrary::builtinByIndex(i);
-      if (!p) continue;
-      if (strcmp(category_for_pattern(p), cats[ci]) != 0) continue;
-      const char* friendly = PatternLibrary::friendlyName(p->name_key);
-      const char* label = friendly ? friendly : p->name_key;
-      if (!label) continue;
-      const int score = fuzzy_score(p, friendly, filter);  // 0 when no filter
-      if (score == INT_MIN) continue;                       // not a match
-      if (cand_count >= UI_PATTERN_DD_CAP) break;
-      cands[cand_count].idx   = (int16_t)i;
-      cands[cand_count].score = score;
-      cands[cand_count].label = label;
-      ++cand_count;
-    }
-    if (cand_count == 0) continue;
-
-    // When filtering, insertion-sort descending by score (stable: equal
-    // scores keep library order). With no filter, all scores are 0 so the
-    // list stays in its current, stable library order — skip the sort.
-    if (has_filter) {
-      for (int a = 1; a < cand_count; ++a) {
-        const Cand key = cands[a];
-        int b = a - 1;
-        while (b >= 0 && cands[b].score < key.score) {
-          cands[b + 1] = cands[b];
-          --b;
-        }
-        cands[b + 1] = key;
-      }
-    }
-
-    // Header row (maps to -1). Preserve the existing capacity guard.
-    if (s_pattern_dd_entry_count >= UI_PATTERN_DD_CAP) break;
-    if (off > 0 && off + 1 < sizeof(opts)) opts[off++] = '\n';
-    {
-      const char* hdr_prefix = "-- ";
-      const char* hdr_suffix = " --";
-      const size_t need = strlen(hdr_prefix) + strlen(cats[ci]) + strlen(hdr_suffix);
-      if (off + need + 1 >= sizeof(opts)) break;
-      memcpy(opts + off, hdr_prefix, strlen(hdr_prefix)); off += strlen(hdr_prefix);
-      memcpy(opts + off, cats[ci], strlen(cats[ci]));    off += strlen(cats[ci]);
-      memcpy(opts + off, hdr_suffix, strlen(hdr_suffix)); off += strlen(hdr_suffix);
-    }
-    s_pattern_dd_to_builtin[s_pattern_dd_entry_count++] = -1;
-
-    // Emit labels and the builtin map in the SAME (ranked) order.
-    for (int k = 0; k < cand_count; ++k) {
-      if (s_pattern_dd_entry_count >= UI_PATTERN_DD_CAP) break;
-      const char* label = cands[k].label;
-      const size_t lab_len = strlen(label);
-      if (off + 1 + lab_len + 1 >= sizeof(opts)) break;
-      opts[off++] = '\n';
-      memcpy(opts + off, label, lab_len);
-      off += lab_len;
-      s_pattern_dd_to_builtin[s_pattern_dd_entry_count++] = cands[k].idx;
-    }
+  const char* titles[5] = { s_stored.full ? "SAVED (more on device)" : "SAVED",
+                            "Distributor", "Missing-tooth", "Crank+Cam", "Angular OEM" };
+  size_t n = 0;
+  for (int k = 0; k < (int)s_saved.count && k < (int)app::kSavedMax && n < kPickItemsCap; ++k)
+    s_items[n++] = ui::PickItem{0, ui::RowKind::Registered, (int16_t)k, s_saved.entry[k].key, nullptr};
+  for (int k = 0; k < (int)s_stored.count && k < (int)app::kStoredMax && n < kPickItemsCap; ++k)
+    s_items[n++] = ui::PickItem{0, ui::RowKind::Stored, (int16_t)k, s_stored.name[k], nullptr};
+  const size_t bn = PatternLibrary::builtinCount();
+  for (size_t i = 0; i < bn && n < kPickItemsCap; ++i) {
+    const PatternRef* p = PatternLibrary::builtinByIndex(i);
+    if (!p) continue;
+    const char* friendly = PatternLibrary::friendlyName(p->name_key);
+    const char* label = friendly ? friendly : p->name_key;
+    if (!label) continue;
+    s_items[n++] = ui::PickItem{ui::pickBuiltinSection(p->name_key, p->channel_mask), ui::RowKind::Builtin,
+                                (int16_t)i, label, p->name_key};
   }
-  if (off < sizeof(opts)) opts[off] = '\0';
-  else opts[sizeof(opts) - 1] = '\0';
-
+  ui::pickBuild(&s_model, s_items, n, titles, 5, filter);
+  ui::pickOptions(&s_model, titles, opts, sizeof opts);
   lv_dropdown_set_options(dd_patterns, opts);
 }
 
@@ -670,47 +480,54 @@ static void on_pattern_filter_changed(lv_event_t* e) {
   rebuild_pattern_dropdown_options(s_pattern_filter);
 }
 
-// Row of the dropdown that shows the current pattern: the active saved entry
-// when there is one, else the last built-in index the backend announced.
+// Row that shows the current pattern: the active stored source, else the active saved entry,
+// else the last built-in the owner announced; -1 when the filter hides it.
 static int current_pattern_row() {
-  if (s_saved.active >= 0 && s_saved.active < (int8_t)s_saved.count) {
-    const int16_t want = (int16_t)(-2 - s_saved.active);
-    for (uint8_t i = 0; i < s_pattern_dd_entry_count; ++i)
-      if (s_pattern_dd_to_builtin[i] == want) return i;
-    return -1;
-  }
-  for (uint8_t i = 0; i < s_pattern_dd_entry_count; ++i)
-    if (s_pattern_dd_to_builtin[i] == (int16_t)s_last_pattern) return i;
-  return -1;
+  if (s_stored.active >= 0 && s_stored.active < (int8_t)s_stored.count)
+    return ui::pickFind(&s_model, ui::RowKind::Stored, s_stored.active);
+  if (s_saved.active >= 0 && s_saved.active < (int8_t)s_saved.count)
+    return ui::pickFind(&s_model, ui::RowKind::Registered, s_saved.active);
+  if (!s_have_pattern) return -1;   // nothing announced yet: the list stays at its top
+  return ui::pickFind(&s_model, ui::RowKind::Builtin, (int16_t)s_last_pattern);
 }
 
 static void resync_saved() {
   app_bus::readSaved(&s_saved);
+  app_bus::readStored(&s_stored);
   if (!dd_patterns) return;
   s_suppress_pattern_cb = true;
   rebuild_pattern_dropdown_options(s_pattern_filter);
   const int row = current_pattern_row();
   if (row >= 0) lv_dropdown_set_selected(dd_patterns, (uint16_t)row);
   s_suppress_pattern_cb = false;
+  refresh_closed_text();
 }
 
-// A saved row was chosen: send its key as owned text (the executor frees it).
-// Any failure frees the text, reports the full queue and restores the row.
-static void select_saved_row(int k) {
-  if (k < 0 || k >= (int)s_saved.count || k >= (int)app::kSavedMax) return;
-  const char* key = s_saved.entry[k].key;
+// Send `key` as owned text in a command of type `t`. Any failure frees the text, reports the
+// full queue and restores the list.
+static void send_owned_name(app::CmdType t, const char* key) {
   const size_t len = strlen(key);
-  char* t = app_bus::textAlloc(len + 1);
-  if (t) {
-    memcpy(t, key, len + 1);
+  char* txt = app_bus::textAlloc(len + 1);
+  if (txt) {
+    memcpy(txt, key, len + 1);
     app::Command c{};
-    c.type = app::CmdType::SelectSaved;
-    c.u.text = t;
+    c.type = t;
+    c.u.text = txt;
     if (app_bus::submit(c, true)) return;
-    app_bus::textFree(t);
+    app_bus::textFree(txt);
   }
   ui_show_error("Control queue full");
   resync_saved();
+}
+
+static void select_saved_row(int k) {
+  if (k < 0 || k >= (int)s_saved.count || k >= (int)app::kSavedMax) return;
+  send_owned_name(app::CmdType::SelectSaved, s_saved.entry[k].key);
+}
+
+static void load_stored_row(int k) {
+  if (k < 0 || k >= (int)s_stored.count || k >= (int)app::kStoredMax) return;
+  send_owned_name(app::CmdType::LoadStored, s_stored.name[k]);
 }
 
 }  // namespace uiint

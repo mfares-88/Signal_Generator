@@ -77,6 +77,10 @@ void make_value_box(lv_obj_t* parent, const char* caption, lv_obj_t** out_spin,
                     int32_t min, int32_t max, int32_t initial,
                     int cap_x, int cap_y, int box_x, int box_y, int box_w, int box_h,
                     int digit_count = 4);
+// Numeric keypad modal (ui_keypad.cpp): one at a time on lv_layer_top(); commit runs on OK only.
+struct KeypadReq { const char* caption; const char* unit; int32_t min, max, initial; uint8_t decimals;
+                   void (*commit)(void* ctx, int32_t v); void* ctx; };
+void open_keypad(const KeypadReq& r);
 lv_obj_t* ui_get_keyboard();
 void kb_show_for(lv_obj_t* ta);
 void kb_hide();

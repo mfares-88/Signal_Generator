@@ -155,14 +155,23 @@ void home_closed_text() {
 void keypad_readout() {
   fillTable();
   openPage("sweep", "SWEEP");
+  char old[16];
+  snprintf(old, sizeof old, "%ld", (long)lv_spinbox_get_value(findObj("spinbox", 1)));
   tapObj("spinbox", 1);
   wait(150);
-  lv_obj_t* readout = findLabel("0");
+  lv_obj_t* readout = findLabel(old);   // fresh: the old value is shown
   checkpoint("keypad_open");
   expectUnoccluded("readout_unoccluded", readout);
   typeKeys("12");
   expectText("readout_text", "12");
   checkpoint("keypad_typed");
+  lv_obj_t* bm = findObj("btnmatrix", 0);
+  expectTrue("ok_disabled_below_min", bm && lv_buttonmatrix_has_button_ctrl(bm, 13, LV_BUTTONMATRIX_CTRL_DISABLED),
+             "OK is enabled for 12 (range starts at 100)");
+  typeKeys("00");
+  expectText("readout_valid", "1200");
+  expectTrue("ok_enabled_in_range", bm && !lv_buttonmatrix_has_button_ctrl(bm, 13, LV_BUTTONMATRIX_CTRL_DISABLED),
+             "OK is disabled for 1200");
   const ui::Metrics& m = ui::metricsFor(app::uiClassFor((uint16_t)g_w, (uint16_t)g_h, (uint16_t)g_diag));
   int small = 0, keys = 0;
   for (const Target& t : collectTargets(findRoot()))
@@ -170,7 +179,57 @@ void keypad_readout() {
   expectTrue("keys_primary_target", keys > 0 && small == 0, "a key side is below primary_target");
   tapText("OK");
   wait(150);
+  expectTrue("commit_writes_box", lv_spinbox_get_value(findObj("spinbox", 1)) == 1200, "the box did not take 1200");
   closePage();
+}
+
+// G6: stored DSL sources listed under SAVED, loaded by name, followed by the closed box.
+void saved_stored() {
+  fakebus::World& w = fakebus::world();
+  app::savedAdd(&w.saved, "alpha_saved", 360, 720, 1);
+  const char* names[] = {"bravo_dsl", "charlie_dsl"};
+  for (size_t i = 0; i < 2; ++i) snprintf(w.stored.name[i], sizeof w.stored.name[i], "%s", names[i]);
+  app::storedAdopt(&w.stored, 2, true);   // more files exist than are listed
+  ui_update_saved();
+  wait(300);
+  lv_obj_t* dd = findObj("dropdown", 0);
+  checkpoint("saved_home");
+  tapObj("dropdown", 0);
+  wait(300);
+  const char* opts = lv_dropdown_get_options(dd);
+  expectTrue("saved_title_more", opts && strstr(opts, "-- SAVED (more on device) --") != nullptr,
+             "the SAVED header lacks the marker");
+  expectTrue("stored_rows_listed", opts && strstr(opts, "bravo_dsl") && strstr(opts, "charlie_dsl"), "stored names missing");
+  checkpoint("saved_list_open");
+  tapText("charlie_dsl");
+  wait(200);
+  expectCmd("load_stored_sent", "LoadStored charlie_dsl");
+  expectNoCmd("nothing_else");
+  expectTrue("no_text_leak", fakebus::textOutstanding() == 0, "owned text was not handed on");
+
+  w.stored.active = 1;                     // the owner reports the load
+  snapshot(dd);
+  ui_update_saved();
+  wait(300);
+  expectShown("closed_follows_stored", dd, "charlie_dsl");
+  expectPixelsChanged("closed_stored_pixels", dd);
+  checkpoint("saved_active_stored");
+
+  ui_show_error("DSL compile error");
+  wait(200);
+  expectText("error_line", "DSL compile error");
+  checkpoint("saved_error");
+
+  w.queue_full = true;                     // a refused submit frees the text and says so
+  tapObj("dropdown", 0);
+  wait(300);
+  tapText("charlie_dsl");
+  wait(200);
+  w.queue_full = false;
+  expectNoCmd("refused_not_recorded");
+  expectText("queue_full_error", "Control queue full");
+  expectTrue("refused_text_freed", fakebus::textOutstanding() == 0, "text leaked after a refused submit");
+  checkpoint("saved_queue_full");
 }
 }  // namespace
 
@@ -178,7 +237,7 @@ const std::vector<Scenario>& scenarios() {
   static const std::vector<Scenario> v = {
     {"audit_all_screens", audit_all_screens}, {"sweep_roundtrip", sweep_roundtrip},
     {"wave_smoke", wave_smoke}, {"home_closed_text", home_closed_text},
-    {"keypad_readout", keypad_readout}};
+    {"keypad_readout", keypad_readout}, {"saved_stored", saved_stored}};
   return v;
 }
 }  // namespace sim
