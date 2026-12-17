@@ -3,7 +3,7 @@
 #   Loop C (--logic)    native tests listed in test/native_tests.manifest
 #   Loop D (--firmware) PlatformIO build; app size from the BUILT partition table
 #   Loop A (--sim)      sim/lvgl/run_sim.sh (plan 17 §5.10); exit 0 PASS, 1 FAIL, 3 NOT-RUN
-#   Loop B (--studio)   editor scope only; reports PARTIAL, never PASS, until the device link exists (Phase 5)
+#   Loop B (--studio)   editor + device link (sim/device); PARTIAL only while the link scope is not built
 # Exit codes: 0 every requested loop PASS; 1 a loop FAILED; 3 nothing failed but a loop is
 # NOT-RUN; 2 usage error. Each loop runs in a subshell; an unexpected exit becomes a FAIL line.
 # Exit code 4: nothing failed, nothing is NOT-RUN, but a loop is PARTIAL (part of its contract is not built).
@@ -667,13 +667,13 @@ run_loop_a() {
 }
 
 # ---------------------------------------------------------------- loop B
-# Editor scope only (cycle 18). The link scope (sim/device, protocol) is not built: the best
-# result is PARTIAL. This function never sets PASS.
+# The runner (studio/tools/loop_b.sh) decides the verdict: PASS needs the editor and the link scope
+# (plan 20 section 6.9). This function accepts PASS, PARTIAL, FAIL or NOT-RUN only from summary.txt.
 run_loop_b() {
   local dir="$OUT/studio" abs rc=0 st
   rm -rf -- "$dir"
   mkdir -p -- "$dir"
-  L_ARTIFACT=$dir; L_STATUS=FAIL; L_EXIT=1; L_MSG=""; L_KEYS=" scope=editor link=NOT-RUN"
+  L_ARTIFACT=$dir; L_STATUS=FAIL; L_EXIT=1; L_MSG=""; L_KEYS=""
   if [ ! -f studio/tools/loop_b.sh ]; then
     L_STATUS=NOT-RUN; L_EXIT=-; L_MSG="loop not built (studio/tools/loop_b.sh missing)"; return 0
   fi
@@ -687,10 +687,11 @@ run_loop_b() {
     L_MSG="studio runner aborted: $(last_nonempty "$dir/runner.log")"; return 0
   fi
   st=$(sed -n 's/^status=//p' "$dir/summary.txt" | head -n 1)
-  L_KEYS=" scope=editor link=NOT-RUN$(sed -n 's/^keys=/ /p' "$dir/summary.txt" | head -n 1)"
+  L_KEYS=$(sed -n 's/^keys=/ /p' "$dir/summary.txt" | head -n 1)
   L_MSG=$(sed -n 's/^msg=//p' "$dir/summary.txt" | head -n 1)
   case $st in
-    PARTIAL) L_STATUS=PARTIAL; L_EXIT=0; L_MSG="editor scope only: the device link is not built (Phase 5)" ;;
+    PASS) L_STATUS=PASS; L_EXIT=0 ;;
+    PARTIAL) L_STATUS=PARTIAL; L_EXIT=0; L_MSG="device link not built" ;;
     NOT-RUN) L_STATUS=NOT-RUN; L_EXIT=- ;;
     FAIL) L_EXIT=$(sed -n 's/^exit=//p' "$dir/summary.txt" | head -n 1)
           case $L_EXIT in ''|0|*[!0-9]*) L_EXIT=1 ;; esac ;;
