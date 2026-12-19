@@ -35,6 +35,7 @@ model override (`CLAUDE.md`, Standing rules 2).
 | Agent | Use for |
 |---|---|
 | `scout` | Lookups: where is X, what depends on Y |
+| `analyst` | Interpretive reading: transcript mining, rulings and decisions, cross-file reconciliation, report tables and counts |
 | `architect` | Plan synthesis and every contract change |
 | `adviser` | Escalation only: one question from the architect's `ESCALATE` line |
 | `refuter` | Read-only adversarial review, one lens and an exact file list per run |

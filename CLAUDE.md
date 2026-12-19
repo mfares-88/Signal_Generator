@@ -77,6 +77,8 @@ Every subagent follows these. Agent definitions point here.
 7. **Agent files and waves.** Never run a worker whose own agent file is edited in the same wave.
 8. **Token figures.** Agent `total_tokens` is final context size, not cost; cost comes from
    transcript usage sums.
+9. **Reading jobs:** scout (Haiku) for facts you can grep; analyst (Sonnet) for jobs that need
+   judgment across files. The orchestrator spot-checks every critical claim from either.
 
 ## Orchestrator protocol
 

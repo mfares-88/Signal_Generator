@@ -145,6 +145,7 @@ At most 3 to 4 agents running at once. No new agent above about 85% of the 5-hou
 | Refuters | Sonnet 5.5 | Move back to Opus only if Sonnet misses things. 30 turns. |
 | firmware-core, platform-esp, ui-lvgl, studio-web | Sonnet 5.5 | Split platform-esp tasks smaller. |
 | build-runner, scout, scribe | Haiku 5.5 | build-runner owns all builds and all waiting on them. |
+| analyst (new) | Sonnet 5.5, medium | Interpretive reading: transcripts, rulings, cross-file reconciliation, report tables and counts. Scout keeps greps and git facts. |
 | capture-analyst | Sonnet 5.5 | PicoScope capture analysis. |
 | editor | Sonnet 5.5 | Applies an edit spec with exact-match edits to the spec's files only. About 15 turns. |
 
