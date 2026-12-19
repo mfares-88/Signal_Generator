@@ -1,17 +1,16 @@
 # Signal Generator — agent rules
 
-Single source of rules for every coding agent in this repository.
+Architecture, verification and graphify rules for every coding agent in this repository. Process
+rules (git, dispatch, reporting, handoff) live in `CLAUDE.md`, which imports this file.
 Roadmap and target architecture: `_1.Plans/11.Master-Execution_plan.md`.
 
 ## 1. How work is run
 
-- Work is delivered in cycles using the `orchestrate-cycle` skill. The main session orchestrates
-  and does not implement.
-- Subagents live in `.claude/agents/`; skills in `.claude/skills/`. Roster and rationale:
-  `_1.Plans/10.Subagent-Roster_report.md`.
-- When dispatching a subagent, do **not** pass a model override; the agent file sets its model.
+- Work is delivered in cycles using the `orchestrate-cycle` skill.
+- Subagents live in `.claude/agents/` (each file sets its model); skills in `.claude/skills/`.
+  Original roster rationale: `_1.Plans/10.Subagent-Roster_report.md`.
 - Every agent edits only its own territory (ownership map in `orchestrate-cycle`).
-- Agents return the compact JSON report, not source code, to the orchestrator.
+- Orchestrator protocol, dispatch, report files and handback format: `CLAUDE.md`.
 
 ## 2. Architecture rules (never violate)
 
@@ -32,18 +31,14 @@ Roadmap and target architecture: `_1.Plans/11.Master-Execution_plan.md`.
 - A loop may report **PARTIAL** (pipeline exit code 4) when only part of its defined scope can run:
   loop B reports PARTIAL while the device link is not built (editor scope only). PARTIAL is never
   reported or implied as PASS; the verdict order is FAIL > NOT-PASS > PARTIAL > PASS.
-- A loop that does not exist yet or could not run is reported as **NOT-RUN with the reason**. It
-  is never reported or implied as passed.
-- Never skip, disable or loosen a test or check to get a pass.
+- NOT-RUN reporting and the never-loosen-a-test rule: `CLAUDE.md`, Standing rules 3 and 4.
 - Timing, jitter, display and touch behaviour are **hardware-only**. List them as deferred; they
   pass only after a PicoScope capture has been analysed (`capture-analyse`).
-- Check framework APIs against vendored source or the `espressif-docs` MCP server, not memory.
+- Framework API checks: `CLAUDE.md`, Standing rules 7 (which sources: `esp-idf-rules` skill).
 
 ## 4. Locked areas
 
-Do not modify without an explicit instruction from the user: `boards/*/` pin tables and display
-init sequences once verified on hardware, partition tables, and anything under
-`managed_components/` or `.pio/`.
+Listed in `CLAUDE.md`, Standing rules 6.
 
 ## 5. graphify
 
@@ -66,7 +61,8 @@ Rules:
 - If `graphify-out/wiki/index.md` exists, use it for broad navigation instead of raw source browsing.
 - Read `graphify-out/GRAPH_REPORT.md` only for broad architecture review or when
   query/path/explain do not surface enough context.
-- After modifying code, run `graphify update .` to keep the graph current (AST-only, no API cost).
+- After code changes, the orchestrator runs `graphify update .` once, in `/handoff` (AST-only, no
+  API cost). Subagents never run it.
 
 ## 6. Environment notes
 

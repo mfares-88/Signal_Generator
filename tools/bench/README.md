@@ -61,3 +61,15 @@ tools/bench/send.sh "STAT"
 - **Trap:** PicoScope's own "Frequency" on a missing-tooth crank includes the gap, so a 60-2 crank reads 58/60 × RPM. Take RPM from the median tooth period.
 - **Ringing:** dips to −0.4 V on edges are probe ground-lead ringing. Fit a ground spring for edge measurements.
 - **Low-pass:** PicoScope 7's per-channel low-pass filter once made the crank look sinusoidal at high RPM. SDK captures do not apply it.
+
+## Bench rules
+
+The serial-session and scope rules above apply (one persistent session, whole lines only, stop the
+session before flashing, close PicoScope 7 first). In addition:
+
+- Measurement verdicts come from the analysis tools (`tools/capture/`), never from a screenshot.
+- Before bench work, record the user's saved device settings; restore them afterwards.
+- Before a timing capture, confirm the generator state over serial (running, sweep off).
+- Raw captures and firmware images stay local; commit only reports and logs. Never force-add
+  ignored files.
+- Redact secrets (for example the SoftAP password) from serial logs before committing.

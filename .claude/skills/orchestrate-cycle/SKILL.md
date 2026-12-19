@@ -24,28 +24,27 @@ Use one kebab name for both artifacts:
 - `_1.Plans/<N>.<Name>_plan.md`
 - `_2.Outcomes/<N>.<Name>_outcome.md`
 
-Agent reports go under `_1.Plans/.cycle<N>-reports/` and use the exact top-level
-keys `status`, `edits`, `interfaces_consumed`, `deviations`, `risks`, and
-`verification`.
+Agent reports go under `_1.Plans/.cycle<N>-reports/<agent>-<task>.md`, with the
+contents and the handback format in `CLAUDE.md` "Agent rules".
 
 ## Agents
 
-Defined in `.claude/agents/`. Dispatch by name. **Do not pass a model override**
-when dispatching: a per-call model takes precedence over the agent definition
-and defeats the tiering.
+Defined in `.claude/agents/`; each file sets its model. Dispatch by name with no
+model override (`CLAUDE.md`, Standing rules 2).
 
-| Agent | Model | Use for |
-|---|---|---|
-| `scout` | haiku | Lookups: where is X, what depends on Y |
-| `architect` | fable | Plan synthesis and every contract change |
-| `refuter` | opus | Read-only adversarial review, one lens per run |
-| `platform-esp` | opus | ESP-IDF platform code, board components, ISR |
-| `firmware-core` | sonnet | Portable C++ core and native tests |
-| `ui-lvgl` | sonnet | LVGL screens, simulator scenarios |
-| `studio-web` | sonnet | Profile Studio web app and Playwright tests |
-| `capture-analyst` | sonnet | PicoScope capture analysis |
-| `build-runner` | haiku | Run pipeline loops, mechanical compile fixes |
-| `scribe` | haiku | Outcome documents and bench guides |
+| Agent | Use for |
+|---|---|
+| `scout` | Lookups: where is X, what depends on Y |
+| `architect` | Plan synthesis and every contract change |
+| `adviser` | Escalation only: one question from the architect's `ESCALATE` line |
+| `refuter` | Read-only adversarial review, one lens and an exact file list per run |
+| `platform-esp` | ESP-IDF platform code, board components, ISR |
+| `firmware-core` | Portable C++ core and native tests |
+| `ui-lvgl` | LVGL screens, simulator scenarios |
+| `studio-web` | Profile Studio web app and Playwright tests |
+| `capture-analyst` | PicoScope capture analysis |
+| `build-runner` | Run pipeline loops, mechanical compile fixes |
+| `scribe` | Outcome documents and bench guides |
 
 ## Ownership map
 
@@ -74,8 +73,8 @@ explicit approval and notification to every dependent owner.
 
 ## Phase 0 - Intake
 
-1. Read the user requirement, `AGENTS.md`, the master plan, the latest
-   plan/outcome pair, and the working tree state.
+1. Run `/start-cycle`: it reads `_1.Plans/HANDOFF.md`, checks the working tree and
+   reads only the files under "Read first". Facts beyond that come from the `scout`.
 2. Use `scout` (graphify first) for any lookup instead of reading source yourself.
 3. Compute the cycle number and artifact name.
 4. Ask only for a choice that materially changes the requested outcome.
@@ -87,8 +86,8 @@ Run `scout` agents in parallel for the affected areas. Then one `architect` run
 drafts the plan (see the `architecture-contracts` skill for what a plan must
 state).
 
-Then run at least three `refuter` agents in parallel, each with a different
-lens from the `refute-lenses` skill, chosen for what the cycle touches.
+Then run three `refuter` agents as one wave, each with one lens from the
+`refute-lenses` skill (chosen for what the cycle touches) and an exact file list.
 Reconcile every critical or major finding into the plan before writing it.
 
 ## Phase 2 - Contract gate
@@ -100,8 +99,9 @@ Dependent implementation starts only after this gate is green.
 ## Phase 3 - Implementation
 
 Dispatch one agent per disjoint territory. Agents read the plan and frozen
-contracts from disk, edit only their assigned files, and return the compact JSON
-report rather than source in chat.
+contracts from disk, edit only their assigned files, and hand back per `CLAUDE.md`
+"Agent rules". Agents that build or run a loop share one build slot
+(`CLAUDE.md`, Agent rules 2).
 
 Barriers, in order:
 
@@ -117,17 +117,18 @@ goes back through the `architect` and dependent notification.
 
 ## Phase 4 - Adversarial verification
 
-The orchestrator performs:
+The orchestrator dispatches these (it does not read the diff itself):
 
-1. hunk-by-hunk diff review against ownership and the plan's acceptance criteria;
+1. an ownership check by `scout`: `git diff --stat` against the ownership map;
 2. `tools/run_pipeline.sh --all` via `build-runner`;
-3. forbidden-dependency scan: no framework include in `core/`, no board macro in
-   `core/` or UI screens, no GPIO number outside a board file;
-4. RAM, flash and task-stack figures against the plan's budget;
-5. `refuter` passes on the diff, lenses chosen for what changed.
+3. forbidden-dependency scan by `scout`: no framework include in `core/`, no board
+   macro in `core/` or UI screens, no GPIO number outside a board file;
+4. RAM, flash and task-stack figures against the plan's budget, from the
+   build-runner report;
+5. `refuter` passes, one lens each with an exact file list, lenses chosen for what
+   changed.
 
-A loop that does not exist yet or cannot run is reported as NOT-RUN with the
-reason. It is never reported as passed.
+NOT-RUN reporting: `CLAUDE.md`, Standing rules 3.
 
 Route defects back to the original file owner, then rerun the affected loops.
 
@@ -146,8 +147,8 @@ reported as passed until a capture has been analysed by `capture-analyst`.
 - deviations and follow-ups;
 - complete files-touched manifest.
 
-Finish with `graphify update .`. Do not commit unless the user asks or the
-session's standing instructions require it.
+Finish with `/handoff`: it commits the cycle, runs `graphify update .` once and
+writes the handoff (`CLAUDE.md`, Standing rules 1).
 
 ## Quality constraints
 
@@ -157,5 +158,12 @@ session's standing instructions require it.
 - Persistent replacement is atomic and quota-aware.
 - Sweep OFF, LINEAR, LOG, and WAYPOINT remain independently verified.
 - ISR paths follow the `isr-rules` skill.
-- Framework APIs are checked against vendored source or the `espressif-docs`
-  MCP server, never recalled from memory.
+- Framework APIs are checked per `CLAUDE.md`, Standing rules 7.
+
+## Cycle practice
+
+- Run diff-stage refuters every cycle on code with no native test seam (serial
+  CLI, `main` wiring).
+- Use mutation checks on new logic; a surviving mutant usually means a missing
+  boundary test.
+- Budget flash and RAM with real headroom when planning a cycle.
