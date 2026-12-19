@@ -2,9 +2,9 @@
 
 ## Where the code is
 - Repo branch: claude/loving-bell-nf5984, HEAD 5c91070 before this docs commit (51d25c7 keyfix, 5c91070 agent files).
-  Pushed: no (the user said "Do not push"; b1a35b5 and later are unpushed). Dirty, deliberately left uncommitted:
+  Pushed: yes, with this handoff commit (user asked after the handoff). Dirty, deliberately left uncommitted:
   .claude/settings.local.json, graphify stamp, _1.Plans/.cycle20-reports/orchestrator-notes.txt, captures/cycle20/, .pipeline-*/.
-- Worktree /home/mfares/0.Projects/00.Signal_Generator-c21P4 on claude/c21-P4, HEAD 8dff560 (on 0a7ec32), unpushed.
+- Worktree /home/mfares/0.Projects/00.Signal_Generator-c21P4 on claude/c21-P4, HEAD 8dff560 (on 0a7ec32), pushed.
   Dirty, UNREVIEWED, left uncommitted: idf/build_board.sh (writes `SOURCE <sha> <clean|dirty>` into build_board.images)
   and idf/flash_board.sh (refuses a missing, dirty or not-HEAD sha). Report: platform-esp-bench24.md.
 - Build copies: ~/.cache/sg-c21/V2 (gate V at 0a7ec32), ~/.cache/sg-c21/v-base (c21-base = 0e41deb). No build running.
@@ -51,9 +51,9 @@ Cycle 21: ESP32-P4 port slice 1 (c21P4 `_1.Plans/21.P4-IDF-Port_plan.md`, now Re
 ## Decisions made (and why)
 - User: Q11 keep timer priority default; Q12 no ESP-IDF in cloud. P-1..P-4 frozen (2026-12-19).
 - Refuter maxTurns 30 -> 50 (user asked): reviewers ran out of turns; report-early rule limits loss on a stop.
-- WAITING FOR USER CONFIRMATION: build-runner maxTurns 25 -> 50, with safeguards (one build slot, never hand back with a
+- CONFIRMED by the user 2026-12-19: build-runner maxTurns 25 -> 50, with safeguards (one build slot, never hand back with a
   build or server running, work only in the named copy, update report per row).
-- WAITING FOR USER CONFIRMATION: rebuild-before-flash rule. flash_board.sh refuses an image whose SOURCE sha is missing,
+- CONFIRMED by the user 2026-12-19: rebuild-before-flash rule. flash_board.sh refuses an image whose SOURCE sha is missing,
   dirty or not HEAD; any commit (docs-only too) needs a rebuild before flashing; no override.
 
 ## Next gate
@@ -61,8 +61,7 @@ Cycle 21: ESP32-P4 port slice 1 (c21P4 `_1.Plans/21.P4-IDF-Port_plan.md`, now Re
   after V passes and the marker file exists.
 
 ## Waiting on the user (asked once, grouped)
-- Confirm build-runner maxTurns 50 and the rebuild-before-flash rule (blocks committing the SOURCE tie as policy).
-- Push: when to push claude/loving-bell-nf5984 and claude/c21-P4 (nothing pushed this session).
+- Nothing. (Rule and maxTurns confirmed; both branches pushed. The SOURCE tie code still needs its refuter before commit.)
 
 ## Next 3 actions
 1. build-runner: fix P.1 per §25.3, then the remaining §23.3 rows, `--all` and §9 mutations, in one build slot.
