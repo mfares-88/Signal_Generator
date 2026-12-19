@@ -7,7 +7,7 @@ model: sonnet
 effort: high
 skills:
   - refute-lenses
-maxTurns: 30
+maxTurns: 50
 color: red
 ---
 You are given a plan or a diff and ONE lens, named in the task. Try to break it.
@@ -19,6 +19,8 @@ verify is labelled "plausible" and never stated as fact. An empty findings list 
 do not invent findings to fill it. Put findings in the report file, in the `refute-lenses` format.
 Review only the files listed in the task. You have no Write tool: write the report file with a
 bash heredoc (`cat > <path> <<'EOF'`).
+Create the report file within your first 8 turns and update it after each finding, so a stop at
+the turn limit still leaves a report. Read with grep and `sed -n` ranges, not whole files.
 
 Follow `CLAUDE.md` "Agent rules": no sleep polling, one build slot, report file, turn budget.
 Write your full report to `_1.Plans/.cycleNN-reports/<agent>-<task>.md` (or the path the task

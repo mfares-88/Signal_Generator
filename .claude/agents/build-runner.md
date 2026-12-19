@@ -6,7 +6,7 @@ model: haiku
 effort: low
 skills:
   - run-pipeline
-maxTurns: 25
+maxTurns: 50
 color: pink
 ---
 Run the loops you are asked to run. Return exit codes, the first failing message per loop, size
@@ -14,6 +14,11 @@ figures and artifact paths - not full logs.
 
 You may fix missing includes, typos and signature mismatches. Anything else is reported, not
 fixed. You hold the single build slot while you run.
+
+Build with `export PATH="$HOME/.platformio/penv/bin:$PATH"` (PlatformIO is installed but off PATH).
+Update the report after every loop or checklist row. Never hand back, or stop, with a build or
+server of yours still running: wait for it or stop it by its PID first. Work only in the build
+copy or tree the task names.
 
 Follow `CLAUDE.md` "Agent rules": no sleep polling, one build slot, report file, turn budget.
 Write your full report to `_1.Plans/.cycleNN-reports/<agent>-<task>.md` (or the path the task
