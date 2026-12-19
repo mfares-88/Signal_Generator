@@ -1,113 +1,83 @@
-# Handoff: cycle 21 (with cycle 20 tail), written 2026-12-19 17:50 (Cairo) by session B (inventory)
-
-First handoff under guide v2. It is built from the read-only inventory
-`_1.Plans/handoff-log/2026-12-18-inventory.md`; anything not checked there is marked "unverified".
-No agent of the Dec 17 session was resumed or restarted.
+# Handoff: cycle 21, written 2026-12-19 19:00 (Cairo) by session 4417d967 (orchestrator)
 
 ## Where the code is
-- Repo branch: claude/loving-bell-nf5984 (cycle 20). HEAD is this handoff commit, on top of 99a0919. Pushed: yes, at
-  the end of this session. Dirty, deliberately left uncommitted: the keyfix edits (core/app_profile/AppProfile.cpp/.h,
-  core/rec_store/PackStore.cpp/.h, test/test_app_profile.cpp, test/rec_ram_file.h, test/native_tests.manifest,
-  untracked test/test_rec_store_wedge.cpp), .claude/settings.local.json, the graphify stamp,
-  _1.Plans/.cycle20-reports/orchestrator-notes.txt, captures/cycle20/, .pipeline-*/.
-- Worktree /home/mfares/0.Projects/00.Signal_Generator-c21P4 on claude/c21-P4, HEAD 9b4c028, clean. Pushed at
-  the end of this session (it had 10 commits not on the remote).
-- Worktrees c20-L (2afcf3a) and c20-Wui (d895a49): no upstream, left alone. ~/.cache/sg-c21/V: detached at 9b4c028
-  (gate V run copy).
-- Build copies: ~/.cache/sg-c20 (54 entries) and ~/.cache/sg-c21 (41 entries), described in inventory §3.
+- Repo branch: claude/loving-bell-nf5984, HEAD 5c91070 before this docs commit (51d25c7 keyfix, 5c91070 agent files).
+  Pushed: no (the user said "Do not push"; b1a35b5 and later are unpushed). Dirty, deliberately left uncommitted:
+  .claude/settings.local.json, graphify stamp, _1.Plans/.cycle20-reports/orchestrator-notes.txt, captures/cycle20/, .pipeline-*/.
+- Worktree /home/mfares/0.Projects/00.Signal_Generator-c21P4 on claude/c21-P4, HEAD 8dff560 (on 0a7ec32), unpushed.
+  Dirty, UNREVIEWED, left uncommitted: idf/build_board.sh (writes `SOURCE <sha> <clean|dirty>` into build_board.images)
+  and idf/flash_board.sh (refuses a missing, dirty or not-HEAD sha). Report: platform-esp-bench24.md.
+- Build copies: ~/.cache/sg-c21/V2 (gate V at 0a7ec32), ~/.cache/sg-c21/v-base (c21-base = 0e41deb). No build running.
 
 ## Cycle goal
-Cycle 21: ESP32-P4 port, slice 1, the application on the Waveshare 10.1" under ESP-IDF v6.0.2
-(c21P4 worktree `_1.Plans/21.P4-IDF-Port_plan.md`, Rev 4). Cycle 20 (link protocol, WiFi settings) is done except
-for the keyfix and the open parity rulings.
+Cycle 21: ESP32-P4 port slice 1 (c21P4 `_1.Plans/21.P4-IDF-Port_plan.md`, now Rev 7). Close gate V, then gate F (first flash).
 
 ## Done this cycle
-- T1, the native test for the P4 board file: loop C 68/68 (commit f29d042).
-- B4+B5: capture compat names, bench/fault images, flash_board.sh (commit 90e02cc). K1 (board.h comments) and the
-  B1 fix round finished (unverified beyond the earlier handoff note).
-- Gate V fixes (commit 9b4c028). Gate V refuters (c21P4 `.cycle21-reports/`): V-board 0 critical/0 major/8 minor,
-  V-isr 0/0/1, V-races 0/0/5. All three ended at their turn limit with some items unchecked.
-- Cycle 20 G-R2 platform fixes, including the WS TOO_LARGE backstop (commit 1145053). Loop D PASS, image 1,714,864;
-  C 67/67; B PASS.
-- Session A consolidation (commits 8297953, f61ef67, 99a0919).
-- P4 factory demo backup: captures/p4-backup/p4-factory-demo-full-32MB.bin (the .sha256 is in git, the .bin is not).
+- Keyfix: AppProfile lent-key lifetime; PackStore F1-F5; open() Io marks store failed; FileOps::noSpace bound in sim
+  (commit 51d25c7; reports main `.cycle21-reports/firmware-core-keyfix2.md`, `refute-keyfix-*.md`). C 68/68, D PASS, B PASS 86/86.
+- Rulings P-1..P-4 (cycle 20 parity) written and FROZEN by the user (main `.cycle21-reports/rulings-c20-parity.md`). Not implemented yet.
+- Plan rev 5 to 7: Q11/Q12 answered, §22 deviations, §23 gate V checklist, §24 bench rulings, §25 P.1 filing, §12a item 7
+  source tie (commits 0a7ec32, 8dff560; c21P4 `architect-progress.md`).
+- bench_cycle.py per §24: selftest 23/23, mutants M14-M16/M19/M23 killed (8dff560; `platform-esp-bench24.md`, `diff-refute-V3-bench.md`).
+- Gate V refuters on 9b4c028/0a7ec32: races, isr, bench, board, bodies; 0 critical, 0 major after §24 (`diff-refute-V2-*.md`).
+- Agent files: refuter and build-runner maxTurns 50, report-early and no-stray-build rules, pio PATH (5c91070).
 
 ## In progress or interrupted
-(Interrupted agents are not resumed. Start fresh with the report file.)
-- **Keyfix, "AppProfile lent key lifetime"** (firmware-core): stopped at the 5-hour limit on Dec 17 23:30. No
-  handback, no report, no review. Its edits are in the main worktree (listed above), identical to
-  ~/.cache/sg-c20/keyfix. Loop C 68/68 PASS in the copy; loops B and D NOT-RUN. Left: review, loops B and D, commit.
-- **Gate V `run_pipeline --all`** (build-runner, on ~/.cache/sg-c21/V at 9b4c028): stopped 23:30. Only loop C ran
-  (68/68 PASS, V-run1.txt). Loops A, B and D have no result. Left: the whole run.
-- **Cycle 21 architect plan revision**: stopped 13 s after start. Nothing written. Last status:
-  architect-progress.md (22:24, c21P4). Left: the whole revision.
-- **G-R2 fix round review**: the G-R2 refuters reviewed the code before the fix; no review of commit 1145053 is
-  recorded (unverified).
+- Gate V build-runner checklist (§23.3): rows S.1-S.5, D.1-D.11, A.2, A.3 PASS; P.1 FAIL (see Open findings).
+  Two build-runners stopped (one at its 25-turn limit, one stopped by the orchestrator at handoff), not resumed.
+  Left: every §23.3 row not in c21P4 `.cycle21-reports/build-runner-gateV.md`, incl. loop A, `--all`, §9 mutations,
+  rows 22, 23, 26, 26b, 47. Start a fresh build-runner (50 turns) from that report.
+- SOURCE tie (build_board/flash_board edits, uncommitted): needs a refuter (flash-safety lens), then row 47 (SOURCE line on
+  a real build; was NOT-RUN because the build slot was busy).
+- Keyfix wait grep `Verdict|VERDICT|overall` never matches anything: run_pipeline prints `PIPELINE <verdict> pass=..`;
+  `overall` is only a shell variable (tools/run_pipeline.sh:728-736). Grep `^PIPELINE` instead. Keyfix itself was complete.
 
-## Loop and pipeline state
-- claude/loving-bell-nf5984 at 1145053: D PASS, C 67/67, B PASS (gr2fix copy, Dec 17 23:10-23:28). A NOT-RUN in that
-  round (not recorded).
-- Main worktree with keyfix edits: C 68/68 PASS (keyfix copy, 23:29). B NOT-RUN (npm ci missing in the copy). D NOT-RUN
-  (agent stopped). A NOT-RUN.
-- claude/c21-P4 at 9b4c028: C 68/68 PASS (gate V copy). A, B, D NOT-RUN (run cut off).
-- P4 loop D in c21P4 (p1/p2a-c, Dec 17 23:00-23:04): FAIL / PARTIAL (build-failed, ESP-IDF not present, export.sh
-  failed). No later passing P4 loop D found. Whether these runs predate 9b4c028: unverified.
-- Hardware: nothing flashed in cycle 21. Gate F not started.
+## Loop and pipeline state (as of 2026-12-19 18:50)
+- Main tree at 51d25c7: C green 68/68, D green (S3 image 1,716,000), B green 86/86 (link 51/51, fixtures 648/648); A NOT-RUN.
+- c21P4 at 0a7ec32: D gate rows green except P.1; S3 image equals c21-base (1,689,184). A, `--all`, §9 NOT-RUN (interrupted).
 
 ## Open findings
-- F4 minor: an over-long TCP line gets BAD_FRAME before caps, which contradicts ruling R-L2
-  (`.cycle20-reports/diff-refute-FW-parity.md:21`). Architect ruling needed.
-- F5 minor: the FW3 engine-error mapping is not in the contract and has no test (same file :26). Architect.
-- F6 minor: WS client replace behaves differently on the board and in the sim (same file :31). Architect.
-- Store size rule: two overlapping rules (40% cap, and free plus pack room) that no document reconciles
-  (plan 20 lines 118, 434, 1311). Architect.
-- FW-storage refute: 2 major, 3 minor (`.cycle20-reports/`). Whether the G-R2 fixes closed them: unverified.
-- Gate V minors: 8 + 1 + 5 (c21P4 `.cycle21-reports/diff-refute-V-*.md`), plus items left unchecked there.
-- Unrecorded deviations from the Dec 17 transcript (inventory §7). Record or reverse them:
-  - "No UTF-8 check on WebSocket text" (17:44). FW2-progress.md:16-17 says outbound invalid bytes become '?'.
-  - Plan rev 4 accepted without a second review (16:13).
-  - P4: every other interrupt moved to the other core (21:42). Not in the 21.P4 plan.
-  - G5 deviation (66 vs 60 lines).
-- 2xB heap check: implemented (9b4c028), but plan row OR-F2 (line 839) does not state the number.
+- P.1 major: loop D gates the P4 at 8,388,608 B (partition), not 2,097,152 B (app); never checks diram_used<=180,000;
+  PIPELINE_SELFTEST_APP_LIMIT not applied to P4. Owner build-runner, tools/run_pipeline.sh only; expected `limit=3080192,2097152`;
+  M2/M2b must then make P.1 FAIL (plan §25.3).
+- P-4 noSpace firmware binding missing in lib/link_fw/pack_file_lfs.cpp (platform-esp).
+- Keyfix F5 test has no assertion that fails on HEAD (minor; firmware-core-keyfix2.md).
+- bench_cycle gaps (minor): gap/no-period/slots branches and CLI exit map without a case; M25, M30 survive; F3 plan text
+  (diff-refute-V3-bench.md, platform-esp-bench24.md).
+- V2-bodies minors: srcset stub label "cut C-CAP" vs "awaiting <gate>"; capture README lacks `--channels`; F3 jumper read-back
+  hardware-deferred (diff-refute-V2-bodies.md). Flash-script minors F2-F5 (diff-refute-V2-board.md).
+- Existing idf/build images lack the SOURCE line: rebuild before gate F.
 
 ## Decisions made (and why)
-- Keyfix edits stay uncommitted and out of this commit: they are unreviewed and only loop C ran (user, 2026-12-19).
-- The Dec 16 push and PR-to-main requests have expired: push only on the user's ask in the same session (user,
-  2026-12-19; CLAUDE.md standing rule 1).
-- Push claude/loving-bell-nf5984 and claude/c21-P4 at the end of session B. Leave c20-L and c20-Wui alone (user,
-  2026-12-19).
-- The old session's 167 MB of subagent transcripts are not copied into the repo. The plain task outputs and a link
-  list are in `_1.Plans/handoff-log/old-session-task-outputs/` (the repo stays small and the transcripts stay at
-  their durable path).
+- User: Q11 keep timer priority default; Q12 no ESP-IDF in cloud. P-1..P-4 frozen (2026-12-19).
+- Refuter maxTurns 30 -> 50 (user asked): reviewers ran out of turns; report-early rule limits loss on a stop.
+- WAITING FOR USER CONFIRMATION: build-runner maxTurns 25 -> 50, with safeguards (one build slot, never hand back with a
+  build or server running, work only in the named copy, update report per row).
+- WAITING FOR USER CONFIRMATION: rebuild-before-flash rule. flash_board.sh refuses an image whose SOURCE sha is missing,
+  dirty or not HEAD; any commit (docs-only too) needs a rebuild before flashing; no override.
 
 ## Next gate
-- Gate V (c21P4): none. It needs no board, only a completed `run_pipeline --all` on 9b4c028 plus the refuter minors
-  triaged. The orchestrator acts.
-- Gate F (c21P4): bench. It waits for gate V and for the marker file (plan line 507). The user flashes.
+- V: none (orchestrator), full §23.3 checklist incl. P.1 fixed, §9 mutations, refuters. Then F: bench, user flashes the P4
+  after V passes and the marker file exists.
 
 ## Waiting on the user (asked once, grouped)
-- §16 Q12 in the 21.P4 plan (cloud ESP-IDF install) is OPEN. Default in use: no; loop D gates are judged on the
-  bench PC. This blocks cloud loop D only.
+- Confirm build-runner maxTurns 50 and the rebuild-before-flash rule (blocks committing the SOURCE tie as policy).
+- Push: when to push claude/loving-bell-nf5984 and claude/c21-P4 (nothing pushed this session).
 
 ## Next 3 actions
-1. Review the keyfix (refuter wave on the main-worktree core/ and test/ edits listed above), then run loops B and D
-   (build-runner). Commit only after both.
-2. Gate V: build-runner runs `run_pipeline --all` on a clean copy of 9b4c028 (claude/c21-P4).
-3. Start a fresh architect for the cycle 21 plan revision, including rulings on F4 to F6 and the store-size
-   reconciliation (input: this file, inventory §6, architect-progress.md).
+1. build-runner: fix P.1 per §25.3, then the remaining §23.3 rows, `--all` and §9 mutations, in one build slot.
+2. refuter (flash-safety) on build_board.sh/flash_board.sh; then commit and run row 47.
+3. firmware-core implements P-1..P-4 (contracts, core, test, sim); then platform-esp binds noSpace on the board.
 
 ## Read first (in order)
-1. `_1.Plans/handoff-log/2026-12-18-inventory.md` (§4 agents, §6 rulings, §8 scout corrections).
-2. c21P4 `_1.Plans/21.P4-IDF-Port_plan.md`: status, §7.1 gates (line 483), §16, §21.
-3. c21P4 `_1.Plans/.cycle21-reports/architect-progress.md` and `diff-refute-V-*.md`.
-4. `_1.Plans/.cycle20-reports/GR2fix-progress.md` and `diff-refute-FW-parity.md`.
-5. Master plan `_1.Plans/11.Master-Execution_plan.md`, the P4 sections only.
-6. `tools/bench/README.md`, only before gate F.
+1. c21P4 `_1.Plans/21.P4-IDF-Port_plan.md`: status, §23.3, §24, §25.
+2. c21P4 `.cycle21-reports/build-runner-gateV.md`, `architect-progress.md` (Rev 7 section).
+3. Main `.cycle21-reports/rulings-c20-parity.md`.
+4. `tools/bench/README.md`, only before gate F.
 
 ## Do not
-- No new edits in core/ or test/ until the keyfix is reviewed.
-- Never run git in ~/.cache/sg-c21/c21P4. It is a stale copy whose `.git` file links to the real c21P4 worktree.
-- Do not resume Dec 17 agents. Start fresh agents from the report files.
-- Do not read FAIL logs on their own in ~/.cache/sg-c20 (fw3-studio, loopb, keyfix-logic); later PASS runs supersede
-  them.
-- Do not run more than 3 to 4 agents at once (on Dec 17 the 5-hour window ran out mid-wave with 13 agents active after 22:45).
+- Never run git in ~/.cache/sg-c21/c21P4 (stale copy).
+- Never start two pipeline runs in one copy; a build-runner did this in V2 (two --logic runs, one log).
+- Do not wait on a grep for "Verdict|overall"; use `^PIPELINE`.
+- Do not flash existing idf/build images (no SOURCE line).
+- graphify update NOT-RUN this handoff: graphify missing and pip blocked (PEP 668); install via pipx or a venv.
