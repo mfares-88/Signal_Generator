@@ -127,3 +127,49 @@ item 5, cycle 20, 12-16 14:23); sed -n 215-237 display file (kPortCheckBytes = 2
 git show --stat 9b4c028 (12 files, +437 -29); cat of the three V reports; git show 9b4c028 B-progress.md additions;
 ls ~/esp -> esp-idf-v6.0.2 with export.sh; $IDF_PATH empty (expected; scripts source export.sh themselves).
 CHECKS: none run (design task; checklist rows are for the build-runner).
+
+## §24 gate V bench-script rulings (2026-12-19, narrow run, HEAD 0a7ec32)
+
+Task: rule on diff-refute-V2-bench.md F1 (100 RPM seed), F2 (k >= k_s coin flip), M14 surviving
+mutations, F3-F5. Inputs read: refuter report; plan §6.8, §7.2, §8.5 B-P4.6b/B-P4.7, §9 M14;
+idf/tools/bench_cycle.py (whole); idf/main/bench.cpp:29,145-170 (live every 1000 ms, drift-free
+s_next_live += 1000); lib/ckp_gen/TableCkpGenerator.cpp:776-777 (cyc_start_us written once per wrap
+in the ISR, so a repeated wrap prints the identical value: d_n = 0 exactly). Plan edit pending.
+
+### §24 done
+Files edited: `_1.Plans/21.P4-IDF-Port_plan.md` (header Rev 6 line; new §24, 24.1-24.7). No code, build or git writes.
+Extra facts read: lib/patterns/builtin_tables_generated.h:1274-1294 (60-2 crank only = 120 slots/360 deg; cam
+variants = 240 slots/720 deg); lib/ckp_gen/SlotPeriod.h:1-12,49 (formula; kMinRpm 10).
+Rulings:
+- F1 (major): row pinned to crank-only `sixty_minus_two` (cycle 0.6 s at 100 RPM, k_n in {1,2}); 100 RPM quiet
+  170 lines; script reason `cycle-ge-line` for quiet k_n <= 0. Zero-pair rule, line-rate change rejected.
+  The refuter's probe matched the 720-degree reading of an ambiguous row.
+- A-1 (major, new): stress pair with k_n <= 0 (frozen stamp = stopped timer) passed; now FAIL reason=stall.
+- F2 (major): `k >= k_s` replaced by cum_bound = J(1 + k_s/k) <= p0/2; reason=cum-bound; CYCLE line gains
+  cycles_quiet/cycles_stress. "quiet >= 61 pairs" rejected.
+- F3: M14 revised to 20 cases a-t; reason checked in every case; preconditions asserted; oracle cases r, s;
+  big-lost case t kills per/40. All 9 survivors killed; none accepted as equivalent.
+- F4 fix (exit 3 for every bad invocation). F5 accept, wording "sampled wrap".
+- Gate V exit blocked on checklist row 40 until `--selftest` pass=20 fail=0 and refuter V3 mutation re-run.
+Assumptions: A-R6-1 (stall counter vs stopped timer), A-R6-2 (100 RPM per=200000 accepted), A-R6-3 (modelled cases).
+Commands run (read-only): sed/cat of refuter report, plan §6.8/§7/§8.5/§9/tail, bench_cycle.py, bench.cpp
+ranges; grep of TableCkpGenerator.cpp, builtin tables, SlotPeriod.h; awk count of the 60-2 table (120 bytes).
+CHECKS: none run (design task); selftest and mutation re-run are for platform-esp and the refuter.
+
+## Rev 7 narrow filing (2026-12-19, HEAD 0a7ec32 + uncommitted platform-esp edits)
+
+Task: file §12a source-tie deviation + MV4 rows; match plan cells to bench_cycle.py; record finding P.1.
+Files edited: `_1.Plans/21.P4-IDF-Port_plan.md` only (header Rev 7; §6.7 step 3a; §6.8 steps 1/3/4/5, input checks,
+output line; B-P4.0, B-P4.6b, B-P4.7 cells; §9 M2, new M2b, M14 row, MV4-MV4i; §12a item 7; §23.3 rows 22, 40,
+46 (M25), new 26b and 47, exit sentence; §24.6 n/o; §24.7 check and gate text; new §25). Backup of rev 6:
+scratchpad plan-rev6.bak (not in repo).
+Inputs read: platform-esp-bench24.md, build-runner-gateV.md, diff-refute-V3-bench.md (whole); plan ranges by sed;
+tools/run_pipeline.sh:595-640 and grep; idf/build_board.sh grep; bench_cycle.py:26-32,100-112,170-182 and reason grep.
+Findings: P.1 major. Read beyond the build-runner row: the IDF builder also leaves `diram_used` unchecked and ignores
+PIPELINE_SELFTEST_APP_LIMIT (both contrary to §6.6); fix scope in §25.3 covers all three; owner build-runner.
+Selftest count stated as a rule (N = cases in table, N >= 23), not a fixed number.
+Deviation from task: none beyond adding M2b (diram) and row 47 (SOURCE on a real build), both needed to prove §25.1/§25.3.
+Assumption A-R7-1: FAIL path prints the limit key (verify on first run).
+Commands (read-only): wc/grep/sed on plan and reports; grep/sed on run_pipeline.sh, build_board.sh, bench_cycle.py;
+python3 -I scratchpad/rev7.py (assert-each-anchor-once replacement) -> ok; git status -s / log -3 (read).
+CHECKS: none run (design task).
