@@ -1,0 +1,39 @@
+{
+ "status": "ok",
+ "edits": [
+  "_1.Plans/.cycle15-reports/G7-mutants-firmware-core.json"
+ ],
+ "interfaces_consumed": [
+  "test/native_tests.manifest",
+  "core/app_core/*",
+  "boards/jc4827w543/board_jc4827w543.cpp",
+  "test/reference/ref_world.cpp"
+ ],
+ "deviations": [
+  "M27 'pin 3 touch text' needed a case 3 added to the touch group; the plain removal crashes instead"
+ ],
+ "risks": [
+  "test_board_jc4827w543 strcmp()s a possible nullptr: variants that allow a refused pin die by SIGSEGV rather than a counted failure (still killed, but a null guard would give a clean message)",
+  "M26b killed by crash/ASAN abort only; same remark",
+  "M29, M35a/b not caught by test_app_dispatch_diff (by design: golden rows only)"
+ ],
+ "verification": [
+  "M25 killed: test_app_state 5 failing checks (test_app_dispatch passes 0 fail, not a killer)",
+  "M26a killed: test_app_dispatch 2, test_app_dispatch_diff failing (rows T LOAD missing, M33 row)",
+  "M26b (LoadDsl without text) killed by crash only: test_app_dispatch SIGSEGV (-11), test_app_dispatch_diff ASAN abort; no assertion failure count",
+  "M27 pin 3 touch text: killed test_board_jc4827w543 2 failing checks (strcmp pin 3 strapping text). First variant (3 simply removed from strapping, no case 3) crashes -11 (strcmp on nullptr in test)",
+  "M27 46 allowed: killed by crash only (-11, strcmp on nullptr, 0 counted failures)",
+  "M27 pin>=48: killed, 2 failing checks (pin 48 LCD text)",
+  "M27 case 38 moved to SD group (and removed from touch): killed, 2 failing checks (pin 38 touch text). Moving without removing is a build error (duplicate case)",
+  "M28 killed: test_app_dispatch 2, diff 2 (row L P)",
+  "M29 killed: test_app_dispatch 1 (row E OK reply is one emit); diff passes (not a killer)",
+  "M30 killed: test_app_dispatch_diff 71 failing checks (println(const char*) variant), 19 for println(int) variant; test_app_dispatch unaffected",
+  "M31 killed: test_app_json 4, test_app_dispatch 4 (row J escaped type is decoded); diff run too (was in the batch)",
+  "M32 killed: test_app_dispatch 1 (J sweep queue full counts the drop), diff 2 (433 mismatches)",
+  "M33 killed: test_app_dispatch 1 (T LOAD missing and oom), diff 2",
+  "M35a (`{` after r timeout does not open JSON mode) killed: test_app_dispatch 23 failing checks (row J10); diff passes since J10 is old_ok=false",
+  "M35b (JSON mode left after 4 chars, before LF) killed: test_app_dispatch 23 failing checks (row J10); diff passes",
+  "baseline in scratch copy green first: test_board 135/0, diff 300379/0, dispatch 50445/0",
+  "method: rsync of core test lib boards ports to /tmp/c15mut, g++ -std=c++17 -Wall -Wextra with manifest flags, file restored from real tree after each mutant; real tree untouched, run_pipeline/PlatformIO not run"
+ ]
+}

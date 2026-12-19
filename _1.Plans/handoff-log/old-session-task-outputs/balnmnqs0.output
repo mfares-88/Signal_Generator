@@ -1,0 +1,9 @@
+0
+0e41deb4be4447564be7f1bdda69e1c4c096cb01
+ ports/board.h | 5 +++++
+ 1 file changed, 5 insertions(+)
+LOOP C logic FAIL exit=1 tests=67/67 artifact=.pipeline/logic msg="loop C modified tracked files"
+PIPELINE FAIL pass=0 fail=1 not-run=0
+exit=1
+
+[exited with code 0]

@@ -1,0 +1,7 @@
+io_size_restored=0 test_rec_store_io: 202 checks, 6 failure(s)  <= no_undo
+ignore_sync: SED NO-OP
+test_rec_store_powercut: 13593 checks, 5346 failure(s)  <= no_torn_truncate
+commit_no_cleanup: SED NO-OP
+test_rec_store: 775 checks, 161 failure(s)  <= order
+
+[exited with code 144]

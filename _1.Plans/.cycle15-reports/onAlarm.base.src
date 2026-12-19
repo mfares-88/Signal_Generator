@@ -1,0 +1,18 @@
+bool IRAM_ATTR TableCkpGenerator::onAlarm(
+    gptimer_handle_t /*timer*/, const gptimer_alarm_event_data_t * /*edata*/,
+    void *user_ctx) {
+  TableCkpGenerator *self = static_cast<TableCkpGenerator *>(user_ctx);
+  uint16_t e = self->_edge_counter;
+  uint8_t b = self->_table[e] ^ self->_invert_mask;
+  dedic_gpio_bundle_write(self->_bundle, self->_bundle_mask, b);
+  if (self->_reverse) {
+    e = (e == 0) ? (uint16_t)(self->_slot_count - 1) : (uint16_t)(e - 1);
+  } else if (++e >= self->_slot_count) {
+    e = 0;
+    uint32_t now = (uint32_t)esp_timer_get_time();
+    self->_cycle_duration_us = now - self->_cycle_start_us;
+    self->_cycle_start_us = now;
+  }
+  self->_edge_counter = e;
+  return false;
+}

@@ -1,0 +1,71 @@
+{
+  "status": "ok",
+  "edits": [
+    "tools/run_pipeline.sh (rewritten, owned file): F1 usage check ^[1-9][0-9]*$ (exit 2), base-10 arithmetic, each loop in a subshell with unexpected exit or wrong LOOP-line count turned into FAIL, final count check; F2 python field 3 must be exactly one .py path, empty field 3 FAILs; F4 --write in field 4 rejected and tracked-file snapshot before/after loop C; F5 PYTHON override removed, python3 -I -S version token check, NOT-RUN if older or missing; F6 app size from built .pio/build/<env>/partitions.bin (app0 else largest), cross-checked against CSV, built table deleted before build and must be newer than the start marker"
+  ],
+  "interfaces_consumed": [
+    "test/native_tests.manifest (read only)",
+    "partitions_signalgen.csv via pio project config (read only)",
+    ".pio/build/esp32-s3-n4r8/partitions.bin (ESP partition table binary, read only)",
+    "pio CLI (project config, run, run -t clean)",
+    "tools/cloud/pio_trust_proxy.sh (unchanged)"
+  ],
+  "deviations": [
+    "PYTHON environment variable removed as F5 requires; .claude/skills/run-pipeline/SKILL.md and plan 6.4 still document PYTHON and must be updated by their owners (not edited here)",
+    "Added fail-closed checks not in the refuter list: cxx entry with no sources FAILs; PIPELINE_SELFTEST_APP_LIMIT longer than 15 digits exits 2; empty image FAILs; built partition table is deleted before the build and must be newer than the start marker",
+    "Output of size.txt gained a built_partition_table= line",
+    "Loop C FAIL for a parse error reports tests=0/0 or tests=0/<total> as before (no compile)",
+    "Negative tests N23 and N24 mutate a scratch copy of the script to inject a loop abort and a duplicate LOOP line; they test the harness, not the real script",
+    "Negative N6 as literally written (grep >> same file) cannot run; the same mutation was applied with a temp file"
+  ],
+  "risks": [
+    "F4 snapshot: any edit to a tracked file during loop C (for example capture-analyst editing tools/capture/test_measure_period.py while the pipeline runs) makes loop C FAIL with 'loop C modified tracked files'; rerun after edits settle",
+    "F6 relies on pio regenerating partitions.bin after the script deletes it; verified on the real esp32-s3-n4r8 build (clean and incremental runs both PASS)",
+    "Loop C and D hashes use sha256sum (falls back to cksum); bash 5.2.21 was used, older bash versions are untested",
+    "Loop D FAIL on a wrong pio exit now reports exit=1 when the loop reports exit 0 with a failure message (first_exit is forced to 1)",
+    "Hardware checks (timing, display, touch) remain hardware-deferred; not part of loops C or D"
+  ],
+  "verification": [
+    "bash -n tools/run_pipeline.sh -> 0",
+    "tools/run_pipeline.sh --logic -> rc=0, LOOP C PASS tests=7/7",
+    "tools/run_pipeline.sh --firmware -> rc=0, LOOP D PASS image=1626176 limit=3080192 ram=142216 flash=1601617",
+    "A3.3 --sim and --studio -> NOT-RUN lines, rc=3 each",
+    "A3.4 --all -> rc=3, 4 LOOP lines in order C D A B, PIPELINE NOT-PASS pass=2 fail=0 not-run=2",
+    "A3.5 no args and --bogus -> rc=2 and rc=2",
+    "A3.6 run from /tmp -> LOOP C PASS, rc=0",
+    "A3.7 bash -n 0; executable 0; set -o pipefail count 1; set -e count 0",
+    "A3.8 forbidden TLS grep -> no output, rc=1",
+    "A3.9 PIPELINE_ variables -> PIPELINE_CLEAN, PIPELINE_OUT, PIPELINE_SELFTEST_APP_LIMIT",
+    "A3.10 counts -> 2, 1, 2, 2, 0",
+    "A3.11 git status .pipeline count -> 0",
+    "A3.12 run-pipeline SKILL.md counts -> 0, 1, 1",
+    "A3.13 signal-verify diff line count -> 8",
+    "A3.14 PIPELINE_CLEAN=1 --logic --firmware -> rc=0, both PASS, warnings=8, attempts=1",
+    "N1 run failure -> LOOP C FAIL exit=1 tests=7/8 msg test_demo: FAIL demo, rc=1",
+    "N2 compile failure -> FAIL exit=1 tests=6/7, rc=1",
+    "N3 missing file -> FAIL tests=0/7 missing file test/test_dsl_lexer.cpp, rc=1",
+    "N4 empty manifest -> FAIL manifest has no entries, rc=1",
+    "N5 unlisted test -> FAIL test/test_orphan.cpp not listed, rc=1",
+    "N6 duplicate (temp-file form) -> FAIL duplicate manifest entry: test_slot_period, rc=1",
+    "N7 missing manifest -> FAIL manifest not found, rc=1",
+    "N8 failing python test -> FAIL tests=6/7 msg test_measure_period: FAIL py demo, rc=1",
+    "N9 unlisted python test -> FAIL tools/capture/test_extra.py not listed, rc=1",
+    "N10 build failure (scratch, real pio) -> LOOP D FAIL exit=1 msg fatal error nonexistent_pipeline_selftest.h, rc=1",
+    "N11 oversize (scratch, real pio) -> FAIL limit=1000000 msg image 1626176 B exceeds app partition 1000000 B, rc=1",
+    "N12 limit cannot be raised -> PASS limit=3080192, rc=0",
+    "N13 PIPELINE_SELFTEST_APP_LIMIT=0 -> usage message, rc=2",
+    "N14 PIPELINE_SELFTEST_APP_LIMIT=0900000 -> usage message, rc=2",
+    "N15 python field 3 with extra token -> FAIL test_measure_period: python entry must list exactly one script, rc=1",
+    "N16 python field 3 empty -> FAIL same message, rc=1",
+    "N17 field 4 --write -> FAIL test_golden_write: --write is not allowed in run arguments, rc=1",
+    "N18 test that edits a tracked file -> FAIL loop C modified tracked files (test ran 8/8 before the check), rc=1",
+    "N19 PYTHON=true with failing python test -> FAIL test_measure_period: FAIL py demo, rc=1",
+    "N20 python3 reports older than 3.8 (wrapper prints nothing for the version check) -> LOOP C NOT-RUN msg python3 is older than 3.8 or does not run, rc=3",
+    "N21 fake pio with app partition patched to 2097152 -> FAIL msg built partition table differs from partitions_signalgen.csv, rc=1",
+    "N22 fake image 1500000 B with limit 1000000 -> FAIL image 1500000 B exceeds app partition 1000000 B, rc=1",
+    "N23 scratch script with injected 1/0 in loop D -> FAIL msg loop firmware aborted unexpectedly (rc=1): division by 0, rc=1",
+    "N24 scratch script with injected extra LOOP D line -> FAIL msg loop firmware printed 2 LOOP lines (expected 1), rc=1",
+    "Real --all in repo -> rc=3, C PASS, D PASS, A NOT-RUN, B NOT-RUN, PIPELINE NOT-PASS pass=2 fail=0 not-run=2",
+    "hardware-deferred: timing, display and touch behaviour are not covered by loops C or D"
+  ]
+}

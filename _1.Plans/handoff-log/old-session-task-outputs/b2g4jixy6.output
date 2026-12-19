@@ -1,0 +1,9 @@
+curl: (28) Operation timed out after 60001 milliseconds with 0 bytes received
+max9924/a.pdf: cannot open `max9924/a.pdf' (No such file or directory) stat: cannot statx 'max9924/a.pdf': No such file or directory
+curl: (28) Operation timed out after 60924 milliseconds with 0 bytes received
+max9924/b.pdf: cannot open `max9924/b.pdf' (No such file or directory) stat: cannot statx 'max9924/b.pdf': No such file or directory
+max9924/c.pdf: HTML document, ASCII text, with very long lines (4313), with 13895
+ncv1124/b.pdf: HTML document, Unicode text, UTF-8 text, with very long line 308637
+ncv1124/c.pdf: HTML document, Unicode text, UTF-8 text, with very long line 308637
+
+[exited with code 0]

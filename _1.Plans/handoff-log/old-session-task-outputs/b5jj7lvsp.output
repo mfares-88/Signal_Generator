@@ -1,0 +1,11 @@
+LOOP C logic PASS exit=0 tests=45/45 artifact=.pipeline/logic msg=-
+PIPELINE PASS pass=1 fail=0 not-run=0
+EXIT=0
+ M .claude/settings.local.json
+ M _1.Plans/.cycle17-reports/acceptance.sh
+ M _1.Plans/17.TouchUI-Sim-Picker_plan.md
+ M tools/run_pipeline.sh
+?? boards/host_sim/
+?? sim/
+
+[exited with code 0]

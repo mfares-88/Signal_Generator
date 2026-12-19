@@ -1,0 +1,17 @@
+# Cycle 20 orchestrator notes (rulings, bench facts). Secrets never written here.
+R-O1 (G1/L2): test/check_core_purity.py ALLOWED_DIRS += rec_store, link_proto, link_ws, app_profile (extends scan to new dirs; not a loosening).
+R-O2 (F4): NetFsm defers scans while a join is open; recorded by architect as 21.9 R-3.
+R-O3 (L4, S.2/B.2): the simulator runner's n = rows_<t> minus rows_board_<t> (board:true rows run only on the board, B-FW.2). Expected sim totals 195/195 ws, 196/196 tcp. acceptance.sh S.2/B.2 wording to be aligned by the architect at G-M1.
+R-O4 (L4): board_stop_latency.mjs (B-FW.15) not in any gate list; assign to firmware-core with the FW gates.
+Env: /tmp is a 7.8 GB tmpfs; builds and copies go under ~/.cache/sg-c20/.
+G-B1 bench (c20-W, 2beb273, image 1,671,920 built in ~/.cache/sg-c20/orch, source identical to the tag):
+ B-0 PASS: git describe c20-W.
+ B-PRE.1 PASS: 4 MB read, sha256 0311438422d91d1285ab3a4d130955f507392422b52ebb00f39150402f587c73 (file outside repo, ~/.cache/sg-c20/bench).
+ B-PRE.2 PASS: STAT pat=four_minus_one_with_cam rpm=1000 inv=0x01.
+ Flash: esptool write-flash 0x0 bootloader, 0x8000 partitions, 0x10000 firmware; verified. NVS and LittleFS untouched.
+ B-W.1 PASS: 1 banner, 0 crash lines in 65 s, SoftAP up pass=<set>, no value printed.
+ B-W.2 PARTIAL: first boot after flash (esptool RTS reset) not captured, so generated=1 unseen; later boots 'appw: loaded' (x2). Old firmware never stored appw.
+ B-W.3: pool=psram, lvgl free_internal=168,328 (>=153,240).
+ B-W.4 PASS: STAT equal to B-PRE.2; after the S1 script, settings restored by commands, reset, '[NVS] loaded' line equal.
+ B-W.5 PASS: S1 vs C17-S1 equal after normalising live values; extra lines only the 10 s mem lines.
+ B-N.1 PASS: link mode=Ap reason=NoCredentials; mem low_int 91,008 lowest seen in Ap.

@@ -1,0 +1,7 @@
+IDFBUILD waveshare_p4_10in FAIL app_bytes=- app_partition_bytes=- bootloader_bytes=- diram_used=- diram_total=- warnings=0 idf=v6.0.2 msg=build-failed(see /home/mfares/0.Projects/00.Signal_Generator-c21P4/idf/build/waveshare_p4_10in/build_board.log)
+
+real	3m31.262s
+user	11m37.956s
+sys	2m24.115s
+
+[exited with code 0]

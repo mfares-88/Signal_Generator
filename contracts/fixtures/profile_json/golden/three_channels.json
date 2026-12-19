@@ -1,0 +1,12 @@
+{
+  "format": "siggen.profile",
+  "version": 1,
+  "key": "three_ch",
+  "name": "3 channels",
+  "tags": "tag1,tag2",
+  "channels": [
+    {"mode": "missing", "sensor": "hall", "polarity": "normal", "invert": false, "phase": 4660, "teeth": 36, "duty": [1, 3], "runs": [["t", 35], ["m", 1]]},
+    {"mode": "symmetric", "sensor": "optical", "polarity": "normal", "invert": false, "phase": 65535, "teeth": 7, "duty": [2, 5]},
+    {"mode": "windows", "sensor": "hall", "polarity": "normal", "invert": false, "phase": 0, "initial_high": false, "edges": [1, 2, 40000, 65535]}
+  ]
+}

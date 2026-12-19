@@ -1,0 +1,10 @@
+golden-vs-reference rows=186 mismatches=0
+corpus lines=196 mismatches=0
+serial streams=200000 mismatches=0 seed=366083841
+u5 built streams=50000 mismatches=0
+u5 random streams=200000 rejecting=103982 clean=96018 floors=1,1 mismatches=0 bad_positions=0 new_core_ref_for_waits=146
+u5 brace streams=200000 rejecting=108775 clean=91225 floors=1,1 mismatches=0 bad_positions=0 new_core_ref_for_waits=123
+json lines=100000 mismatches=0 seed=366083842
+done
+
+[exited with code 0]

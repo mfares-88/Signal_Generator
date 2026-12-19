@@ -1,0 +1,58 @@
+{
+  "status": "ok",
+  "edits": [
+    "_2.Outcomes/12.Phase0-Baseline-Pipeline-Timer40MHz_outcome.md (new)",
+    "_3.User-Verification-Instructions/12.Phase0-Bench-Guide_JC4827W543.md (new)",
+    "_1.Plans/.cycle12-reports/scribe.json (new)"
+  ],
+  "interfaces_consumed": [
+    "_1.Plans/12.Phase0-Baseline-Pipeline-Timer40MHz_plan.md rev 2 (sections 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 14, 15)",
+    "_1.Plans/.cycle12-reports/firmware-core.json, firmware-core-fix1.json, capture-analyst.json, capture-analyst-fix1.json, platform-esp.json, build-runner.json, build-runner-fix1.json",
+    "_1.Plans/11.Master-Execution_plan.md section 4.3 (Guition signal pins 17, 9, 14, capture 18) and section 8 (open items 1-5)",
+    "partitions_signalgen.csv line 15 (nvs at 0x9000, size 0x6000)",
+    "requirements.txt line 12 (platformio==6.2.0)",
+    "platformio.ini lines 69-70 (monitor_speed and upload_speed 921600)",
+    "src/main.cpp lines 726-730 and lib/ckp_gen/TableCkpGenerator.cpp lines 240 and 245 (boot and gptimer log strings)",
+    "lib/ckp_gen/TableCkpGenerator.cpp lines 26, 228, 239-245, 381 (line references in the outcome)",
+    ".git/logs/HEAD (commit list; git commands not available to the scribe)",
+    ".claude/skills/run-pipeline/SKILL.md (grep for PYTHON: no match)",
+    "_3.User-Verification-Instructions/6.Bench-verification-Steps.md (format reference for RESULT lines)"
+  ],
+  "deviations": [
+    "Bench guide named 12.Phase0-Bench-Guide_JC4827W543.md as instructed by the orchestrator. Plan sections 5 and 10 name 12.Bench-verification-Steps.md.",
+    "git log --oneline b3c7c1b..HEAD and git diff --stat b3c7c1b..HEAD are NOT-RUN: the scribe has no shell tool. The commit list (10 commits, 7ca6b16..70e137e) is from .git/logs/HEAD. The files-touched manifest is from the agent reports. The orchestrator must run both commands and paste the output into the outcome.",
+    "Master plan section 8 does not contain the Guition header GPIO list 5, 6, 7, 9, 14, 15, 16, 17, 18. Section 8 has five items and item 2 has no list. The bench guide carries the list as requested and says it is not in section 8. Section 4.3 names only the signal pins 17, 9, 14 and capture 18.",
+    "Outcome section 4.3 item 1: the cycle fact '4096-slot DSL table at 6000 rpm, N+1 raises ISR rate up to about 21 %' could not be reproduced from plan arithmetic. At 4096 slots, 6000 RPM, 360 deg, N = 97.66, so 98 ticks. One extra tick is about 1.0 %, and the 40-tick floor bounds any one-tick change at 2.5 %. An extra tick lengthens the period. The figure is not quoted in the outcome and is flagged for the orchestrator to verify.",
+    "Outcome section 4.3 item 3: commit 70e137e changed .claude/skills/run-pipeline/SKILL.md. No report lists that edit (build-runner-fix1 lists only tools/run_pipeline.sh). The author is not recorded. Flagged as an open ownership item.",
+    "Outcome section 4.3 item 5 and section 6 #14: the AC.5 mutation check was run on the 87-check self-test and not repeated on the final 89-check version.",
+    "Outcome section 6 #2: plan section 6.4 still lists the PYTHON option. The script (build-runner-fix1 F5) and the skill (70e137e) no longer have it. The plan text is superseded.",
+    "Bench guide section 1 uses the user's flash commands (pip install -r requirements.txt, pio run -e esp32-s3-n4r8 -t upload, pio device monitor -e esp32-s3-n4r8) instead of the plan's combined form. Same command, with -e on the monitor.",
+    "Plan section 10 says the captures are committed by the user. The guide's hand-over commands use git add, git commit and git push to the branch. The scribe made no commit."
+  ],
+  "risks": [
+    "Phase 0 gate OPEN. Timing gate NOT-RUN until the seven CSVs are committed and analysed (plan D10, D12).",
+    "C12-F1 to C12-F7 are hardware-deferred. Nothing is recorded as passed.",
+    "Plan A4: the real PicoScope CSV layout is untested. The tool may exit 2 on the first real capture.",
+    "Plan A1 and A-reload (period N versus N+1 ticks) stay unresolved until T4 and T7 are analysed.",
+    "The bench guide warns against flashing a merged or factory image and against erasing flash: either wipes NVS at 0x9000 (saved settings and WiFi credentials).",
+    "Repository size: seven CSVs about 20 MB at the 200 kS cap (plan K11). The 100 kS target is about half; estimate only.",
+    "Outcome claims rely on the agent reports. The scribe did not re-run any command, because it has no shell tool."
+  ],
+  "verification": [
+    "Read the plan in full (1179 lines) including sections 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 14, 15. Sections used are listed under interfaces_consumed.",
+    "Read all seven agent reports in _1.Plans/.cycle12-reports/. Outcome figures and test counts are taken from the latest report for each item (for example slot-period 127,908,279 checks from firmware-core-fix1; measure-period 89 checks from capture-analyst-fix1).",
+    "Glob of _2.Outcomes and _3.User-Verification-Instructions: no 12.* file existed before writing. Existing guide 6 used as RESULT-line format reference.",
+    "Read .git/logs/HEAD: HEAD 70e137e; baseline b3c7c1b; ten commits after the baseline, listed in outcome section 10.1.",
+    "Grep run-pipeline SKILL.md for PYTHON: no match (outcome section 6 #2).",
+    "Read partitions_signalgen.csv line 15: nvs, data, nvs, 0x9000, 0x6000.",
+    "Read requirements.txt line 12: platformio==6.2.0.",
+    "Grep platformio.ini: monitor_speed = 921600 (line 69), upload_speed = 921600 (line 70).",
+    "Grep src/main.cpp and lib/ckp_gen/TableCkpGenerator.cpp: boot strings at src/main.cpp 726 and 730; gptimer strings at TableCkpGenerator.cpp 240 and 245; static_assert at line 26; resolution_hz at line 228; ticksPerSlot call at line 381.",
+    "Grep for factory.bin in *.md, *.py, *.sh, platformio.ini and boards/: no match. The repository's build does not reference a factory image.",
+    "Read master plan section 8 (lines 332-340): five items, no GPIO list. Read section 4.3 (lines 109-125): signal pins 17, 9, 14, capture 18.",
+    "Arithmetic checked: image share 1,626,176 / 3,080,192 = 52.79 %; headroom 3,080,192 - 1,626,176 = 1,454,016; flash delta 1,601,617 - 1,601,341 = +276; firmware.bin delta 1,626,176 - 1,625,888 = +288; baseline headroom 3,080,192 - 1,625,888 = 1,454,304 (plan section 2.1).",
+    "Read back and corrected the outcome: section 4.1 (refuter findings not mapped to plan changes), section 12 item 2 (blocks column per master plan section 8), section 11 P-d (no date in the plan).",
+    "Plan section 8 (acceptance tests) and section 10 (bench gate) are reported by the agents, not re-run by the scribe. Hardware sections 10.1 and 10.2 are hardware-deferred and NOT-RUN respectively, as recorded in the outcome.",
+    "Not run by the scribe: git log, git diff --stat (no shell tool); graphify (not allowed for this task); loops A and B (NOT-RUN by design); any firmware build; any commit. Graph output not touched."
+  ]
+}

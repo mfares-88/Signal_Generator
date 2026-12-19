@@ -1,0 +1,329 @@
+#include "AppBus.h"
+#include "AppBus.h"
+#include "AppBus.h"
+#include "AppBus.h"
+#include "PatternLibrary.h"
+#include "Registry.h"
+#include "Registry.h"
+#include "Registry.h"
+#include "app_core/UiPolicy.h"
+#include "app_core/UiPolicy.h"
+#include "board.h"
+#include "board.h"
+#include "board.h"
+#include "screens_base.h"
+#include "ui_internal.h"
+#include "ui_internal.h"
+#include "ui_internal.h"
+#include "ui_internal.h"
+#include "ui_internal.h"
+#include "ui_internal.h"
+#include "ui_internal.h"
+#include "ui_lvgl.h"
+#include "ui_lvgl.h"
+#include "ui_lvgl.h"
+#include "ui_lvgl.h"
+#include "ui_lvgl.h"
+#include <lvgl.h>
+#include <lvgl.h>
+#include <lvgl.h>
+#include <stddef.h>
+#include <stdint.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <string.h>
+#include <string.h>
+#pragma once
+#pragma once
+#pragma once
+#pragma once
+(void)timeout_ms;
+++n;
+InvertFn  s_on_invert = nullptr;
+PatternFn s_on_pattern = nullptr;
+RpmFn     s_on_rpm = nullptr;
+RunFn     s_on_run = nullptr;
+ScreenDesc   g_screens[kMaxScreens];
+ScreenKind   kind;
+ScreenKind::Page, compact, nullptr, uiint::sweep_open, nullptr});
+ScreenKind::Page, compact, nullptr, uiint::wave_open, nullptr});
+Serial.printf("[board] display size differs from BoardCaps\n");
+app::AppState st{};
+app::AppState st{};
+app::AppState st{};
+app::Command c{};
+app::Command c{};
+app::Command c{};
+app::Command c{};
+app::UiClass g_class   = app::UiClass::Headless;
+app::UiClass min_class;
+app_bus::readState(&st);
+app_bus::readState(&st);
+app_bus::readState(&st);
+board::touchFineMoves(false);
+board::touchFineMoves(true);
+board::uiRuntimePump();
+board::uiRuntimeUnlock();
+bool         g_started = false;
+bool     running, inverted;
+bool   registerScreen(const ScreenDesc& d);
+bool offered(const ScreenDesc& d) {
+bool registerScreen(const ScreenDesc& d) {
+bool uiRuntimeLock(uint32_t timeout_ms) {
+bool uiRuntimeStart() {
+bool ui_init(const ui::Deps& deps) {
+bool ui_init(const ui::Deps& deps);
+bool ui_is_ready();
+c.type = app::CmdType::SelectBuiltin;
+c.type = app::CmdType::SetInvert;
+c.type = app::CmdType::SetRpm;
+c.type = running ? app::CmdType::Start : app::CmdType::Stop;
+c.u.val = (int32_t)idx;
+c.u.val = (int32_t)rpm;
+c.u.val = inverted ? 1 : 0;
+canvas_wave_buf = (lv_color_t*)board::pixelAlloc(buf_bytes, board::PixelMem::External);
+case PixelMem::Any:
+case PixelMem::External:
+case PixelMem::Internal:
+const ScreenDesc* offeredAt(ScreenKind k, size_t i) {
+const ScreenDesc* offeredAt(ScreenKind k, size_t i);
+const app::UiClass compact = app::UiClass::Compact;
+const board::BoardCaps& caps = board::caps();
+const bool hasChannels = (u.has & ui::kHasChannels) != 0;
+const bool hasError = (u.has & ui::kHasError) != 0;
+const bool hasInverted = (u.has & ui::kHasInverted) != 0;
+const bool hasLink = (u.has & ui::kHasLink) != 0;
+const bool hasPattern = (u.has & ui::kHasPattern) != 0;
+const bool hasRpm = (u.has & ui::kHasRpm) != 0;
+const bool hasRunning = (u.has & ui::kHasRunning) != 0;
+const bool hasSaved = (u.has & ui::kHasSaved) != 0;
+const bool inverted = u.inverted;
+const bool running = u.running;
+const char*  id;
+const char*  subtitle;
+const char*  symbol;
+const char*  title;
+const char* desc, lv_event_cb_t cb, void* user) {
+const char* error;
+const char* errorMsg = u.error ? u.error : "";
+const char* link;
+const char* linkText = u.link ? u.link : "";
+const int cw = (int)s_screen_w - 2 * 8;
+const size_t n = ui::offeredCount(kinds[k]);
+const size_t n = ui::offeredCount(ui::ScreenKind::Page);
+const size_t ntabs = ui::offeredCount(ui::ScreenKind::Tab);
+const ui::ScreenDesc* d = (const ui::ScreenDesc*)lv_event_get_user_data(e);
+const ui::ScreenDesc* d = ui::offeredAt(kinds[k], i);
+const ui::ScreenDesc* d = ui::offeredAt(ui::ScreenKind::Page, i);
+const ui::ScreenDesc* d = ui::offeredAt(ui::ScreenKind::Tab, i);
+const ui::ScreenKind kinds[2] = { ui::ScreenKind::Tab, ui::ScreenKind::Page };
+const uint32_t rpm = u.rpm;
+const uint8_t chan_mask = u.channel_mask;
+const uint8_t inv_mask = u.invert_mask;
+const uint8_t pattern = u.builtin_index;
+constexpr size_t kMaxScreens = 8;
+constexpr uint32_t kHasRpm = 1, kHasPattern = 2, kHasRunning = 4, kHasInverted = 8,
+enum class ScreenKind : uint8_t { Tab = 0, Page = 1 };
+extern InvertFn  s_on_invert;
+extern PatternFn s_on_pattern;
+extern RpmFn     s_on_rpm;
+extern RunFn     s_on_run;
+extern bool s_inverted;
+extern bool s_running;
+extern lv_obj_t* overlay_keypad;
+extern lv_obj_t* screen_main;
+extern lv_style_t style_arc_indic;
+extern lv_style_t style_arc_main;
+extern lv_style_t style_bg;
+extern lv_style_t style_btn;
+extern lv_style_t style_caption;
+extern lv_style_t style_dropdown;
+extern lv_style_t style_title;
+extern lv_style_t style_value;
+extern uint32_t s_screen_h;
+extern uint32_t s_screen_w;
+extern uint8_t   s_kp_field_n;
+for (int k = 0; k < 2; ++k) {
+for (size_t i = 0; i < g_count; ++i) {
+for (size_t i = 0; i < g_count; ++i) {
+for (size_t i = 0; i < n; ++i) {
+for (size_t i = 0; i < n; ++i) {
+for (size_t i = 0; i < ntabs && i < ui::kMaxScreens; ++i) {
+for (size_t i = 0; i < ntabs && i < ui::kMaxScreens; ++i) {
+for (size_t j = 0; j < g_count; ++j) {
+g_class   = app::UiClass::Headless;
+g_class   = c;
+g_count   = 0;
+g_screens[g_count++] = d;
+g_started = false;
+g_started = true;
+heap_caps_free(p);
+if (!app_bus::submit(c, true)) {
+if (!app_bus::submit(c, true)) {
+if (!app_bus::submit(c, true)) {
+if (!app_bus::submit(c, true)) {
+if (!board::uiRuntimeLock(20)) return;
+if (!board::uiRuntimeStart()) return false;
+if (!d) continue;
+if (!g_started) return 0;
+if (!g_started) return nullptr;
+if (canvas_wave_buf) { board::pixelFree(canvas_wave_buf); canvas_wave_buf = nullptr; }
+if (d && d->apply) d->apply(u);
+if (d && d->build) d->build(tabs[i]);
+if (d && d->open) d->open();
+if (g_class == app::UiClass::Headless) return false;
+if (g_screens[i].kind == k && offered(g_screens[i])) ++n;
+if (g_screens[j].kind != k || !offered(g_screens[j])) continue;
+if (g_started || !d.id || g_count >= kMaxScreens) return false;
+if (g_started) return;
+if (hasChannels) { u.has |= ui::kHasChannels; u.channel_mask = chan_mask; u.invert_mask = inv_mask; }
+if (hasError)    { u.has |= ui::kHasError;    u.error = errorMsg; }
+if (hasInverted) { u.has |= ui::kHasInverted; u.inverted = inverted; }
+if (hasLink)     { u.has |= ui::kHasLink;     u.link = linkText; }
+if (hasPattern)  { u.has |= ui::kHasPattern;  u.builtin_index = pattern; }
+if (hasRpm)      { u.has |= ui::kHasRpm;      u.rpm = rpm; }
+if (hasRunning)  { u.has |= ui::kHasRunning;  u.running = running; }
+if (hasSaved)    { u.has |= ui::kHasSaved; }
+if (n == i) return &g_screens[j];
+if (s_screen_w != caps().display_width || s_screen_h != caps().display_height) {
+if (s_wave_table_buf) { board::pixelFree(s_wave_table_buf); s_wave_table_buf = nullptr; }
+if (strcmp(g_screens[i].id, d.id) == 0) return false;
+kHasError = 16, kHasChannels = 32, kHasLink = 64, kHasSaved = 128;
+lv_display_t* disp = lv_display_get_default();
+lv_obj_add_event_cb(row, cb, LV_EVENT_CLICKED, user);
+lv_obj_set_size(kb_filter, (int32_t)s_screen_w, 116);
+lv_obj_t* tabs[ui::kMaxScreens] = {};
+make_adv_row(page, d->symbol, d->title, d->subtitle, on_adv_row_clicked, (void*)d);
+memset(g_screens, 0, sizeof(g_screens));
+namespace board {
+namespace ui {
+namespace ui {
+namespace ui {
+namespace uiint {
+namespace uiint {
+namespace uiint {
+namespace uiint {
+namespace uiint {
+namespace uiint {
+namespace uiint {
+namespace {
+pending_lock();
+pending_lock();
+pending_lock();
+pending_lock();
+pending_lock();
+pending_lock();
+pending_lock();
+pending_lock();
+pending_lock();
+pending_unlock();
+pending_unlock();
+pending_unlock();
+pending_unlock();
+pending_unlock();
+pending_unlock();
+pending_unlock();
+pending_unlock();
+pending_unlock();
+registerUiModules();
+return (uint8_t)g_class >= (uint8_t)d.min_class;
+return heap_caps_malloc(bytes, MALLOC_CAP_8BIT);
+return heap_caps_malloc(bytes, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+return heap_caps_malloc(bytes, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+return n;
+return nullptr;
+return nullptr;
+return true;
+return true;
+return true;
+s_deps = deps;
+s_on_invert = send_invert;
+s_on_pattern = send_pattern;
+s_on_rpm = send_rpm;
+s_on_run = send_run;
+s_screen_h = (uint32_t)lv_display_get_vertical_resolution(disp);
+s_screen_w = (uint32_t)lv_display_get_horizontal_resolution(disp);
+s_wave_drag_coalesce_off = on;
+s_wave_table_buf = (uint8_t*)board::pixelAlloc(kWaveTableCap, board::PixelMem::External);
+size_t       g_count   = 0;
+size_t n = 0;
+size_t n = 0;
+size_t offeredCount(ScreenKind k) {
+size_t offeredCount(ScreenKind k);
+struct Deps {
+struct ScreenDesc {
+struct Updates {
+struct lv_obj_t;
+switch (where) {
+tabs[i] = lv_tabview_add_tab(tabview, ui::offeredAt(ui::ScreenKind::Tab, i)->title);
+typedef void (*InvertFn)(bool inverted);
+typedef void (*PatternFn)(uint8_t pattern_index);
+typedef void (*RpmFn)(uint32_t rpm);
+typedef void (*RunFn)(bool running);
+ui::Deps s_deps = { nullptr, nullptr };
+ui::Updates u{};
+ui::registerScreen(ScreenDesc{"advanced", "ADVANCED", nullptr, nullptr, ScreenKind::Tab, compact,
+ui::registerScreen(ScreenDesc{"home", "HOME", nullptr, nullptr, ScreenKind::Tab, compact,
+ui::registerScreen(ScreenDesc{"sweep", "SWEEP", LV_SYMBOL_REFRESH, "RPM ramp generator",
+ui::registerScreen(ScreenDesc{"wave", "WAVEFORM", LV_SYMBOL_IMAGE, "Live 3-lane scope",
+ui::registryStart(app::uiClassFor(caps.display_width, caps.display_height, caps.display_diag_mm));
+ui_show_error("Control queue full");
+ui_show_error("Control queue full");
+ui_show_error("Control queue full");
+ui_show_error("Control queue full");
+ui_update_inverted(st.inverted != 0);
+ui_update_rpm(st.base_rpm);
+ui_update_running(st.running != 0);
+ui_update_saved();
+uiint::build_advanced_tab, nullptr, nullptr});
+uiint::build_home_tab, nullptr, uiint::home_apply});
+uint32_t has;
+uint32_t live_rpm_clamped();
+uint32_t rpm;
+uint32_t s_screen_h = 0;
+uint32_t s_screen_w = 0;
+uint8_t  builtin_index, channel_mask, invert_mask;
+using namespace uiint;
+using ui::ScreenDesc;
+using ui::ScreenKind;
+void   registryClear();
+void   registryStart(app::UiClass c);
+void (*apply)(const Updates& u);
+void (*build)(lv_obj_t* tab);
+void (*lock)();
+void (*open)();
+void (*unlock)();
+void home_apply(const ui::Updates& u) {
+void home_apply(const ui::Updates& u);
+void on_adv_row_clicked(lv_event_t* e) {
+void pending_lock()   { if (s_deps.lock) s_deps.lock(); }
+void pending_unlock() { if (s_deps.unlock) s_deps.unlock(); }
+void pixelFree(void* p) {
+void registerUiModules();
+void registryClear() {
+void registryStart(app::UiClass c) {
+void send_invert(bool inverted) {
+void send_pattern(uint8_t idx) {
+void send_rpm(uint32_t rpm) {
+void send_run(bool running) {
+void sweep_open() { open_sweep_panel(nullptr); }
+void sweep_open();
+void touchFineMoves(bool on) {
+void uiRuntimePump() {
+void uiRuntimeUnlock() {}
+void ui_base_register() {
+void ui_base_register();
+void ui_show_error(const char* msg);
+void ui_task_handler();
+void ui_update_channels(uint8_t channel_mask, uint8_t invert_mask);
+void ui_update_inverted(bool inverted);
+void ui_update_link(const char* ip, const char* ssid, const char* mode);
+void ui_update_pattern(uint8_t builtin_index);
+void ui_update_rpm(uint32_t rpm);
+void ui_update_running(bool running);
+void ui_update_saved();
+void wave_open() { open_wave_panel(nullptr); }
+void wave_open();
+void* pixelAlloc(size_t bytes, PixelMem where) {

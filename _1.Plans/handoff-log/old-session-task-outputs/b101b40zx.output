@@ -1,0 +1,6 @@
+LOOP A sim PASS exit=0 scenarios=10 failed=0 xfail=0 findings=0 waived=45 stale_waivers=0 pool_peak_pct=47 untouched=69 smoke=ok smoke_findings=56 touched_pio=0 artifact=.pipeline-r2/sim msg=-
+PIPELINE PASS pass=1 fail=0 not-run=0
+LOOP D firmware PASS exit=0 board=esp32-s3-n4r8 image=1628112 limit=3080192 ram=172560 flash=1598285 artifact=.pipeline-r2/firmware msg=-
+PIPELINE PASS pass=1 fail=0 not-run=0
+
+[exited with code 0]

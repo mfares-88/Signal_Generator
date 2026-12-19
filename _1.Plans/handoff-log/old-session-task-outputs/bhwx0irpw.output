@@ -1,0 +1,11 @@
+  2 failed
+    [chromium] › tests/edit_panel.spec.mjs:42:3 › P6 session undo_redo_basic: every step through the controls, undo to the start, redo to the end 
+    [chromium] › tests/edit_panel.spec.mjs:42:3 › P6 session text_and_runs: every step through the controls, undo to the start, redo to the end 
+  2 failed
+    [chromium] › tests/edit_panel.spec.mjs:42:3 › P6 session undo_redo_basic: every step through the controls, undo to the start, redo to the end 
+    [chromium] › tests/edit_panel.spec.mjs:42:3 › P6 session text_and_runs: every step through the controls, undo to the start, redo to the end 
+  2 failed
+    [chromium] › tests/edit_panel.spec.mjs:42:3 › P6 session undo_redo_basic: every step through the controls, undo to the start, redo to the end 
+    [chromium] › tests/edit_panel.spec.mjs:42:3 › P6 session text_and_runs: every step through the controls, undo to the start, redo to the end 
+
+[exited with code 0]

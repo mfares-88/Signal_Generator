@@ -1,0 +1,60 @@
+{
+  "status": "ok",
+  "agent": "platform-esp",
+  "gate": "G9f (ruling G9-R2, finding UI-2)",
+  "base_commit": "e48c5ff",
+  "edits": [
+    "src/main.cpp: wifiLinkInit guarded by `if (sg_lv_pool_where() == 2)`; skip branch prints `[boot] wifi:    skipped: LVGL pool is in internal RAM (PSRAM missing or short)` via genLog and calls ui_show_error(\"No PSRAM: WiFi off\") once; the two original lines (gWifiHooks = ..., wifiLinkInit(...)) are kept byte-identical in the else branch, so no c19-base line is removed (+9 lines this round, main_added=16 total vs c19-base)",
+    "src/lv_pool_alloc.cpp: compile-time test hook `#ifndef SG_LV_POOL_FORCE_INTERNAL` around the PSRAM attempt; order PSRAM -> internal -> abort unchanged when the macro is absent"
+  ],
+  "interfaces_consumed": [
+    "include/lv_pool_alloc.h: sg_lv_pool_where() (0/1/2)",
+    "lib/ui_lvgl/ui_lvgl.h: ui_show_error(const char*) (single pending slot, 96 B, ui_shell.cpp:45,226)",
+    "lib/wifi_link/wifi_link.h: wifiLinkInit (only caller is src/main.cpp)",
+    "esp_heap_caps.h heap_caps_malloc, MALLOC_CAP_SPIRAM/INTERNAL/8BIT (unchanged use, Arduino-ESP32 3.3.13 libs)",
+    "PlatformIO core project/options.py:228 PLATFORMIO_BUILD_DIR, :396 PLATFORMIO_BUILD_FLAGS; project/config.py:299-302 appends the env value to ini build_flags (multiple=True)"
+  ],
+  "deviations": [
+    "The else branch holds the two original WiFi lines at their original 2-space indentation (not re-indented) so that U0.5 main_removed=0 holds; a comment in main.cpp says why",
+    "The first run of tools/run_pipeline.sh had Loop D NOT-RUN (pio not on PATH in the agent shell); Loop D was re-run with ~/.platformio/penv/bin on PATH and passed"
+  ],
+  "risks": [
+    "ui_show_error has one pending slot (last value wins): on a no-PSRAM boot, an earlier 'Generator init failed' / 'Queue alloc failed' / 'Task create failed' raised in setup() before the WiFi point is overwritten by 'No PSRAM: WiFi off' before the first ui_task_handler; the serial log still carries the generator line",
+    "Not verified: that about 73 KB of internal heap is enough to run without WiFi (ruling G9-R2 assumption); B-U0b.6 is the evidence",
+    "The forced image differs from the normal one only in sg_lv_pool_alloc (0x5a -> 0x3e bytes); same RAM (74,592), same onAlarm address and .iram0.text size"
+  ],
+  "images": {
+    "normal": {
+      "dir": "/tmp/claude-1000/s/796440718204/scratchpad/g9pf-normal/ (also /tmp/claude-1000/s/796440718204/scratchpad/wt-g9pf/.pio/build/esp32-s3-n4r8/)",
+      "firmware.bin": "5c2806ca840947a8f2cd9a023a77fabb4e9a1378add6b80cac913e4f847b43ce (1,634,336 B)",
+      "firmware.elf": "ac04c594d60c925605c40b109999a3be243b18a2e804d242f39f7214679c92cd",
+      "bootloader.bin": "56ba064007dee2fc66e3690498af559b762f98d340064d167fa599ae5f637dff",
+      "partitions.bin": "3e2cf76f314a13176b4a08fe8cfef7cbf4396572eaf39d04cfb4d11bc1add80d"
+    },
+    "forced_internal_B-U0b.6": {
+      "dir": "/tmp/claude-1000/s/796440718204/scratchpad/g9pf-forced/ (built in /tmp/claude-1000/s/796440718204/scratchpad/wt-g9pf/.pio/build-forced/esp32-s3-n4r8/)",
+      "build": "PLATFORMIO_BUILD_DIR=<wt>/.pio/build-forced PLATFORMIO_BUILD_FLAGS=-DSG_LV_POOL_FORCE_INTERNAL=1 pio run -e esp32-s3-n4r8 (platformio.ini untouched)",
+      "firmware.bin": "3fd05700a8ea8d2087eb659214f693e6fd634162e6c1e3abad79f7aff7bcd910 (1,634,320 B)",
+      "firmware.elf": "a9e1b51db715b23da361da376bfcf8fc2f883c6c5c0aee6108d0a56d185bb84a",
+      "bootloader.bin": "56ba064007dee2fc66e3690498af559b762f98d340064d167fa599ae5f637dff (identical to normal)",
+      "partitions.bin": "3e2cf76f314a13176b4a08fe8cfef7cbf4396572eaf39d04cfb4d11bc1add80d (identical to normal)"
+    }
+  },
+  "verification": [
+    "worktree: git worktree add --detach /tmp/claude-1000/s/796440718204/scratchpad/wt-g9pf e48c5ff; only src/main.cpp and src/lv_pool_alloc.cpp copied in (cmp equal to main tree); .pio/libdeps symlinked",
+    "flock pio.lock PIPELINE_OUT=.pipeline-g9pf tools/run_pipeline.sh --firmware --logic --sim: LOOP C PASS tests=52/52; LOOP A PASS scenarios=12 failed=0 findings=0 pool_peak_pct=47 touched_pio=0; LOOP D NOT-RUN (pio not on PATH)",
+    "flock pio.lock PIPELINE_OUT=.pipeline-g9pf tools/run_pipeline.sh --firmware (PATH+=~/.platformio/penv/bin): LOOP D PASS image=1634336 ram=74592 flash=1603917 warnings=0",
+    "forced build (PLATFORMIO_BUILD_FLAGS=-DSG_LV_POOL_FORCE_INTERNAL=1, separate build dir): SUCCESS, RAM 74592, Flash 1603889, 0 warning lines",
+    "acceptance.sh U0.1 (worktree): added=6 removed=1 mem_size_line=1 mem_adr_zero=1 pool_guard_lines=1 pool_alloc_defines=2 pool_undef_lines=2 other_platform_guards=2 (base 2)",
+    "acceptance.sh U0.3: work_mem_int_syms=0 pool_alloc_syms=1",
+    "acceptance.sh U0.5 (worktree and main tree): files=2 header_extern_c=1 header_decl=1 spiram_calls=1 internal_fallback=1 main_added=16 main_removed=0 boot_lvgl_lines=1 wifi_skip_lines=1 wifi_skip_guard=1 force_internal_hook=1 force_internal_in_ini=0 allocator_users=0",
+    "acceptance.sh SIZE: ram_used=74592 (= R3b barrier 74592; <= 77,464) image_bytes=1634336 (R3b 1634192, +144 <= +1,024) warnings=0 pool_in_bss=0 ram_delta=-66880",
+    "acceptance.sh K.2 (worktree and main tree): count=0",
+    "acceptance.sh ISR.3: onAlarm at 0x403754d0 size 0x7a (IRAM); identical in the forced ELF",
+    "acceptance.sh ISR.4: .iram0.text 83071; identical in the forced ELF",
+    "hook check (objdump/nm/strings on sg_lv_pool_alloc): normal size=0x5a heap_caps_malloc_refs=2 psram_caps_0x404=1 internal_caps_0x804=1 where=1 store=1; forced size=0x3e heap_caps_malloc_refs=1 psram_caps_0x404=0 internal_caps_0x804=1 where=1 store=0; both carry the wifi-skip string and 'No PSRAM: WiFi off' once",
+    "B-U0b.6 (flash forced image, 60 s capture, $A B.U0b, STAT; expect pool=internal wifi_skipped_lines=1 softap_lines=0 crash_lines=0 banners=1): hardware-deferred",
+    "on-screen 'No PSRAM: WiFi off' notice visible on the panel: hardware-deferred (user row)",
+    "B-U0b.1-B-U0b.4 repeated on the normal image after B-U0b.6: hardware-deferred"
+  ]
+}

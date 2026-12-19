@@ -1,0 +1,208 @@
+lib/ckp_gen/TableCkpGenerator.h:73://                    on wrap, consumed by Agent C's compression task in M4.2.
+lib/ckp_gen/TableCkpGenerator.h:106:  // so the legacy adapter cleanly disables compression).
+lib/ckp_gen/TableCkpGenerator.cpp:514:  // publish cycleDuration/cycleStart for Agent C's compression task.
+lib/sweep_compression/SweepCompression.h:3:// Sweep + compression simulation task.
+lib/sweep_compression/SweepCompression.h:6:// M0.3 (interface freeze) — body lands at M4.1–M4.4. Compression behavior
+lib/sweep_compression/SweepCompression.h:40:struct CompressionConfig {
+lib/sweep_compression/SweepCompression.h:43:    uint16_t        rpm_thresh;        // compression effect cuts out above this RPM
+lib/sweep_compression/SweepCompression.h:45:    bool            dynamic;           // dynamic compression mode (uses 655U guard)
+lib/sweep_compression/SweepCompression.h:53:bool      sweepCompressionInit(IGenerator* gen);
+lib/sweep_compression/SweepCompression.h:55:// Atomic update of the active sweep / compression configs. Both are
+lib/sweep_compression/SweepCompression.h:57:// the next call to sweepSet/compressionSet that replaces them.
+lib/sweep_compression/SweepCompression.h:59:void      compressionSet(const CompressionConfig& cfg);
+lib/sweep_compression/SweepCompression.h:61:// Tell the sweep/compression task what "base RPM" to ride compression on
+lib/sweep_compression/SweepCompression.h:63:// MSG_SET_RPM handler so the compression simulator can dip below the
+lib/wifi_link/cmd_dispatch.h:9://   rpm start stop invert selBuiltin selNamed loadDsl sweep comp
+lib/sweep_compression/CompressionTables.h:1:// lib/sweep_compression/CompressionTables.h
+lib/sweep_compression/CompressionTables.h:5:// entry, scaled to amplitude 100. The Ardu-Stim compression simulator
+lib/sweep_compression/CompressionTables.h:15:// covers them with zero jitter overhead at compression-task rates.
+lib/sweep_compression/CompressionTables.h:23:namespace SweepCompressionTables {
+lib/sweep_compression/CompressionTables.h:70:}  // namespace SweepCompressionTables
+lib/ui_lvgl/ui_lvgl.h:4:// scrollable dropdown with search, M4.5 sweep+compression tabs, M5.7
+lib/sweep_compression/NvsStore.cpp:29:bool     g_comp_enabled     = NvsStore::DEFAULT_COMP_ENABLED;
+lib/sweep_compression/NvsStore.cpp:30:uint8_t  g_comp_cyl         = NvsStore::DEFAULT_COMP_CYL;
+lib/sweep_compression/NvsStore.cpp:32:uint8_t  g_comp_peak        = NvsStore::DEFAULT_COMP_PEAK;
+lib/sweep_compression/NvsStore.cpp:33:bool     g_comp_dynamic     = NvsStore::DEFAULT_COMP_DYNAMIC;
+lib/sweep_compression/NvsStore.cpp:52:constexpr const char* kKeyCompEnabled   = "comp_en";
+lib/sweep_compression/NvsStore.cpp:53:constexpr const char* kKeyCompCyl       = "comp_cyl";
+lib/sweep_compression/NvsStore.cpp:54:constexpr const char* kKeyCompRpmThresh = "comp_thresh";
+lib/sweep_compression/NvsStore.cpp:55:constexpr const char* kKeyCompPeak      = "comp_peak";
+lib/sweep_compression/NvsStore.cpp:56:constexpr const char* kKeyCompDynamic   = "comp_dyn";
+lib/sweep_compression/NvsStore.cpp:339:// ---- Compression --------------------------------------------------------
+lib/sweep_compression/NvsStore.cpp:341:// Note (M4 forward-compat): the AVR `compressionDynamic < 655U` overflow
+lib/sweep_compression/NvsStore.cpp:343:// compression task in SweepCompression.cpp — NvsStore just stores the
+lib/sweep_compression/NvsStore.cpp:347:bool setCompression(bool enabled, uint8_t cyl, uint16_t rpm_thresh,
+lib/sweep_compression/NvsStore.cpp:357:        Serial.printf("[NVS] setCompression partial fail: 0x%x 0x%x 0x%x 0x%x 0x%x\n",
+lib/sweep_compression/NvsStore.cpp:366:bool getCompression(bool* enabled, uint8_t* cyl, uint16_t* rpm_thresh,
+lib/sweep_compression/NvsStore.cpp:425:    if (getCompression(&c_en, &c_cyl, &c_th, &c_peak, &c_dyn)) {
+lib/sweep_compression/NvsStore.cpp:426:        g_comp_enabled    = c_en;
+lib/sweep_compression/NvsStore.cpp:427:        g_comp_cyl        = c_cyl;
+lib/sweep_compression/NvsStore.cpp:429:        g_comp_peak       = c_peak;
+lib/sweep_compression/NvsStore.cpp:430:        g_comp_dynamic    = c_dyn;
+lib/sweep_compression/NvsStore.cpp:432:        g_comp_enabled    = DEFAULT_COMP_ENABLED;
+lib/sweep_compression/NvsStore.cpp:433:        g_comp_cyl        = DEFAULT_COMP_CYL;
+lib/sweep_compression/NvsStore.cpp:435:        g_comp_peak       = DEFAULT_COMP_PEAK;
+lib/sweep_compression/NvsStore.cpp:436:        g_comp_dynamic    = DEFAULT_COMP_DYNAMIC;
+lib/sweep_compression/NvsStore.cpp:440:                  "comp=(en=%d cyl=%u th=%u pk=%u dyn=%d)\n",
+lib/sweep_compression/NvsStore.cpp:444:                  (int)g_comp_enabled, (unsigned)g_comp_cyl,
+lib/sweep_compression/NvsStore.cpp:445:                  (unsigned)g_comp_rpm_thresh, (unsigned)g_comp_peak,
+lib/sweep_compression/NvsStore.cpp:446:                  (int)g_comp_dynamic);
+lib/sweep_compression/NvsStore.cpp:455:    setCompression(g_comp_enabled, g_comp_cyl, g_comp_rpm_thresh,
+lib/sweep_compression/NvsStore.cpp:456:                   g_comp_peak, g_comp_dynamic);
+lib/sweep_compression/SweepCompression.cpp:9:// interleaves sweep stepping and compression modulation; both run cheaply
+lib/sweep_compression/SweepCompression.cpp:11:// any cross-task synchronization for the "base RPM" that compression rides
+lib/sweep_compression/SweepCompression.cpp:16://   * Sweep + compression call gen->setRpm() only — never apply() — so the
+lib/sweep_compression/SweepCompression.cpp:18://   * AVR `base_rpm < 655U` dynamic-compression overflow guard preserved
+lib/sweep_compression/SweepCompression.cpp:19://     verbatim for behavioral parity (see calculateCompressionModifier
+lib/sweep_compression/SweepCompression.cpp:23:#include "CompressionTables.h"
+lib/sweep_compression/SweepCompression.cpp:44:// Generator handle stashed by sweepCompressionInit().
+lib/sweep_compression/SweepCompression.cpp:57:CompressionConfig s_comp_cfg = {
+lib/sweep_compression/SweepCompression.cpp:67:// Sweep working state. `s_base_rpm` is the "swept" RPM before compression
+lib/sweep_compression/SweepCompression.cpp:69:// (post-compression). Both are uint32_t volatile for cheap aligned reads.
+lib/sweep_compression/SweepCompression.cpp:111:// signalling "no signal — skip compression".
+lib/sweep_compression/SweepCompression.cpp:112:uint16_t currentCrankAngle(uint16_t offset_deg) {
+lib/sweep_compression/SweepCompression.cpp:130:// Compression modifier — port of References/ardustim.ino:333-389.
+lib/sweep_compression/SweepCompression.cpp:135://     `currentStatus.base_rpm > config.compressionRPM` in AVR:335).
+lib/sweep_compression/SweepCompression.cpp:138://     COMPRESSION_TYPE_8CYL_4STROKE / default).
+lib/sweep_compression/SweepCompression.cpp:147:uint16_t calculateCompressionModifier(uint32_t base_rpm,
+lib/sweep_compression/SweepCompression.cpp:148:                                      const CompressionConfig& comp) {
+lib/sweep_compression/SweepCompression.cpp:149:    if (!comp.enabled) return 0;
+lib/sweep_compression/SweepCompression.cpp:150:    if (base_rpm > comp.rpm_thresh) return 0;
+lib/sweep_compression/SweepCompression.cpp:152:    const uint16_t angle = currentCrankAngle(comp.offset_deg);
+lib/sweep_compression/SweepCompression.cpp:157:    if (comp.custom_curve_256 != nullptr) {
+lib/sweep_compression/SweepCompression.cpp:161:        const uint8_t  v   = comp.custom_curve_256[idx > 255 ? 255 : idx];
+lib/sweep_compression/SweepCompression.cpp:168:        // 180 (matches AVR COMPRESSION_TYPE_2CYL_4STROKE: modAngle =
+lib/sweep_compression/SweepCompression.cpp:171:        switch (comp.cyl) {
+lib/sweep_compression/SweepCompression.cpp:175:                modifier = SweepCompressionTables::sin_100_180[i % 180];
+lib/sweep_compression/SweepCompression.cpp:179:                // 2-cyl: matches AVR COMPRESSION_TYPE_2CYL_4STROKE
+lib/sweep_compression/SweepCompression.cpp:183:                modifier = SweepCompressionTables::sin_100_180[i % 180];
+lib/sweep_compression/SweepCompression.cpp:189:                modifier = SweepCompressionTables::sin_100_120[i];
+lib/sweep_compression/SweepCompression.cpp:195:                // for 8cyl (90°/comp) and sin_100_180 for 4cyl (180°/comp).
+lib/sweep_compression/SweepCompression.cpp:199:                if (comp.cyl <= 4) {
+lib/sweep_compression/SweepCompression.cpp:201:                    modifier = SweepCompressionTables::sin_100_180[i];
+lib/sweep_compression/SweepCompression.cpp:204:                    modifier = SweepCompressionTables::sin_100_90[i];
+lib/sweep_compression/SweepCompression.cpp:212:    if (comp.peak != 100 && comp.peak <= 100) {
+lib/sweep_compression/SweepCompression.cpp:213:        modifier = (uint16_t)(((uint32_t)modifier * comp.peak) / 100U);
+lib/sweep_compression/SweepCompression.cpp:216:    // AVR dynamic-compression scaler (References/ardustim.ino:372):
+lib/sweep_compression/SweepCompression.cpp:217:    //   if(config.compressionDynamic && (currentStatus.base_rpm < 655U)) {
+lib/sweep_compression/SweepCompression.cpp:218:    //     compressionModifier = (compressionModifier * currentStatus.base_rpm)
+lib/sweep_compression/SweepCompression.cpp:219:    //                           / config.compressionRPM;
+lib/sweep_compression/SweepCompression.cpp:224:    if (comp.dynamic && base_rpm < 655U && comp.rpm_thresh > 0) {
+lib/sweep_compression/SweepCompression.cpp:225:        modifier = (uint16_t)(((uint32_t)modifier * base_rpm) / comp.rpm_thresh);
+lib/sweep_compression/SweepCompression.cpp:335:void sweepCompressionTask(void* /*arg*/) {
+lib/sweep_compression/SweepCompression.cpp:338:    // the Ardu-Stim default). The compression LUT is cheap so we re-run
+lib/sweep_compression/SweepCompression.cpp:347:        CompressionConfig comp;
+lib/sweep_compression/SweepCompression.cpp:350:        comp  = s_comp_cfg;
+lib/sweep_compression/SweepCompression.cpp:354:        if (sweep.mode == SWEEP_OFF && !comp.enabled) {
+lib/sweep_compression/SweepCompression.cpp:369:        // --- Compression phase ---
+lib/sweep_compression/SweepCompression.cpp:372:        //   compressionModifier = calculateCompressionModifier();
+lib/sweep_compression/SweepCompression.cpp:373:        //   if(compressionModifier >= base_rpm) { compressionModifier = 0; }
+lib/sweep_compression/SweepCompression.cpp:374:        //   setRPM(base_rpm - compressionModifier);
+lib/sweep_compression/SweepCompression.cpp:376:        uint16_t mod = comp.enabled
+lib/sweep_compression/SweepCompression.cpp:377:                            ? calculateCompressionModifier(base, comp)
+lib/sweep_compression/SweepCompression.cpp:385:        if (target != s_current_rpm || base_changed || comp.enabled) {
+lib/sweep_compression/SweepCompression.cpp:400:bool sweepCompressionInit(IGenerator* gen) {
+lib/sweep_compression/SweepCompression.cpp:417:        sweepCompressionTask,
+lib/sweep_compression/SweepCompression.cpp:418:        "sweepCompTask",
+lib/sweep_compression/SweepCompression.cpp:454:void compressionSet(const CompressionConfig& cfg) {
+lib/ui_lvgl/serial_cli.cpp:57:  m.type = MSG_SET_COMPRESSION;
+lib/ui_lvgl/serial_cli.cpp:58:  m.payload.comp.enabled    = on;
+lib/ui_lvgl/serial_cli.cpp:59:  m.payload.comp.cyl        = cyl;
+lib/ui_lvgl/serial_cli.cpp:60:  m.payload.comp.rpm_thresh = thr;
+lib/ui_lvgl/serial_cli.cpp:61:  m.payload.comp.peak       = peak;
+lib/ui_lvgl/serial_cli.cpp:62:  m.payload.comp.dynamic    = dyn;
+lib/ui_lvgl/serial_cli.cpp:226:  if (strcmp(cmd, "COMP") == 0) {
+lib/ui_lvgl/serial_cli.cpp:230:      Serial.println("ERR usage: COMP <on|off> <cyl> <thresh> <peak> <dyn>");
+lib/ui_lvgl/serial_cli.cpp:453:          strcmp(upper, "COMP") == 0 ||
+lib/wifi_link/cmd_dispatch.cpp:24:// a string or a number (the sweep/comp fields are flat too, e.g. "lo","hi").
+lib/wifi_link/cmd_dispatch.cpp:283:  // ---- comp ---- (flat: on, cyl, thr, peak, dyn)
+lib/wifi_link/cmd_dispatch.cpp:284:  if (typeIs(jsonLine, "comp")) {
+lib/wifi_link/cmd_dispatch.cpp:292:    m.type = MSG_SET_COMPRESSION;
+lib/wifi_link/cmd_dispatch.cpp:293:    m.payload.comp.enabled    = on != 0;
+lib/wifi_link/cmd_dispatch.cpp:294:    m.payload.comp.cyl        = (uint8_t)cyl;
+lib/wifi_link/cmd_dispatch.cpp:295:    m.payload.comp.rpm_thresh = (uint16_t)thr;
+lib/wifi_link/cmd_dispatch.cpp:296:    m.payload.comp.peak       = (uint8_t)peak;
+lib/wifi_link/cmd_dispatch.cpp:297:    m.payload.comp.dynamic    = dyn != 0;
+lib/sweep_compression/NvsStore.h:23:// Note (M4 forward-compat): the AVR `compressionDynamic < 655U` overflow
+lib/sweep_compression/NvsStore.h:24:// guard from References/ardustim.ino:372 is documented in compressionSet()
+lib/sweep_compression/NvsStore.h:52:static constexpr bool     DEFAULT_COMP_ENABLED    = false;
+lib/sweep_compression/NvsStore.h:53:static constexpr uint8_t  DEFAULT_COMP_CYL        = 4;
+lib/sweep_compression/NvsStore.h:55:static constexpr uint8_t  DEFAULT_COMP_PEAK       = 100;       // Ardu-Stim default amplitude
+lib/sweep_compression/NvsStore.h:56:static constexpr bool     DEFAULT_COMP_DYNAMIC    = false;
+lib/sweep_compression/NvsStore.h:118:// ---- Compression config -------------------------------------------------
+lib/sweep_compression/NvsStore.h:120:bool setCompression(bool enabled, uint8_t cyl, uint16_t rpm_thresh,
+lib/sweep_compression/NvsStore.h:122:bool getCompression(bool* enabled, uint8_t* cyl, uint16_t* rpm_thresh,
+lib/sweep_compression/NvsStore.h:148:// sweep/compression task all read from these.
+lib/sweep_compression/NvsStore.h:159:extern bool     g_comp_enabled;
+lib/sweep_compression/NvsStore.h:160:extern uint8_t  g_comp_cyl;
+lib/sweep_compression/NvsStore.h:162:extern uint8_t  g_comp_peak;
+lib/sweep_compression/NvsStore.h:163:extern bool     g_comp_dynamic;
+src/main.cpp:497:      case MSG_SET_COMPRESSION: {
+src/main.cpp:498:        CompressionConfig c{};
+src/main.cpp:499:        c.enabled    = m.payload.comp.enabled;
+src/main.cpp:500:        c.cyl        = m.payload.comp.cyl;
+src/main.cpp:501:        c.rpm_thresh = m.payload.comp.rpm_thresh;
+src/main.cpp:502:        c.peak       = m.payload.comp.peak;
+src/main.cpp:503:        c.dynamic    = m.payload.comp.dynamic;
+src/main.cpp:506:        compressionSet(c);
+src/main.cpp:507:        g_comp_enabled    = c.enabled;
+src/main.cpp:508:        g_comp_cyl        = c.cyl;
+src/main.cpp:510:        g_comp_peak       = c.peak;
+src/main.cpp:511:        g_comp_dynamic    = c.dynamic;
+src/main.cpp:512:        (void)NvsStore::setCompression(c.enabled, c.cyl, c.rpm_thresh,
+src/main.cpp:737:  // Sweep / compression task lives at priority 2 on Core 1.
+src/main.cpp:738:  if (!sweepCompressionInit(&gGen)) {
+src/main.cpp:739:    DBG_PRINTLN("[SWP] sweep/compression init failed");
+src/main.cpp:790:  // ---- Restore sweep + compression from NVS ----
+src/main.cpp:801:    CompressionConfig cc{};
+src/main.cpp:802:    cc.enabled    = g_comp_enabled;
+src/main.cpp:803:    cc.cyl        = g_comp_cyl;
+src/main.cpp:805:    cc.peak       = g_comp_peak;
+src/main.cpp:806:    cc.dynamic    = g_comp_dynamic;
+src/main.cpp:809:    compressionSet(cc);
+lib/ui_lvgl/ctrl_msg.h:26:  MSG_SET_COMPRESSION,
+lib/ui_lvgl/ctrl_msg.h:52:  } comp;
+lib/ui_lvgl/serial_cli.h:12://       COMP <on|off> <cyl> <thresh> <peak> <dyn>.
+lib/ui_lvgl/ui_lvgl.cpp:4:// 64-pattern scrollable dropdown with search (M3.4), Sweep / Compression
+lib/ui_lvgl/ui_lvgl.cpp:140:// M4.5: Sweep + compression pages (full-screen overlays).
+lib/ui_lvgl/ui_lvgl.cpp:151:static lv_obj_t* sw_comp_en   = nullptr;
+lib/ui_lvgl/ui_lvgl.cpp:152:static lv_obj_t* spin_comp_cyl = nullptr;
+lib/ui_lvgl/ui_lvgl.cpp:154:static lv_obj_t* spin_comp_peak = nullptr;
+lib/ui_lvgl/ui_lvgl.cpp:155:static lv_obj_t* sw_comp_dyn   = nullptr;
+lib/ui_lvgl/ui_lvgl.cpp:157:static lv_timer_t* tmr_comp_live = nullptr;  // Comp page lazy 100ms arc timer
+lib/ui_lvgl/ui_lvgl.cpp:175:// Comp arc center value (D17).
+lib/ui_lvgl/ui_lvgl.cpp:178:// Comp arc dual-mode edge guard (D5): comp_arc_set_interactive(bool) early-
+lib/ui_lvgl/ui_lvgl.cpp:207:// Sweep/Comp value boxes (those read their spinbox on START).
+lib/ui_lvgl/ui_lvgl.cpp:514:// both DIRECT children of `parent` (no flex row). Used by Sweep/Comp.
+lib/ui_lvgl/ui_lvgl.cpp:783:  make_adv_row(page, LV_SYMBOL_DOWNLOAD, "COMPRESSION",   "Cylinder compression dips", on_adv_row_comp);
+lib/ui_lvgl/ui_lvgl.cpp:840:// page Back handler and the Sweep/Comp STOP buttons (Decision 3).
+lib/ui_lvgl/ui_lvgl.cpp:858:// Comp arc dual-mode (D5) — EDGE-TRIGGERED. `on` (stopped) arms the arc for
+lib/ui_lvgl/ui_lvgl.cpp:862:// s_on_rpm). arc_comp_live is non-null only while the Comp page is open.
+lib/ui_lvgl/ui_lvgl.cpp:971:// stopped output never displays a misleading non-zero RPM. D6: the Comp arc is
+lib/ui_lvgl/ui_lvgl.cpp:1759:// M4.5 — Sweep + Compression modals
+lib/ui_lvgl/ui_lvgl.cpp:1912:  sw_comp_en = sw_comp_dyn = nullptr;
+lib/ui_lvgl/ui_lvgl.cpp:1913:  spin_comp_cyl = spin_comp_thr = spin_comp_peak = nullptr;
+lib/ui_lvgl/ui_lvgl.cpp:1929:// Comp STOP: kill output, re-arm the arc for user drag (D5), refresh the pill.
+lib/ui_lvgl/ui_lvgl.cpp:1945:// START (renamed from APPLY): send compression config, start output, make the
+lib/ui_lvgl/ui_lvgl.cpp:1949:  if (!sw_comp_en || !sw_comp_dyn || !spin_comp_cyl || !spin_comp_thr || !spin_comp_peak) return;
+lib/ui_lvgl/ui_lvgl.cpp:1951:  m.type = MSG_SET_COMPRESSION;
+lib/ui_lvgl/ui_lvgl.cpp:1952:  m.payload.comp.enabled    = lv_obj_has_state(sw_comp_en, LV_STATE_CHECKED);
+lib/ui_lvgl/ui_lvgl.cpp:1953:  m.payload.comp.cyl        = (uint8_t)lv_spinbox_get_value(spin_comp_cyl);
+lib/ui_lvgl/ui_lvgl.cpp:1954:  m.payload.comp.rpm_thresh = (uint16_t)lv_spinbox_get_value(spin_comp_thr);
+lib/ui_lvgl/ui_lvgl.cpp:1955:  m.payload.comp.peak       = (uint8_t)lv_spinbox_get_value(spin_comp_peak);
+lib/ui_lvgl/ui_lvgl.cpp:1956:  m.payload.comp.dynamic    = lv_obj_has_state(sw_comp_dyn, LV_STATE_CHECKED);
+lib/ui_lvgl/ui_lvgl.cpp:1970:  make_back_header(page, "COMPRESSION", on_comp_back);
+lib/ui_lvgl/ui_lvgl.cpp:1978:  sw_comp_en = lv_switch_create(page);
+lib/ui_lvgl/ui_lvgl.cpp:1979:  lv_obj_set_size(sw_comp_en, 52, 22);
+lib/ui_lvgl/ui_lvgl.cpp:1980:  lv_obj_align(sw_comp_en, LV_ALIGN_TOP_LEFT, 116, 57);
+lib/ui_lvgl/ui_lvgl.cpp:1981:  if (g_comp_enabled) lv_obj_add_state(sw_comp_en, LV_STATE_CHECKED);
+lib/ui_lvgl/ui_lvgl.cpp:1984:  make_value_box(page, "Cylinders",  &spin_comp_cyl, 1, 12, g_comp_cyl,
+lib/ui_lvgl/ui_lvgl.cpp:1988:  make_value_box(page, "Peak",       &spin_comp_peak, 0, 255, g_comp_peak,
+lib/ui_lvgl/ui_lvgl.cpp:1997:  sw_comp_dyn = lv_switch_create(page);
+lib/ui_lvgl/ui_lvgl.cpp:1998:  lv_obj_set_size(sw_comp_dyn, 52, 22);
+lib/ui_lvgl/ui_lvgl.cpp:1999:  lv_obj_align(sw_comp_dyn, LV_ALIGN_TOP_LEFT, 116, 185);
+lib/ui_lvgl/ui_lvgl.cpp:2000:  if (g_comp_dynamic) lv_obj_add_state(sw_comp_dyn, LV_STATE_CHECKED);
+lib/ui_lvgl/ui_lvgl.cpp:2042:  // New lazy 100ms timer for the arc / pill (Comp has none today; mirror Sweep).
+lib/ckp_gen/CkpGenerator.h:75:  // table backend on every wrap of the active pattern — the compression
+lib/ckp_gen/CkpGenerator.h:81:  // timing silently disables the compression effect — the
+lib/ckp_gen/CkpGenerator.h:82:  // calculateCompressionModifier() consumer treats cycleDuration == 0 as

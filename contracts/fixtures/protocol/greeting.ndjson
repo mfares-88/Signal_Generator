@@ -1,0 +1,1 @@
+{"section":"greeting","name":"link_on_accept","steps":[{"expect":[{"t":"link","mode":"STA","ssid":"sim","ip":"127.0.0.1","rssi":0,"mdns":"siggen"}]}]}

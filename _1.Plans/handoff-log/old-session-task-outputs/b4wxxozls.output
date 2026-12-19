@@ -1,0 +1,17 @@
+LOOP C logic PASS exit=0 tests=39/39 artifact=.pipeline/logic msg=-
+PIPELINE PASS pass=1 fail=0 not-run=0
+streams=2000 steps=200 trace_lines=5705260 mismatches=0 child_failures=0
+real	1m21.942s
+user	0m21.563s
+sys	1m1.477s
+E6.1  count=0
+E7.1  count=0
+E7.2  last_run: streams=250 steps=200 trace_lines=712484 mismatches=0 child_failures=0
+E7.3  count=0
+E7.4  count=0
+K.2   count=0
+E6.3 count=0 count=0 
+
+[exited with code 0]
+
+[exited with code 0]

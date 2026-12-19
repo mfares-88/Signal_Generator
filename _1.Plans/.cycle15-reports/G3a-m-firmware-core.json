@@ -1,0 +1,6 @@
+{"status":"ok",
+ "edits":["test/test_board_jc4827w543.cpp (moved from test/pending/)","test/test_gen_log.cpp (moved from test/pending/)","test/native_tests.manifest (+2 lines, '# cycle 15 (G3a-m)')"],
+ "interfaces_consumed":["boards/jc4827w543/board_jc4827w543.cpp","lib/ckp_gen/GenLog.{h,cpp}","ports/board.h, ports/ILog.h","test/pending/manifest_lines.txt"],
+ "deviations":["mv, not git mv (files untracked)","test/pending/ref_golden_check.cpp stays in pending: plan gives it no gate and it is not a manifest test"],
+ "risks":["A3a.1, A3a.2, A3a.10 not run by me (platformio.ini diff and firmware build belong to platform-esp/orchestrator)"],
+ "verification":["test_board_jc4827w543 -> 135 checks, 0 failure(s) (frozen isValidEsp32S3OutputPin run for pins -2..50 against the new board file)","test_gen_log -> 30 checks, 0 failure(s)","tools/run_pipeline.sh --logic -> LOOP C logic PASS exit=0 tests=28/28 (A3a.3 PASS)","core-purity: 22 files, 0 violation(s); ports-purity: 3 files, 0 violation(s)","acceptance A3a.4 -> 0 48 22 25 26 32 0 3 45 46 45 47 21 48 40 39 1 8 4 38 10 11 12 13 42 2 41 (matches)","A3a.5 -> 17(ckp_out presumed line 33),9,14,18 order shown; A3a.6 count=0; A3a.7 count=0; A3a.8 count=0; A3a.9 count=2 (main.cpp:352 comment, :1043 begin failure); A3a.11 count=0","hardware-deferred: none"]}

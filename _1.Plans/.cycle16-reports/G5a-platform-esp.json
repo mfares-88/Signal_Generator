@@ -1,0 +1,7 @@
+{"gate":"G5a","agent":"platform-esp","status":"ok",
+"edits":["boards/jc4827w543/display_jc4827w543.cpp (new, 237 lines, moved from 010f615 ui_lvgl.cpp :54-66, :81, :217-229, :347-413, :1030-1089)","src/ui_modules_base.cpp (new, 3 lines)","src/main.cpp (+78 -103 vs c16-B4, 1191 lines)","boards/jc4827w543/board_jc4827w543.cpp (header comment only)"],
+"u5_9":"count=0; adapter differs from 010f615 ranges only by one blank line and a 5-line BoardCaps size check after touchController.setResolution",
+"deviations":["selectByKey uses ui_update_saved for non-built-in patterns on refused and success paths (UI only)","publishSaved/publishActive return bool (change = entry count or active row); LoadDsl and successful CaptureStop always notify","ui_update_saved may be called twice per command (same pending flag)","'[UI] init failed' only when a UI class is wanted","plan line ref fix: bring-up ends 010f615 :1089 not :1092"],
+"risks":["not compiled until G5b","bus/gfx/touchController duplicate until G5b deletes ui_lvgl.cpp","LDF must pick GFX/TAMC_GT911 libs from boards/ file (F14)","s_saved_shape written by setup and manager task; safe by ordering"],
+"orchestrator_recheck":"U5.9 count=0; U5.4 27, U5.6 6, U5.10 11 all in lib/ui_lvgl (G5b); K.3 1",
+"loops":{"C":"NOT-RUN (paired barrier, concurrent edits follow)","D":"NOT-RUN (paired gate, built at G5b)","A":"NOT-RUN (not built)","B":"NOT-RUN (not built)"}}

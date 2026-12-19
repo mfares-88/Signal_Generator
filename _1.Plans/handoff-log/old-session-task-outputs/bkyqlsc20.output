@@ -1,0 +1,4 @@
+396:    /* rot_buf_bytes: the port allocates the rotation (or PPA output) buffer whenever
+398:    printf("FB mode=%s lvgl_bufs=%d lvgl_buf_bytes=%u rot_buf_bytes=%u dpi_fbs=%d dpi_fb_bytes=%u"
+
+[exited with code 0]

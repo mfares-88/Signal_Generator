@@ -1,0 +1,25 @@
+{
+  "status": "ok",
+  "edits": [
+    ".claude/skills/run-pipeline/SKILL.md: replaced the 'Fail-closed checks' paragraph with the loop C manifest rules (listing globs, unlisted-file message, python exactly-one-.py rule, --write rejection)."
+  ],
+  "interfaces_consumed": [
+    "tools/run_pipeline.sh lines 296-321 and 347-350 (read only, not changed)",
+    "test/native_tests.manifest field layout (read only)"
+  ],
+  "deviations": [
+    ".claude/skills/signal-verify/SKILL.md not edited: it describes loop C status only and has no listing rule to correct."
+  ],
+  "risks": [
+    "Listing rule says flags and run arguments do not count; inferred from the listing loop using the field-3 source list (sr). The e_srcs assignment line was not quoted.",
+    "Kept the existing 'modifies tracked files' sentence unchanged; its script line was not re-verified in this pass.",
+    "Doc only; no loop was run, so no gate result changed."
+  ],
+  "verification": [
+    "git rev-parse --short HEAD -> 57ed970",
+    "grep of tools/run_pipeline.sh lines 308, 321, 347, 350 -> quoted text matches the new SKILL.md wording: 'python entry must list exactly one script', '--write is not allowed in run arguments', 'test/test_*.cpp tools/capture/test_*.py test/*.py $(find contracts -name '*.py')', '$f2 is not listed in $MANIFEST' (MANIFEST=test/native_tests.manifest, line 15)",
+    "grep of new SKILL.md lines 53-63 -> present",
+    "git status -- .claude tools test -> only .claude/skills/run-pipeline/SKILL.md modified",
+    "graphify update: not run (per instruction); no commit made; hardware-deferred: none"
+  ]
+}

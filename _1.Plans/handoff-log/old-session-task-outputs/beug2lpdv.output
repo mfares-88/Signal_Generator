@@ -1,0 +1,6 @@
+Hard resetting via RTS pin...
+
+ERROR: A fatal error occurred: Corrupt data, expected 0x1000 bytes but received 0x800 bytes.
+sha256sum: p4-factory-demo-full-32MB.bin: No such file or directory
+
+[exited with code 0]

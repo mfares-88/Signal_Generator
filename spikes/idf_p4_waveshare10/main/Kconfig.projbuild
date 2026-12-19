@@ -1,0 +1,50 @@
+# Cycle 19 Track P, P4 spike (plan 19 rev 2 section 5.9). SPIKE_DSI_MODE (gate P2) has one entry
+# per MIPI-DSI display mode of the pinned esp_lvgl_port 2.7.2, read from its downloaded source
+# (src/lvgl9/esp_lvgl_port_disp.c: lvgl_port_add_disp_dsi, lvgl_port_add_disp_priv,
+# lvgl_port_flush_callback).
+menu "Signal generator spike (P4)"
+
+    choice SPIKE_ROTATION_CHOICE
+        prompt "Display rotation (software, in the LVGL port)"
+        default SPIKE_ROTATION_90
+        help
+            The JD9365 panel is 800x1280 portrait. 90 and 270 give 1280x800 landscape.
+
+        config SPIKE_ROTATION_0
+            bool "0 (native portrait)"
+        config SPIKE_ROTATION_90
+            bool "90 (landscape)"
+        config SPIKE_ROTATION_270
+            bool "270 (landscape, other long edge up)"
+    endchoice
+
+    config SPIKE_ROTATION
+        int
+        default 0 if SPIKE_ROTATION_0
+        default 90 if SPIKE_ROTATION_90
+        default 270 if SPIKE_ROTATION_270
+
+    choice SPIKE_DSI_MODE
+        prompt "esp_lvgl_port MIPI-DSI display mode"
+        default SPIKE_DSI_MODE_PARTIAL_SWROT
+        help
+            Modes of esp_lvgl_port 2.7.2 for a DSI panel. Partial modes render into two LVGL
+            draw buffers that are copied (DMA2D) into the one DPI frame buffer; rotation is done
+            per flushed area. The avoid-tearing modes render straight into two DPI frame buffers;
+            in those the port's flush draws the whole screen with the rotated (logical)
+            resolution and rotates nothing, so they are offered at rotation 0 only.
+
+        config SPIKE_DSI_MODE_PARTIAL_SWROT
+            bool "partial, CPU rotation (lv_draw_sw_rotate, flags.sw_rotate)"
+        config SPIKE_DSI_MODE_PARTIAL_PPA
+            bool "partial, PPA rotation (flags.sw_rotate with LVGL_PORT_ENABLE_PPA)"
+            select LVGL_PORT_ENABLE_PPA
+        config SPIKE_DSI_MODE_TEAR_FULL
+            bool "avoid_tearing + full_refresh, 2 DPI frame buffers (rotation 0 only)"
+            depends on SPIKE_ROTATION_0
+        config SPIKE_DSI_MODE_TEAR_DIRECT
+            bool "avoid_tearing + direct_mode, 2 DPI frame buffers (rotation 0 only)"
+            depends on SPIKE_ROTATION_0
+    endchoice
+
+endmenu

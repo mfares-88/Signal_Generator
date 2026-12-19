@@ -1,0 +1,5 @@
+{"status":"ok","edits":["lib/ui_lvgl/ui_lvgl.cpp (32 added / 34 removed lines)"],
+"interfaces_consumed":["ports/AppBus.h submit/readState/readNotes/textAlloc/textFree","core/app_core Command.h SetSweep/LoadDsl, AppState.h AppState/AppNotes"],
+"deviations":["A4.4 says <=60 changed lines; diff is 32+34=66 added+removed (33 net-paired). All hunks at listed sites; includes now Sweep.h + AppBus.h","comment :1752 reworded (MSG_START) in addition to :822 (both named removed message)"],
+"risks":["Sweep page now takes one readState on open (was 4 globals); two sweepCurrentRpm() reads untouched (I6)","UI submit failure on sweep apply still silent (as before)"],
+"verification":["tools/run_pipeline.sh --logic: PASS tests=28/28","tools/run_pipeline.sh --firmware: PASS image=1616000 (G4 1615696) flash=1589845 (G4 1589577) ram=142408; warnings=8 in build log","acceptance ISR.1 count=0, ISR.2 count=0, ISR.3 onAlarm 0000007a, ISR.4 iram 83071","acceptance A4.1 count=0 (was 23)","A4.5/A4.6/A4.7 ids not in acceptance.sh; A4.5 = logic run above","loop A (lvgl-verify): NOT-RUN, sim loop not built","display/touch behaviour: hardware-deferred"]}

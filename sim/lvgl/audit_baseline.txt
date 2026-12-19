@@ -1,0 +1,47 @@
+# Known audit findings of the unmigrated cycle-16 screens (plan 17 §5.10). One finding line each,
+# created from the first run and reviewed line by line; afterwards lines are only removed.
+# The loop fails on a finding that is not listed and on a listed line that no longer occurs.
+#
+# target_min / gap lines: HOME, SWEEP, WAVEFORM (absolute-layout screens R1-R3 replace), the old
+# numeric keypad (G6 replaces it: `keypad` lines go away then) and the shared text keyboard.
+target_min keyboard|btnmatrix:key| |166x23
+target_min keyboard|btnmatrix:key|,|34x22
+target_min keyboard|btnmatrix:key|-|34x22
+target_min keyboard|btnmatrix:key|.|35x22
+target_min keyboard|btnmatrix:key|1#|39x22
+target_min keyboard|btnmatrix:key|:|35x22
+target_min keyboard|btnmatrix:key|ABC|62x22
+target_min keyboard|btnmatrix:key|_|34x22
+target_min keyboard|btnmatrix:key|a|32x22
+target_min keyboard|btnmatrix:key|b|34x22
+target_min keyboard|btnmatrix:key|c|35x22
+target_min keyboard|btnmatrix:key|d|31x22
+target_min keyboard|btnmatrix:key|e|32x22
+target_min keyboard|btnmatrix:key|f|32x22
+target_min keyboard|btnmatrix:key|g|31x22
+target_min keyboard|btnmatrix:key|h|31x22
+target_min keyboard|btnmatrix:key|i|31x22
+target_min keyboard|btnmatrix:key|j|32x22
+target_min keyboard|btnmatrix:key|k|31x22
+target_min keyboard|btnmatrix:key|l|31x22
+target_min keyboard|btnmatrix:key|m|34x22
+target_min keyboard|btnmatrix:key|n|35x22
+target_min keyboard|btnmatrix:key|o|32x22
+target_min keyboard|btnmatrix:key|p|32x22
+target_min keyboard|btnmatrix:key|q|32x22
+target_min keyboard|btnmatrix:key|r|31x22
+target_min keyboard|btnmatrix:key|s|31x22
+target_min keyboard|btnmatrix:key|t|32x22
+target_min keyboard|btnmatrix:key|u|32x22
+target_min keyboard|btnmatrix:key|v|34x22
+target_min keyboard|btnmatrix:key|w|32x22
+target_min keyboard|btnmatrix:key|x|34x22
+target_min keyboard|btnmatrix:key|y|32x22
+target_min keyboard|btnmatrix:key|z|35x22
+target_min keyboard|btnmatrix:key|أب|55x23
+target_min keyboard|btnmatrix:key||56x23
+target_min keyboard|btnmatrix:key||56x23
+target_min keyboard|btnmatrix:key||55x23
+target_min keyboard|btnmatrix:key||55x23
+target_min keyboard|btnmatrix:key||56x22
+target_min keyboard|btnmatrix:key||74x22

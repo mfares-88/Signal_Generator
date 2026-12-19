@@ -1,0 +1,12 @@
+{
+  "format": "siggen.profile",
+  "version": 1,
+  "key": "utf8_name",
+  "name": "Zündung 60-2 ✓",
+  "tags": "café",
+  "channels": [
+    {"mode": "symmetric", "sensor": "hall", "polarity": "normal", "invert": false, "phase": 0, "teeth": 60, "duty": [1, 2]},
+    null,
+    null
+  ]
+}

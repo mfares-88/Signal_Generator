@@ -1,0 +1,43 @@
+{
+  "status": "ok",
+  "gate": "P2 fix round (B-P4.3 reset loop): fixed on the board; B-P4.3 serial rows met, B-P4.4 3 configurations recorded",
+  "root_cause": "The partial mode needs three 102,400 B internal DMA buffers (2 draw + 1 rotation at LCD_DRAW_LINES 40), but the free internal DMA heap is split (RETENT_RAM largest free block 102,400 B, L2MEM 286,720 B), so the third allocation failed. esp_lvgl_port 2.7.2 lvgl_port_add_disp_priv then jumps to err, frees the display context and the draw buffers, but still returns the lv_display_t it already created (esp_lvgl_port_disp.c lines 362, 440-448, 470). LVGL then flushed through freed memory: garbage flags (swap_xy on the DPI panel), DMA2D write-back of a stale buffer, xSemaphoreTake on a NULL trans_sem -> assert -> SW_CPU_RESET.",
+  "edits": [
+    "spikes/idf_p4_waveshare10/main/main.c: LCD_DRAW_LINES 40 -> 32 (81,920 B per buffer; comment holds the measured heap layout); new lvgl_bufs_fit() repeats the port's three buffer allocations (heap_caps_aligned_alloc CONFIG_LV_DRAW_BUF_ALIGN x2, then heap_caps_malloc, or heap_caps_aligned_calloc CONFIG_CACHE_L2_CACHE_LINE_SIZE in PPA mode, all MALLOC_CAP_DMA), frees them, and the port is only called when all three succeeded, else display=fail; FB line gains bufs_fit=<0|1> and rot_buf_bytes now reports the buffer the port allocates whenever flags.sw_rotate is set (also at rot 0)",
+    "spikes/README.md (P4 lines only): status row, buffer sizes 1280x32 / 81,920 B, fix-round paragraph with the root cause, rotation table filled for partial_swrot rot 0 and 90 and partial_ppa rot 90, P4 results row"
+  ],
+  "interfaces_consumed": [
+    "esp_lvgl_port 2.7.2 src/lvgl9/esp_lvgl_port_disp.c: lvgl_port_add_disp_priv (ctx malloc, buff_caps, buf1/buf2 heap_caps_aligned_alloc(CONFIG_LV_DRAW_BUF_ALIGN), lv_display_create at 362, rotation buffer heap_caps_malloc at 440-442, err path 448-468 frees ctx but returns disp at 470), lvgl_port_add_disp_dsi (rotation update on returned disp), lvgl_port_flush_callback (sw_rotate path, trans_sem path for direct/full), lvgl_port_disp_rotation_update (swap_xy when !sw_rotate)",
+    "esp_lvgl_port 2.7.2 src/common/ppa/lcd_ppa.c:58-61: PPA output buffer heap_caps_aligned_calloc(CONFIG_CACHE_L2_CACHE_LINE_SIZE, ALIGN_UP(size), 1, caps) then assert",
+    "ESP-IDF v6.0.2 components/esp_lcd/src/esp_async_fbcpy.c:190-199 (esp_cache_msync C2M|UNALIGNED of the source); components/esp_lcd/dsi/esp_lcd_panel_dpi.c:466-492, 570-650 (DMA2D hook, draw_bitmap_2d); components/esp_mm/esp_cache_msync.c:96-120 (ESP_ERR_NOT_SUPPORTED outside cacheable range); components/hal/esp32p4/include/hal/cache_ll.h:1075-1092 (L2MEM and PSRAM both cacheable); components/heap/port/esp32p4/memory_layout.c (RETENT_RAM and L2MEM both MALLOC_CAP_DMA, PSRAM not DMA-tagged); soc_caps.h SOC_PSRAM_DMA_CAPABLE 1; tools/cmake/project.cmake:681-686 (SDKCONFIG_DEFAULTS environment variable, used for the extra-mode builds)",
+    "heap_caps_get_free_size, heap_caps_get_largest_free_block, heap_caps_print_heap_info (temporary diagnostic build only, removed), heap_caps_aligned_alloc, heap_caps_aligned_calloc, heap_caps_malloc, heap_caps_free: components/heap/include/esp_heap_caps.h"
+  ],
+  "deviations": [
+    "LCD_DRAW_LINES 32 instead of 40 (spike choice, not a contract value): buffers 81,920 B; README and FB line updated.",
+    "FB line gains bufs_fit=<0|1> (additive, spike-own line); rot_buf_bytes now also non-zero at rot 0 in partial modes, matching what the port allocates.",
+    "B-P4.4 captures kept outside the repository (scratchpad, listed in verification); their ROT/FB/HEAP lines are copied into spikes/README.md. Only C19-B-P4.3-serial-fix.log was written under captures/cycle19/ as instructed."
+  ],
+  "risks": [
+    "The port bug remains in esp_lvgl_port 2.7.2: any future allocation failure after lv_display_create returns a dangling display. The pre-flight guards the spike only; the port cycle must guard the same way or choose a port version without the err-path bug (2.9.x has other IDF 6.0.2 incompatibilities, see P2 report).",
+    "Pre-flight assumes the heap state does not change between lvgl_bufs_fit() and lvgl_port_add_disp_dsi (same task, no allocation in between except the port's small ctx malloc, which lands before the buffers as in the trial; the LVGL task is already running but allocates nothing before a display exists).",
+    "All three configurations hit the LVGL refresh cap (33 ms, fps_x10=285); the real rotation cost is flush_us_avg about 20 ms at rot 90 vs 1.5 ms at rot 0 (CPU and PPA alike), so at a shorter refresh period rot 90 would be limited to roughly 33 fps by flush alone. Not a cycle-19 gate.",
+    "internal_free=232,419 B after start-up in the default build; the 18 KiB RAM region is down to about 9 KiB.",
+    "Picture, colours, orientation, touch mapping and tearing are not seen by serial; user rows U-P4.1-U-P4.4 still open."
+  ],
+  "verification": [
+    "diagnostic build (heap print before lvgl_port_add_disp_dsi, since removed): bash spikes/build_spikes.sh p4 -> SPIKE p4 PASS app_bytes=621104 warnings=0; flashed; serial showed RETENT_RAM 0x4ff14400 free 106152 largest 102400, L2MEM 0x4ff58870 free 290980 largest 286720, reserve pool 31744, then the same rotation-buffer error and assert reset loop (reproduced)",
+    "bash spikes/build_spikes.sh p4 (fixed, default rot=90 partial_swrot): SPIKE p4 PASS app_bytes=620608 bootloader_bytes=23152 warnings=0 idf=v6.0.2, rc=0 (run twice, identical)",
+    "bash spikes/flash_spike.sh p4 /dev/ttyACM2 (5 runs this round: diag, fix, rot0, ppa, final default): each rc=0 FLASH-SPIKE OK board=p4 chip=esp32p4 port=/dev/ttyACM2",
+    "B-P4.3 on hardware, 30 s serial of the final default build -> captures/cycle19/C19-B-P4.3-serial-fix.log: resets=1 (the power-on boot only, rst:0x1), panics=0, E-lines=0; 'SPIKE board=p4_waveshare10 idf=v6.0.2 lvgl=9.2.2 chip_rev=1.3 res=1280x800 rot=90 psram=33554432', 'SPIKE display=ok touch=ok bl=on', 'FB mode=partial_swrot lvgl_bufs=2 lvgl_buf_bytes=81920 rot_buf_bytes=81920 dpi_fbs=1 dpi_fb_bytes=2048000 dma2d=1 touch_addr=0x5D bufs_fit=1', 'HEAP internal_free=232419 psram_free=31502020', 'ROT mode=partial_swrot rot=90 frames=143 render_us_avg=9879 flush_us_avg=20238 fps_x10=285' - PASS (serial rows)",
+    "B-P4.4 rot=0 partial_swrot (SDKCONFIG_DEFAULTS env + scratch defaults file): build PASS app_bytes=620592 warnings=0; 15 s serial /tmp/claude-1000/s/796440718204/scratchpad/C19-fix-rot0-swrot.log: one boot, display=ok touch=ok bl=on, res=800x1280, ROT mode=partial_swrot rot=0 frames=143 render_us_avg=9751 flush_us_avg=1492 fps_x10=285",
+    "B-P4.4 rot=90 partial_ppa: build PASS app_bytes=639888 warnings=0 (CONFIG_LVGL_PORT_ENABLE_PPA=y); 15 s serial /tmp/claude-1000/s/796440718204/scratchpad/C19-fix-rot90-ppa.log: one boot, display=ok touch=ok bl=on, ROT mode=partial_ppa rot=90 frames=143 render_us_avg=9918 flush_us_avg=19613 fps_x10=285, HEAP internal_free=232123",
+    "B-P4.4 tear_full / tear_direct (rot 0): NOT-RUN this round (>= 2 configurations already recorded)",
+    "acceptance P.3: s3_offsets=0x0,0x8000,0x10000 s3_fit=ok p4_offsets=0x2000,0x8000,0x10000 p4_fit=ok (unchanged)",
+    "acceptance P.4: defaults SELECTS_REV_LESS_V3=y REV_MIN_100=y; generated those plus REV_MIN_FULL=100 REV_MAX_FULL=199; rev_min_3xx=0 (unchanged)",
+    "acceptance P.6: SPIKE s3 PASS app_bytes=545392 bootloader_bytes=21088 warnings=0; SPIKE p4 PASS app_bytes=620608 bootloader_bytes=23152 warnings=0; over_or_missing=0 (unchanged apart from p4 app bytes 620448 -> 620608)",
+    "acceptance P.7: main_tree_includes=0 build_escapes=0 idf_project_includes=2 refs_from_main_tree=0 gpio_outside_pins=0 gpio_field_literals=0 signal_pins=0 (p4 pins=5) (unchanged)",
+    "acceptance P.9: s3 keys all 1, s3_swreset_lines=6 s3_invon_lines=5 s3_touch_provenance=5 p4_touch_addr_defs=1 (unchanged)",
+    "/dev/ttyACM0 not opened; no S3 command; no erase; no commit; no graphify update; tools/run_pipeline.sh NOT-RUN by instruction",
+    "picture on the panel, colours, orientation (U-P4.2), touch corner mapping, tearing (U-P4.1-U-P4.4): hardware-deferred (user)"
+  ]
+}

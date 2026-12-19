@@ -1,0 +1,27 @@
+file=/home/mfares/0.Projects/00.Signal_Generator/captures/cycle14/G9b/C14-T7_audi_135_with_cam_6000rpm_r1.csv
+channel=Channel A
+time_unit=s
+samples=192307
+sample_interval_s=2.6e-07
+skipped_rows=0
+level_lo=-0.3995
+level_hi=3.7182
+edges=674
+edges_per_cycle=1
+cycles=673
+cycle_period_s_mean=7.4149835078e-05
+cycle_period_s_min=6.7599637791e-05
+cycle_period_s_max=9.25589279907e-05
+cycle_period_s_stdev=1.00573313655e-06
+edge_interval_s_min=6.7599637791e-05
+edge_interval_s_max=9.25589279907e-05
+edge_frequency_hz=13486.2066645
+slots_per_cycle=4
+tick_ns=25
+implied_ticks_per_slot=741.498
+expected_ticks=741
+tick_residual=0.498
+expected_cycle_s=7.41e-05
+error_pct=0.0673
+tolerance_pct=0.1
+VERDICT FAIL

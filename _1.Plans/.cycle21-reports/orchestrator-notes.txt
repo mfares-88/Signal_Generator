@@ -1,0 +1,2 @@
+2026-12-19 session C user answers: Q11 = keep default (timer lowest priority, display/serial IRQs on other core; priority waits for slice 2). Q12 = no ESP-IDF in cloud. Push at the end of this cycle (covers the next /handoff only).
+2026-12-19 user froze rulings P-1..P-4 (rulings-c20-parity.md). Dispatch order: firmware-core (contract/core/test/sim) after keyfix commit, then platform-esp (lib, incl. noSpace binding in pack_file_lfs).

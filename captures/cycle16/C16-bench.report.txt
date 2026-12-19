@@ -1,0 +1,45 @@
+Cycle 16 bench (G10 serial rows), orchestrator, 2026-12-16
+Firmware: .pio/build/esp32-s3-n4r8/firmware.bin sha256 8bd39264... (image 1,613,232; B8 + F9 fixes; clean build 0 warnings)
+LittleFS backup before the first cycle-16 flash: captures/cycle16/C16-littlefs-backup-pre-flash.bin (1,048,576 B,
+  sha256 9b7df7dd3eb128d6ebedd2529e8d94f1f6988ec3da25848c6f9ae5ce0492eedc, git-ignored). Holds _c15smoke.dsl, g00000001.dsl, scratch_*.dsl.
+Settings recorded before: [NVS] loaded: key='four_minus_one_with_cam' rpm=1000 inv=0x01 sweep=(600,6000,m=0,2000000).
+
+DEVIATION (S0): the board was flashed with the B7 image for the S-UI boot check before an S0 run on the cycle-15 image.
+  S0 boot log = the last cycle-15 (acf7833d) boot in the persistent session log (15:00, same settings) -> C16-S0.boot.log.
+  S0 serial reference = captures/cycle15/C15-S1.log (bench_s01.sh on acf7833d). S6/S7 have no cycle-15 run; judged against plan §11.2.
+
+S-UI (B7 image): PASS. [ui] display rotation=0 width=480 height=272 touch_rotation=1 equal to S0; no "[board] display size differs";
+  STAT answers; stk=6084. Wire.cpp 185/128 buffer lines also present on every cycle-15 boot (pre-existing, GT911 driver).
+  User check (photos): HOME, no CUSTOM tab, tab switching, SWEEP and WAVE open/close OK. SAVED empty after reboot (as planned).
+S-BOOT: PASS. C16-S1.boot.log byte-equal to C16-S0.boot.log from [boot] === to SoftAP up, CR LF included, after masking
+  free_internal, the playback-buffer address and [ms] stamps. Manager task runs after the F9.3 boot gate (STAT answers, stk=7044).
+S1: PASS. bench_s01.sh -> C16-S1.log, 264 lines; diff with C15-S1.log after masking serd time, edge/per/stk/stall, ISRCOST,
+  captured_<ms>: 3 lines, all live (STALL age_ms 599 vs 500 and timer count; two STAT rpm= values during a sweep).
+  nvs= and from= not masked and equal.
+S2: PASS. C16-S2.log equals C15-S2.log after masking rpm/edge/per/stk/stall and serd time.
+S3: PASS. audi_135_with_cam / 2300 / sweep 700 4000 0 1500000, reset -> [NVS] loaded: key='audi_135_with_cam' rpm=2300 inv=0x00 sweep=(700,4000,m=0,1500000).
+S3b: PASS. Control (no s, reset 0.366 s after RPM 2100) -> rpm=2000; with s (reset 0.356 s after) -> rpm=2100.
+S4 (tel over WiFi): NOT-RUN - bench PC not on the board's SoftAP. Hooks covered by test_tel_hooks, test_exec_bind only.
+S5: PASS. COMPILE 1,C,S,1/2,2 then 20x SELECT sixty_minus_two / SELECT scratch_dsl: 41 OK, STAT pat=scratch_dsl, no reset.
+  Output being the compiled pattern: screen/scope only (P5).
+S6: PASS (serial part). 6x CAPTURE START/STOP: 12 OK, STAT answers, no reset. Loopback wiring not confirmed; rows are read on screen (P6).
+S7: PASS. SELECT scratch_dsl, reset -> [NVS] loaded: key='scratch_dsl'; STAT pat=dizzy_four_cylinder (built-in 0), as planned (A8).
+Restore: PASS. [NVS] loaded: key='four_minus_one_with_cam' rpm=1000 inv=0x01 sweep=(600,6000,m=0,2000000) = recorded line; STAT run=1 stk=7044.
+W1, L1, X2: NOT-RUN (no WiFi link, no scope this run).
+Hardware-deferred: display, touch, timing/jitter (user gate P1-P13; P13 scope optional this cycle).
+SoftAP password: redacted in all captures/cycle16 logs.
+
+== User gate, Phase 1 checklist (plan 16 §11.3), 2026-12-16, user statements ==
+P1-P3  PASS  boot HOME/ADVANCED, no CUSTOM tab, HOME controls, dropdown
+P4     PASS  COMPILE 1,C,S,1/2,2 -> SAVED first, scratch_dsl selected
+P5     PASS  built-in -> scratch_dsl reselect
+P6     PASS  6x CAPTURE START/STOP (all OK) -> SAVED: scratch_dsl + 4 captured_ rows
+P7     FAIL(U19 rejected)  filter works; closed dropdown shows a category header, must show the pattern name
+P8     FAIL(defect)  sweep works; keypad popup hides the typed digits. User also requests a SWEEP layout redesign
+P9     PASS  lanes, red cursor moves while running and freezes on PAUSE, zoom, pan, reopen shows lanes at once, lanes follow SELECT over serial
+P10    PASS  STALL n=1 rearm:ok, STALL-END cause=edges; text flashed <1 s and cleared (plan wording corrected)
+P11    PASS  touch at four corners and tab bar
+P12    PASS  active area ~95 x 54 mm (109 mm diagonal)
+P13    NOT-RUN  optional this cycle, no scope capture
+U20    NOT-CHECKED  built-in row after a refused apply (~10 ms flicker) not asked of the user
+Restore: [NVS] loaded key='four_minus_one_with_cam' rpm=1000 inv=0x01 sweep=(600,6000,m=0,2000000); STAT run=1 (C16-restore-userchecklist.log)

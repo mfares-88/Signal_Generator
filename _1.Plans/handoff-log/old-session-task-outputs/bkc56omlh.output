@@ -1,0 +1,18 @@
+test/reference/frozen:
+cmd_dispatch.cpp
+cmd_dispatch.h
+ctrl_msg.h
+pin_rules_1659031.inc
+serial_cli.cpp
+serial_cli.h
+
+test/reference/shim:
+Arduino.h
+CkpGenerator.h
+NvsStore.h
+PatternStorage.h
+freertos
+test/reference/ref_shims.h:4://   strtoul family (sscanf "%u"): above 0xFFFFFFFF -> 0xFFFFFFFF with either sign, no negation;
+test/reference/ref_shims.h:13:int   ref_sscanf(const char* s, const char* fmt, ...);
+
+[exited with code 0]

@@ -1,0 +1,27 @@
+file=/home/mfares/0.Projects/00.Signal_Generator/captures/cycle14/C14-T4_optispark_lt1_6000rpm.csv
+channel=Channel A
+time_unit=s
+samples=192307
+sample_interval_s=2.6e-07
+skipped_rows=0
+level_lo=-0.4602
+level_hi=3.6894
+edges=899
+edges_per_cycle=1
+cycles=898
+cycle_period_s_mean=5.56646102428e-05
+cycle_period_s_min=3.01593974326e-05
+cycle_period_s_max=9.04827004323e-05
+cycle_period_s_stdev=1.68767386479e-06
+edge_interval_s_min=3.01593974326e-05
+edge_interval_s_max=9.04827004323e-05
+edge_frequency_hz=17964.735505
+slots_per_cycle=2
+tick_ns=25
+implied_ticks_per_slot=1113.292
+expected_ticks=1111
+tick_residual=2.292
+expected_cycle_s=5.555e-05
+error_pct=0.2063
+tolerance_pct=0.1
+VERDICT FAIL

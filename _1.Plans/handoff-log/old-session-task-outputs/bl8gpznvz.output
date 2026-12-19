@@ -1,0 +1,7 @@
+SPIKE p4 PASS app_bytes=620592 bootloader_bytes=23152 warnings=0 idf=v6.0.2
+CONFIG_SPIKE_ROTATION=0
+CONFIG_SPIKE_DSI_MODE_PARTIAL_SWROT=y
+
+[exited with code 0]
+
+[exited with code 0]

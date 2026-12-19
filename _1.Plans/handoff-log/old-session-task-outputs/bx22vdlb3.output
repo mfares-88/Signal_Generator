@@ -1,0 +1,16 @@
+LOOP C logic FAIL exit=1 tests=26/26 artifact=.pipeline/logic msg="loop C modified tracked files"
+LOOP C logic PASS exit=0 tests=26/26 artifact=.pipeline/logic msg=-
+LOOP C logic PASS exit=0 tests=26/26 artifact=.pipeline/logic msg=-
+ M lib/ckp_gen/CkpGenerator.h
+ M lib/ckp_gen/TableCkpGenerator.cpp
+ M lib/ckp_gen/TableCkpGenerator.h
+ M platformio.ini
+ M src/main.cpp
+ M test/check_core_purity.py
+ M test/native_tests.manifest
+ M tools/bench/README.md
+ M tools/bench/serd.py
+ M tools/capture/README.md
+ M tools/capture/pico_capture.py
+
+[exited with code 0]

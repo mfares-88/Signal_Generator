@@ -1,0 +1,80 @@
+5:[env:esp32-s3-n4r8]
+----
+// Touch controller configuration (GT911)
+static constexpr uint8_t  kTouchSda = I2C_SDA;
+static constexpr uint8_t  kTouchScl = I2C_SCL;
+static constexpr uint8_t  kTouchInt = TOUCH_INT;
+static constexpr uint8_t  kTouchRst = TOUCH_RES;
+static constexpr uint16_t kPanelWidth = 480;
+static constexpr uint16_t kPanelHeight = 272;
+static uint8_t pick_display_rotation() {
+  gfx->setRotation(kDisplayRotation);
+  return kDisplayRotation;
+}
+
+namespace board {
+
+----
+// Signal outputs and the capture input. Previously the PIN_* macros of src/main.cpp:70-73.
+const SignalPins kSignalPins = {
+    17,  // ckp_out
+    9,   // cam1_out
+    14,  // cam2_out
+    18,  // capture_in
+};
+
+}  // namespace
+
+const BoardCaps& caps() { return kCaps; }
+
+const SignalPins& signalPins() { return kSignalPins; }
+
+// BEGIN pin rules (verbatim move, see the file header; no other string literal in this block)
+const char* outputPinRefusal(int pin) {
+  if (pin < 0 || pin > 48) {
+    return "out of range (0..48)";
+  }
+  // GPIO 22..25 do not exist on ESP32-S3.
+  if (pin >= 22 && pin <= 25) {
+  }
+  // Board-reserved set for JC4827W543:
+  //   LCD QSPI: 45, 47, 21, 48, 40, 39
+  //   Backlight: 1
+  //   Touch (GT911): 8, 4, 3, 38
+  //   SD card: 10, 11, 12, 13
+  //   I2S audio: 42, 2, 41
+  switch (pin) {
+  case 45:
+  case 47:
+  case 21:
+----
+waveshare-p4-10.1-header.md
+---
+name: p4-board
+description: Waveshare ESP32-P4 10.1" board facts - chip rev v1.3, 1280x800 panel, WSL port, header pin file
+metadata:
+  type: project
+---
+
+The Waveshare ESP32-P4 10.1" board is an ESP32-P4 **rev v1.3**, reported by the user 2026-12-16. Its panel is **1280×800**. It shows up in WSL on `/dev/ttyACM2` through the user's USB bind; the Guition S3 board is on a different ACM port. The 40-pin header map is in `_1.Plans/ref/waveshare-p4-10.1-header.md`.
+
+**Why:** the user's standing rule was "no P4 image until the chip revision is reported". That gate is now lifted. The build must target a revision below v3.0.
+
+**How to apply:**
+- Check the ESP-IDF revision config against the vendored IDF or the espressif-docs server before the first P4 build.
+- Confirm which ACM port is which board before flashing (see [[serial-cli-gotchas]]).
+- The user wants agent-driven automated testing on the P4 when its UI work starts.
+
+Update 2026-12-17: the user granted permission to run tests on the P4 ("any tests if needed"). A full backup of the 32 MB flash comes before any flash of our firmware. The P4 shipped with the manufacturer demo; that demo is backed up to `captures/p4-backup/p4-factory-demo-full-32MB.bin` (git-ignored) with a sha256 file. To restore: `esptool --chip esp32p4 -p /dev/ttyACM2 write-flash 0 <bin>`. esptool lives in `~/.venvs/esptool/bin/esptool` and uses hyphenated subcommands.
+----
+board_host_sim.cpp
+host_sim.h
+98:const BoardCaps& caps() {
+99:  static BoardCaps c;
+100:  c = BoardCaps{"host_sim", 3, 1, s_w, s_h, s_diag};
+----
+/mnt/c/00.Projects/ESP32-Sig-Gen-Capture/.pio/libdeps/esp32-s3-n4r8/Dev Device Pins/src/PINS_JC4827W543.h
+/mnt/c/Users/mahmo/OneDrive/Documents/Arduino/libraries/Dev_Device_Pins/src/PINS_JC4827W543.h
+/home/mfares/0.Projects/00.Signal_Generator/.pio/libdeps/esp32-s3-n4r8/Dev Device Pins/src/PINS_JC4827W543.h
+
+[exited with code 0]

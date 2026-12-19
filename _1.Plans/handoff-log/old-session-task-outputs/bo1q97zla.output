@@ -1,0 +1,8 @@
+ .gitignore | 5 +++++
+ 1 file changed, 5 insertions(+)
+LOOP C logic FAIL exit=1 tests=50/50 artifact=.pipeline-r1/logic msg="loop C modified tracked files"
+PIPELINE FAIL pass=0 fail=1 not-run=0
+
+[exited with code 0]
+
+[exited with code 0]

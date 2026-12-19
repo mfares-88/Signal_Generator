@@ -1,0 +1,33 @@
+build.cmake:157:    idf_build_set_property(COMPILE_DEFINITIONS "IDF_VER=\"${idf_ver}\"" APPEND)
+build.cmake:211:    idf_build_set_property(COMPILE_DEFINITIONS "${compile_definitions}" APPEND)
+build.cmake:272:    # Fixup COMPILE_DEFINITIONS property to support -D prefix, which had to be used in IDF v4.x projects.
+build.cmake:273:    if(property STREQUAL "COMPILE_DEFINITIONS" AND NOT "${value}" STREQUAL "")
+build.cmake:782:        idf_build_set_property(COMPILE_DEFINITIONS "ESP_PLATFORM" APPEND)
+component.cmake:470:    idf_build_get_property(include_directories INCLUDE_DIRECTORIES GENERATOR_EXPRESSION)
+component.cmake:472:    idf_build_get_property(compile_definitions COMPILE_DEFINITIONS GENERATOR_EXPRESSION)
+CMakeLists.txt
+dependencies.lock
+main
+sdkconfig.defaults
+Espressif
+Microsoft
+antigravity
+chrome-devtools-mcp
+claude
+claude-cli-nodejs
+fontconfig
+kicad
+motd.legal-displayed
+ms-playwright
+/home/mfares/0.Projects/00.Signal_Generator/spikes/idf_s3_jc4827w543/managed_components/lvgl__lvgl
+/home/mfares/0.Projects/00.Signal_Generator/spikes/idf_p4_waveshare10/managed_components/lvgl__lvgl
+/home/mfares/0.Projects/00.Signal_Generator/spikes/idf_p4_waveshare10/build/esp-idf/lvgl__lvgl
+/home/mfares/0.Projects/00.Signal_Generator/spikes/idf_s3_jc4827w543/build/esp-idf/lvgl__lvgl
+/home/mfares/.cache/sg-c20/w1fix/spikes/idf_p4_waveshare10/managed_components/lvgl__lvgl
+/home/mfares/.cache/sg-c20/g1b/spikes/idf_p4_waveshare10/managed_components/lvgl__lvgl
+/home/mfares/.cache/sg-c20/g1b/spikes/idf_s3_jc4827w543/managed_components/lvgl__lvgl
+/home/mfares/.cache/sg-c20/fw1/spikes/idf_p4_waveshare10/managed_components/lvgl__lvgl
+/home/mfares/.cache/sg-c20/g1b/spikes/idf_p4_waveshare10/build/esp-idf/lvgl__lvgl
+/home/mfares/.cache/sg-c20/fw1/spikes/idf_p4_waveshare10/build/esp-idf/lvgl__lvgl
+
+[exited with code 0]

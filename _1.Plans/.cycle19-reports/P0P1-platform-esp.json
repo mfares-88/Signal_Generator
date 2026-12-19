@@ -1,0 +1,66 @@
+{
+  "status": "blocked",
+  "gates": {
+    "BP0": "HELD - every row at its expected value except P.7 build_escapes=2 (the ESP-IDF mandatory line include($ENV{IDF_PATH}/tools/cmake/project.cmake) in both project CMakeLists.txt matches the $ENV{ pattern; needs an architect ruling) and P.5 lock_tracked=0 (lock files not yet committed; =2 with the two lock files in a throw-away index copy). O.1 NOT-RUN (no gate commit).",
+    "BP1": "HELD on the same P.7 build_escapes=2 only. build PASS warnings=0, P.1, P.2, P.3 (s3), P.6 (s3 line), P.8, P.9 (s3 keys) all at the expected values. O.1 NOT-RUN (no gate commit)."
+  },
+  "edits": [
+    ".gitignore: +5 lines (spikes/*/build/, spikes/*/managed_components/, spikes/*/sdkconfig, spikes/*/sdkconfig.old, spikes/.out/)",
+    "spikes/README.md (purpose, Build front-end record with F9 and newer-platform evidence, commands, pins table, S3 flash safety and restore, start-up, serial lines, results table)",
+    "spikes/build_spikes.sh (clean build per board, result line of plan 5.8, NOT-RUN when no IDF)",
+    "spikes/flash_spike.sh (plan 5.7 steps 1-5; written, NOT executed)",
+    "spikes/verify_s3_regions.sh (plan 5.7; written, NOT executed)",
+    "spikes/common/spike_screen.{h,c} (test screen of 5.6, LVGL only, ROT timing from LVGL display events)",
+    "spikes/idf_s3_jc4827w543/{CMakeLists.txt,sdkconfig.defaults,dependencies.lock}, main/{CMakeLists.txt,idf_component.yml,main.c,spike_pins.h,nv3041_init.h}",
+    "spikes/idf_p4_waveshare10/{CMakeLists.txt,sdkconfig.defaults,dependencies.lock}, main/{CMakeLists.txt,idf_component.yml,Kconfig.projbuild (SPIKE_ROTATION 0/90/270, default 90),main.c,spike_pins.h,jd9365_init.h} - P0 skeleton only"
+  ],
+  "interfaces_consumed": [
+    "esp_lcd_st77916 2.0.2 (managed_components/espressif__esp_lcd_st77916): include/esp_lcd_st77916.h st77916_lcd_init_cmd_t {cmd,data,data_bytes,delay_ms}, st77916_vendor_config_t {init_cmds,init_cmds_size,flags.use_qspi_interface}, esp_lcd_new_panel_st77916 (dispatches to _spi unless use_mipi_interface); esp_lcd_st77916_spi.c: reset() sends SWRESET+120 ms when reset_gpio_num<0; init() sends MADCTL(0x00) and COLMOD(0x55) before the user table and adopts table 0x36/0x3A values; invert_color -> INVON/INVOFF; mirror sets bits 6/7 of saved MADCTL; QSPI framing 0x02<<24|cmd<<8 params, 0x32<<24 colour",
+    "esp_lvgl_port 2.9.3 (src/lvgl9/esp_lvgl_port_disp.c, include/esp_lvgl_port*.h): lvgl_port_cfg_t + ESP_LVGL_PORT_INIT_CONFIG, lvgl_port_display_cfg_t {rotation, color_format, flags.buff_dma/swap_bytes/sw_rotate/full_refresh/direct_mode}, lvgl_port_add_disp registers on_color_trans_done itself and calls swap_xy+mirror from rotation cfg at rotation 0, lvgl_port_add_touch {disp,handle,scale}, lvgl_port_lock(0)=wait forever",
+    "esp_lcd_touch 1.2.1 / esp_lcd_touch_gt911 1.2.2: esp_lcd_touch_config_t {x_max,y_max,rst_gpio_num,int_gpio_num,levels,flags,driver_data}; esp_lcd_touch_io_gt911_config_t {dev_addr}; with driver_data and RST+INT the driver runs the TAMC_GT911 address-select reset (RST/INT low 10 ms, INT=0 for 0x5D, RST high, 60 ms); ESP_LCD_TOUCH_IO_I2C_GT911_CONFIG field set",
+    "ESP-IDF v6.0.2 headers: spi_bus_config_t (data0..7_io_num), esp_lcd_panel_io_spi_config_t (flags.quad_mode: params 1-line, colour QIO per esp_lcd_panel_io_spi.c:396-401), esp_lcd_new_panel_io_i2c(i2c_master_bus_handle_t,...), i2c_master_bus_config_t, esp_lcd_panel_dev_config_t, efuse_hal_get_major/minor_chip_version (hal/efuse_hal.h), esp_psram_get_size, esp_get_idf_version",
+    "LVGL 9.2.2 (managed lvgl__lvgl): LV_EVENT_REFR_START/RENDER_START/FLUSH_START/FLUSH_FINISH/FLUSH_WAIT_START/FLUSH_WAIT_FINISH/REFR_READY sent from src/core/lv_refr.c:377,403,428,574,1204,1212,1222,1235; Kconfig LV_COLOR_DEPTH_16, LV_FONT_MONTSERRAT_14/28, LV_FONT_DEFAULT_MONTSERRAT_14, LV_MEM_SIZE_KILOBYTES, LV_DEF_REFR_PERIOD",
+    "Kconfig symbols checked in ~/esp/esp-idf-v6.0.2: ESPTOOLPY_FLASHSIZE_4MB/32MB, ESPTOOLPY_FLASHMODE_DIO, ESPTOOLPY_FLASHFREQ_80M, PARTITION_TABLE_CUSTOM(_FILENAME, relative to project dir)/OFFSET/SINGLE_APP, SPIRAM, SPIRAM_MODE_OCT, SPIRAM_SPEED_80M (S3), SPIRAM_MODE_HEX, SPIRAM_SPEED_200M (P4; only 250M depends on !ESP32P4_SELECTS_REV_LESS_V3), ESP_CONSOLE_USB_SERIAL_JTAG, ESP_CONSOLE_UART_DEFAULT, ESP32P4_SELECTS_REV_LESS_V3, ESP32P4_REV_MIN_100",
+    "Start-up data copied as data from GFX Library for Arduino 1.7.0 Arduino_NV3041A.{h,cpp} (92-command table generated mechanically, each entry with its source line), Dev Device Pins 0.0.7 PINS_JC4827W543.h, TAMC_GT911 1.0.2, boards/jc4827w543/display_jc4827w543.cpp (read only), Arduino-ESP32 esp32-hal-i2c-ng.c (Wire default 100 kHz)",
+    "esptool 5.7.0 (~/.venvs/esptool): --before default-reset|no-reset|no-reset-no-sync, --after no-reset exits the stub to the ROM loader (cmds.py reset_chip)"
+  ],
+  "deviations": [
+    "P.7 build_escapes=2: both spikes' CMakeLists.txt line 4 is include($ENV{IDF_PATH}/tools/cmake/project.cmake), the ESP-IDF standard project line (same as examples/get-started/hello_world/CMakeLists.txt:5). It reaches the IDF, not the main tree, but matches RE_BUILDESC '$ENV{'. idf.py passes no -DIDF_PATH, so there is no standard form without $ENV{. Not worked around; architect ruling requested (allow-list this exact line, or rule otherwise).",
+    "S3 bus sequence differs from F12 by two driver-forced writes: esp_lcd_st77916 init() sends MADCTL 0x00 and COLMOD 0x55 between SWRESET and the table (not suppressible); the table then writes 0x36=0xC0 and 0x3A=0x01. MADCTL 0xC0 is also re-sent twice by lvgl_port_add_disp (swap_xy(false), mirror(MX,MY)). Recorded in nv3041_init.h.",
+    "Touch I2C clock 100 kHz (TOUCH_I2C_HZ), the value the bench-verified Arduino firmware actually uses (Wire.begin without frequency), not the vendor/master 4.3 400 kHz.",
+    "esp_lcd_touch_gt911 pinned ==1.2.2 (newest 1.2.x in the registry 2026-12-17), as plan 5.2 asks; transitive espressif/cmake_utilities 0.5.3 resolved (not listed in 5.2). All other resolved versions equal plan 5.2.",
+    "CONFIG_LV_MEM_SIZE_KILOBYTES=96 added to both sdkconfig.defaults (mirrors include/lv_conf.h after U0); not in the 5.3 required list.",
+    "P4 skeleton jd9365_init.h carries the provenance line for waveshare/esp32_p4_wifi6_touch_lcd_x 2.0.4 but no data yet (P2), so P.8 provenance_p4=1 names the source only; P4 spike_pins.h has SDA 7, SCL 8, BL 26, RST 27 from master 4.4; TOUCH_I2C_ADDR comes in P2 (P.9 p4_touch_addr_defs=0 now)."
+  ],
+  "risks": [
+    "Display/touch correctness is unproven until the bench: display=ok only means every bus command was accepted; colours, orientation and touch mapping are user rows U-S3.1-U-S3.3. The NV3041 has no reset line, so a failed start-up needs a power cycle (K10).",
+    "ROT fps is capped by CONFIG_LV_DEF_REFR_PERIOD=33 (about 30 fps), same as the main firmware; render_us_avg/flush_us_avg are the uncapped per-frame costs. Matters more for the P4 table in P2.",
+    "The P4 project was only reconfigured (no build): its build/flasher_args.json exists without images, so P.3 prints p4_fit=BAD and P.6 over_or_missing=1 until P2 builds it. No spikes/.out/p4.result exists, so flash_spike.sh p4 refuses to run (step 1).",
+    "flash_spike.sh/verify_s3_regions.sh use one esptool call per read with --before default-reset --after no-reset (the F21 mechanism); not exercised here. The S3 USB-Serial-JTAG port is reset by port open (memory note); each call's default-reset re-enters download mode before reading.",
+    "Two other agents' working-tree changes are present (lib/ui_lvgl/*, sim/lvgl/* from ui-lvgl R1; .pipeline-r1/, .pipeline-u0/). The P0/P1 commit must name spikes/ and .gitignore explicitly."
+  ],
+  "verification": [
+    "idf.py -C spikes/idf_s3_jc4827w543 reconfigure: rc=0, ESP_LCD_ST77916 2.0.2, LVGL 9.2.2; dependencies.lock written",
+    "idf.py -C spikes/idf_p4_waveshare10 reconfigure (twice, second after rm sdkconfig): rc=0, ESP_LCD_JD9365 2.0.2, LVGL 9.2.2; dependencies.lock written",
+    "bash spikes/build_spikes.sh s3 (clean build, final run): SPIKE s3 PASS app_bytes=545392 bootloader_bytes=21088 warnings=0 idf=v6.0.2; rc=0; build log has 0 lines containing 'warning'",
+    "bash -n build_spikes.sh / flash_spike.sh / verify_s3_regions.sh: syntax-ok x3",
+    "acceptance P.0: count=0",
+    "acceptance P.1: csv_copies=0 csv_ref=1 count=0",
+    "acceptance P.2: count=0 nonbin_outputs=0",
+    "acceptance P.3: s3_offsets=0x0,0x8000,0x10000 s3_fit=ok; p4_offsets=0x2000,0x8000,0x10000 p4_fit=BAD 0x10000,0x2000,0x8000 (P4 not built; P2 row)",
+    "acceptance P.4: defaults CONFIG_ESP32P4_SELECTS_REV_LESS_V3=y, CONFIG_ESP32P4_REV_MIN_100=y; generated the same two plus CONFIG_ESP32P4_REV_MIN_FULL=100, CONFIG_ESP32P4_REV_MAX_FULL=199; rev_min_3xx=0",
+    "acceptance P.5: ranges=0 lock_tracked=0 (real index, nothing staged); with a throw-away copy of the index holding the two lock files: lock_tracked=2; resolved: idf 6.0.2, lvgl/lvgl 9.2.2, esp_lvgl_port 2.9.3, esp_lcd_st77916 2.0.2 (S3), esp_lcd_jd9365 2.0.2 (P4), esp_lcd_touch 1.2.1, esp_lcd_touch_gt911 1.2.2, cmake_utilities 0.5.3",
+    "acceptance P.6: 'SPIKE s3 PASS app_bytes=545392 bootloader_bytes=21088 warnings=0 idf=v6.0.2'; NO-ARTIFACT spikes/.out/p4.result; over_or_missing=1 (P4 only). S3 within report lines 1,572,864 / 28,000 and hard limits 3,080,192 / 32,768",
+    "acceptance P.7: main_tree_includes=0 build_escapes=2 refs_from_main_tree=0 gpio_outside_pins=0 gpio_field_literals=0 signal_pins=0 (pins: s3=12, p4=5)",
+    "acceptance P.8: provenance_s3=1 provenance_p4=1",
+    "acceptance P.9: s3_LCD_MADCTL=1 s3_LCD_INVERT=1 s3_TOUCH_I2C_ADDR=1 s3_TOUCH_SWAP_XY=1 s3_TOUCH_MIRROR_X=1 s3_TOUCH_MIRROR_Y=1 s3_swreset_lines=6 s3_invon_lines=5 s3_touch_provenance=5 p4_touch_addr_defs=0 (P2 row)",
+    "acceptance P.FE: '15:## Build front-end' count=1",
+    "acceptance selftest: pass=65 fail=0",
+    "acceptance O.1 (P0, P1): NOT-RUN - no gate commit (agent told not to commit); git add --dry-run spikes .gitignore lists only spikes/** files and .gitignore; git diff --numstat .gitignore = 5 0",
+    "xtensa-esp32s3-elf-nm on the S3 ELF: 0 symbols among nvs_flash_init, nvs_open, esp_wifi_init/start, esp_flash_write, esp_flash_erase_region/chip, esp_partition_write/erase_range, esp_ota_begin/write (only read-only esp_ota_get_running_partition is linked)",
+    "Registry query (components.espressif.com API): esp_lcd_touch_gt911 newest 1.2.x = 1.2.2; GitHub releases of pioarduino/platform-espressif32: newest 61.04.00 = IDF 6.1.1, no release with IDF 6.0.x",
+    "spikes/flash_spike.sh, spikes/verify_s3_regions.sh: NOT-RUN by instruction (no flashing, no serial ports)",
+    "Bench rows B-P4.*, B-S3.1-B-S3.5, user rows U-S3.1-U-S3.3 (panel lit, colours, orientation, touch, NVS/spiffs unchanged, ROT/HEAP figures): hardware-deferred",
+    "tools/run_pipeline.sh: NOT-RUN by instruction (Track P never runs the main pipeline, plan 6.4 rule 2)"
+  ]
+}

@@ -1,0 +1,14 @@
+{"status":"ok",
+"edits":["test/test_dsl_compiler.cpp (test-first: 10-or-710 assertion replaced by exact count, comments at :186-195 and :220-223 corrected, test_cam_positions_not_reversed with the six exact-position rows of 6.12, test_no_cam_unchanged for I9)","lib/dsl/Compiler.cpp (E1 reversal loop deleted, E2 header steps renumbered with new step 2, E3 comment at the loop)","lib/dsl/Parser.h (E4 comments at :32 and :50)","test/test_dsl_profile_parity.cpp (new, 14 sources)","test/native_tests.manifest (one G6 line appended)"],
+"interfaces_consumed":["sig::compileProfile, sig::eventsToTable, sig::bamOfFraction, sig::Profile/makeRun (core, frozen)","dslCompile, parse, freeProgramAst (lib/dsl)"],
+"deviations":["The 'count 10 or 710' assertion is replaced by an exact count of 10 (the count is the same before and after the fix; the position checks are what go red)","Parity test builds Profile pool words via a local index; no spec deviation"],
+"risks":["Android preview compiler still mirrors the cam (FU-1, deferred)","Old compiler fails the parity test (10 failures) as expected, confirming the test discriminates"],
+"verification":[
+"RED (before E1, same manifest flags, g++ -std=c++17): test_dsl_compiler exit 1; lines: 'FAIL test/test_dsl_compiler.cpp:284 cam pos 1: bit1 HIGH 0-9 expected=0 got=20' (today 710-719 vs 0-9 = 20 mismatches); cam pos 2 got=180; cam pos 3 got=120; cam pos 4 got=108; cam pos 5 bit1 got=180, bit2 got=540; cam pos 6 got=240; summary '[FAIL] DSL compiler: 7/87 checks failed'",
+"A6.2 after E1-E4: '[OK] DSL compiler: 87 checks passed' exit 0 (87 > 62)",
+"A6.3: '[OK] DSL lexer: 112 checks passed' exit 0; '[OK] DSL validator: 20 checks passed' exit 0",
+"A6.4: 'test_dsl_profile_parity: 99 checks, 0 failure(s)' exit 0 (-Wall -Wextra clean); against the old compiler: 10 failure(s)",
+"A6.5: grep -i revers lib/dsl/*.cpp lib/dsl/*.h test/test_dsl_compiler.cpp = 9 lines, all 'no reversal'/'not reversed' statements; git diff --stat 4244e35 -- lib/dsl: Compiler.cpp 39 lines (11 insertions, 32 deletions net negative) and Parser.h 4 lines only",
+"tools/run_pipeline.sh --logic: 'LOOP C logic PASS exit=0 tests=16/16'; 'PIPELINE PASS pass=1 fail=0 not-run=0'; exit 0",
+"no __pycache__ left in tree",
+"firmware build NOT-RUN (not in scope: G7); hardware behaviour hardware-deferred; graphify not run (orchestrator); nothing committed"]}

@@ -1,0 +1,12 @@
+{
+  "format": "siggen.profile",
+  "version": 1,
+  "key": "vr_wrap_tooth",
+  "name": "tooth across the cycle wrap",
+  "tags": "",
+  "channels": [
+    {"mode": "windows", "sensor": "vr", "polarity": "normal", "invert": false, "phase": 0, "initial_high": true, "edges": [5000, 60000]},
+    null,
+    null
+  ]
+}

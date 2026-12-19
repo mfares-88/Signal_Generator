@@ -1,0 +1,20 @@
+  CHECK(f.r.out == "OK\r\n");
+REAL
+golden rows run: 216
+serial-json streams=50000 mismatches=0 seed=363134977
+test_app_dispatch: 50449 checks, 0 failure(s)
+rc=0
+M26b
+FAIL test/test_app_dispatch.cpp:23 row [F LOAD under a full queue waits for the owner and succeeds (E1)] cmds: want {load T} got {load <null>}
+FAIL test/test_app_dispatch.cpp:23 row [F LOAD under a full queue waits for the owner and succeeds (E1)] text balance: allocs 1 frees 0
+golden rows run: 216
+FAIL test/test_app_dispatch.cpp:74 f.r.cmds[0].find("<null>") == std::string::npos
+FAIL test/test_app_dispatch.cpp:75 f.r.cmds[0] == "load DSL TEXT"
+serial-json streams=50000 mismatches=984 seed=363134977
+FAIL test/test_app_dispatch.cpp:221 mismatches == 0 (got 984, want 0)
+test_app_dispatch: 50453 checks, 7 failure(s)
+rc=1
+LOOP C logic PASS exit=0 tests=39/39 artifact=.pipeline/logic msg=-
+PIPELINE PASS pass=1 fail=0 not-run=0
+
+[exited with code 0]

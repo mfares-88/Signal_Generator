@@ -1,0 +1,4 @@
+LOOP C logic FAIL exit=1 tests=57/59 artifact=.pipeline/logic msg="test_app_net_exec: FAIL test/test_app_net_exec.cpp:159 r.L().refused == 1"
+PIPELINE FAIL pass=0 fail=1 not-run=0
+
+[exited with code 0]

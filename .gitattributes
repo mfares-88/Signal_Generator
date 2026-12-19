@@ -1,0 +1,14 @@
+contracts/fixtures/** text eol=lf
+*.sh text eol=lf
+test/native_tests.manifest text eol=lf
+# cycle 18 (G3): inputs of the WASM hash and the module
+core/sig_model/** text eol=lf
+core/sig_codec/** text eol=lf
+core/sig_compile/** text eol=lf
+core/sig_edit/** text eol=lf
+adapters/wasm/** text eol=lf
+tools/wasm/** text eol=lf
+*.mjs text eol=lf
+contracts/editor/** text eol=lf
+studio/wasm/siggen_core.wasm binary
+studio/wasm/siggen_core.inputs.sha256 text eol=lf

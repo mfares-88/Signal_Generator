@@ -1,0 +1,10 @@
+/home/mfares/.espressif/dist
+/home/mfares/.espressif/espidf.constraints.v6.0.txt
+/home/mfares/.espressif/idf-env.json
+/home/mfares/.espressif/python_env
+/home/mfares/.espressif/tools
+/home/mfares/esp/esp-idf-v6.0.2/
+/mnt/c/Espressif/frameworks/esp-idf-v5.3.1/docs/en/api-guides/wifi.rst
+/mnt/c/Espressif/frameworks/esp-idf-v5.3.1/docs/zh_CN/api-guides/wifi.rst
+
+[exited with code 0]

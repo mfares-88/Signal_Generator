@@ -1,0 +1,7 @@
+exit=3
+LOOP C logic PASS exit=0 tests=52/52 artifact=.pipeline-g9pf/logic msg=-
+LOOP D firmware NOT-RUN exit=- artifact=.pipeline-g9pf/firmware msg="pio not installed (pip install -r requirements.txt)"
+LOOP A sim PASS exit=0 scenarios=12 failed=0 xfail=0 findings=0 waived=41 stale_waivers=0 pool_peak_pct=47 untouched=68 smoke=ok smoke_findings=48 touched_pio=0 artifact=.pipeline-g9pf/sim msg=-
+PIPELINE NOT-PASS pass=2 fail=0 not-run=1
+
+[exited with code 0]

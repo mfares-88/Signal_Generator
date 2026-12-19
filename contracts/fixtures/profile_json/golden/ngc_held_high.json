@@ -1,0 +1,12 @@
+{
+  "format": "siggen.profile",
+  "version": 1,
+  "key": "ngc_36_2_2",
+  "name": "Chrysler NGC 36+2-2",
+  "tags": "",
+  "channels": [
+    {"mode": "missing", "sensor": "vr", "polarity": "normal", "invert": false, "phase": 0, "teeth": 36, "duty": [1, 2], "runs": [["t", 16], ["m", 2], ["t", 16], ["h", 2]]},
+    {"mode": "windows", "sensor": "vr", "polarity": "inverted", "invert": false, "phase": 8192, "initial_high": true, "edges": [1000, 9000, 30000, 60000]},
+    null
+  ]
+}

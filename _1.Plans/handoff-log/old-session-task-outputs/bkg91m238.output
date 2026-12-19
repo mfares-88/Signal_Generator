@@ -1,0 +1,7 @@
+LOOP C logic FAIL exit=1 tests=37/39 artifact=.pipeline/logic msg="test_app_executor: FAIL row tick, empty loopback text reports nothing"
+PIPELINE FAIL pass=0 fail=1 not-run=0
+  frozen:   STEP 115
+  executor: O loopback ""
+streams=250 steps=200 trace_lines=712484 mismatches=239 child_failures=0
+
+[exited with code 0]

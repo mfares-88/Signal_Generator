@@ -1,0 +1,12 @@
+{
+  "format": "siggen.profile",
+  "version": 1,
+  "key": "wrap_cam",
+  "name": "wrap-around cam",
+  "tags": "",
+  "channels": [
+    {"mode": "symmetric", "sensor": "hall", "polarity": "normal", "invert": false, "phase": 0, "teeth": 4, "duty": [1, 2]},
+    {"mode": "windows", "sensor": "hall", "polarity": "normal", "invert": true, "phase": 0, "initial_high": true, "edges": [4096, 61440]},
+    null
+  ]
+}

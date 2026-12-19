@@ -1,0 +1,16 @@
+Cycle 15 bench S0 (baseline transcript), orchestrator, 2026-12-16
+Board image: verified equal to captures/cycle14/G9b-candidate/firmware.bin (sha256 2faf0bff...)
+  `esptool.py --chip esp32s3 verify_flash 0x10000 <that file>` -> "Verification successful (digest matched)".
+  Per plan 15 F17 this is the same code as 1659031.
+Recorded user settings (before): [NVS] loaded: key='four_minus_one_with_cam' rpm=1000 inv=0x01 sweep=(600,6000,m=0,2000000)
+Transcript: captures/cycle15/C15-S0.log (script _1.Plans/.cycle15-reports/bench_s01.sh; rows T1-T11, N1-N8, L1-L7, Q1)
+Key values (R after each RPM row): T3 1500; N1 -5 -> 6000; N2 99999999999 -> 6000; N3 +7 -> 100; N4 12abc -> 100;
+  N6 -99999999999 -> 6000 (overflow, sign NOT applied: confirms plan rev 2 F7); N7 -4294967295 -> 100; N8 4294967296 -> 6000.
+  N5: "ERR usage: RPM <value>" x2. L1: n=64 N=0 p=4 P="1,0,1,0". L2 X -> "6 cylinder dizzy", N=1. L3 S+5 -> N=5,
+  pat=sixty_minus_two_with_halfmoon_cam. L4 r -> sweep=1. Q1 STA -> pat=six_minus_one_with_cam.
+S3b (baseline): control NO_S=1 (no `s`): reset 0.36 s after RPM 2100 -> loaded rpm=2000 (window is tight enough).
+  With `s`: reset 0.35 s after RPM 2100 -> loaded rpm=2100. Script _1.Plans/.cycle15-reports/bench_s3b.sh.
+  Note for plan §11: S3b is only meaningful with the reset inside the 750 ms debounce; the control run proves it.
+Restore: SELECT four_minus_one_with_cam, RPM 1000, SWEEP 600 6000 0 2000000 (invert untouched, 0x01).
+  After reset: [NVS] loaded: key='four_minus_one_with_cam' rpm=1000 inv=0x01 sweep=(600,6000,m=0,2000000)  -> equal to before.
+SoftAP password: grep 'pass=' in C15-S0.log -> 0 lines (boot log not in this slice).

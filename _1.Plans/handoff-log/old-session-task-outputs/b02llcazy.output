@@ -1,0 +1,4 @@
+SPIKE s3 PASS app_bytes=545392 bootloader_bytes=21088 warnings=0 idf=v6.0.2
+rc=0
+
+[exited with code 0]

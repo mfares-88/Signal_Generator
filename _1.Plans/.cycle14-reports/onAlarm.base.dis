@@ -1,0 +1,47 @@
+ADDR :
+entry	a1, 32
+memw
+l16ui	a7, a4, 28
+extui	a7, a7, 0, 16
+l32i.n	a8, a4, 20
+add.n	a8, a8, a7
+l8ui	a12, a8, 0
+memw
+l8ui	a8, a4, 30
+extui	a8, a8, 0, 8
+xor	a12, a12, a8
+l8ui	a11, a4, 17
+l32i	a10, a4, 48
+call8	ADDR 
+memw
+l8ui	a8, a4, 31
+extui	a8, a8, 0, 8
+beqz.n	a8, ADDR 
+bnez.n	a7, ADDR 
+l16ui	a7, a4, 24
+addi.n	a7, a7, -1
+extui	a7, a7, 0, 16
+j	ADDR 
+addi.n	a7, a7, -1
+extui	a7, a7, 0, 16
+j	ADDR 
+addi.n	a7, a7, 1
+extui	a7, a7, 0, 16
+l16ui	a8, a4, 24
+bgeu	a7, a8, ADDR 
+memw
+s16i	a7, a4, 28
+movi.n	a2, 0
+retw.n
+call8	ADDR 
+memw
+l32i	a8, a4, 32
+sub	a8, a10, a8
+memw
+s32i	a8, a4, 36
+memw
+s32i	a10, a4, 32
+movi.n	a7, 0
+j	ADDR 
+
+Disassembly of section .flash.text:

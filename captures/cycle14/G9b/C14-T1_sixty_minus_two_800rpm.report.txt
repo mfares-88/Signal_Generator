@@ -1,0 +1,27 @@
+file=/home/mfares/0.Projects/00.Signal_Generator/captures/cycle14/G9b/C14-T1_sixty_minus_two_800rpm.csv
+channel=Channel A
+time_unit=s
+samples=199999
+sample_interval_s=1e-06
+skipped_rows=0
+level_lo=-0.3677
+level_hi=3.6662
+edges=156
+edges_per_cycle=58
+cycles=98
+cycle_period_s_mean=0.0750006148484
+cycle_period_s_min=0.0749999269264
+cycle_period_s_max=0.0750010701944
+cycle_period_s_stdev=4.82196032787e-07
+edge_interval_s_min=0.00124899676469
+edge_interval_s_max=0.00374999911984
+edge_frequency_hz=773.326993615
+slots_per_cycle=120
+tick_ns=25
+implied_ticks_per_slot=25000.205
+expected_ticks=25000
+tick_residual=0.205
+expected_cycle_s=0.075
+error_pct=0.0008
+tolerance_pct=0.1
+VERDICT PASS

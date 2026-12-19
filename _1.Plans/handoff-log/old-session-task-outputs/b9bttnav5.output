@@ -1,0 +1,11 @@
+LOOP C logic PASS exit=0 tests=50/50 artifact=.pipeline/logic msg=-
+LOOP A sim NOT-RUN exit=- scenarios=0 failed=0 xfail=0 findings=0 waived=0 stale_waivers=0 pool_peak_pct=0 untouched=0 smoke=notrun smoke_findings=0 touched_pio=0 artifact=.pipeline/sim msg="/tmp/claude-1000/s/796440718204/scratchpad/mclone/.pio/libdeps/esp32-s3-n4r8/lvgl/lvgl.h missing"
+LOOP B studio NOT-RUN exit=- scope=editor link=NOT-RUN wasm=rebuilt fixtures=648/648 artifact=.pipeline/studio msg="studio dependencies missing (npm --prefix studio ci)"
+PIPELINE NOT-PASS pass=1 fail=0 not-run=2
+
+real	5m44.700s
+user	5m8.566s
+sys	0m25.972s
+rc=3
+
+[exited with code 0]

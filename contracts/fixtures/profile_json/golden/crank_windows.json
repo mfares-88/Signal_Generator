@@ -1,0 +1,12 @@
+{
+  "format": "siggen.profile",
+  "version": 1,
+  "key": "crank_win",
+  "name": "crank windows",
+  "tags": "",
+  "channels": [
+    {"mode": "windows", "sensor": "hall", "polarity": "normal", "invert": false, "phase": 3, "initial_high": false, "edges": [0, 8192, 16385, 49153]},
+    {"mode": "symmetric", "sensor": "hall", "polarity": "normal", "invert": false, "phase": 0, "teeth": 1, "duty": [1, 2]},
+    null
+  ]
+}

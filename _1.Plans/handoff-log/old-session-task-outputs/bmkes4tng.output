@@ -1,0 +1,4 @@
+LOOP D firmware PASS exit=0 board=esp32-s3-n4r8 image=1617936 limit=3080192 ram=138672 flash=1589165 artifact=.pipeline/firmware msg=-
+PIPELINE PASS pass=1 fail=0 not-run=0
+
+[exited with code 0]

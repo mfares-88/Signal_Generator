@@ -1,0 +1,85 @@
+flash plan: chip=esp32p4 port=/dev/ttyACM2 args=[--flash-mode dio --flash-size 32MB --flash-freq 80m] images=[0x2000 /home/mfares/0.Projects/00.Signal_Generator/spikes/idf_p4_waveshare10/build/bootloader/bootloader.bin 0x8000 /home/mfares/0.Projects/00.Signal_Generator/spikes/idf_p4_waveshare10/build/partition_table/partition-table.bin 0x10000 /home/mfares/0.Projects/00.Signal_Generator/spikes/idf_p4_waveshare10/build/spike_p4_waveshare10.bin ]
+p4-factory-demo-full-32MB.bin: OK
+esptool v5.7.0
+Serial port /dev/ttyACM2:
+Connecting....
+Connected to ESP32-P4 on /dev/ttyACM2:
+Chip type:          ESP32-P4 (revision v1.3)
+Features:           Dual Core + LP Core, 400MHz
+Crystal frequency:  40MHz
+MAC:                e8:f6:0a:e5:4f:a1
+
+Uploading stub flasher...
+Running stub flasher...
+Stub flasher running.
+
+WARNING: ESP32-P4 has no chip ID. Reading MAC address instead.
+MAC:                e8:f6:0a:e5:4f:a1
+
+Staying in bootloader.
+chip revision: v1.3
+esptool v5.7.0
+Serial port /dev/ttyACM2:
+Connecting....
+Connected to ESP32-P4 on /dev/ttyACM2:
+Chip type:          ESP32-P4 (revision v1.3)
+Features:           Dual Core + LP Core, 400MHz
+Crystal frequency:  40MHz
+MAC:                e8:f6:0a:e5:4f:a1
+
+Uploading stub flasher...
+Running stub flasher...
+Stub flasher running.
+
+Configuring flash size...
+
+Writing '/home/mfares/0.Projects/00.Signal_Generator/spikes/idf_p4_waveshare10/build/bootloader/bootloader.bin' at 0x00002000...
+SHA digest in image updated.
+Flash will be erased from 0x00002000 to 0x00007fff...
+Compressed 23152 bytes to 14184...
+Writing at 0x00007a70 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 100.0% 13.85kB/13.85kB [1s] 
+Wrote 23152 bytes (14184 compressed) at 0x00002000 in 1.5 seconds (127.0 kbit/s).
+Verifying written data...
+Hash of data verified.
+
+Writing '/home/mfares/0.Projects/00.Signal_Generator/spikes/idf_p4_waveshare10/build/partition_table/partition-table.bin' at 0x00008000...
+Flash will be erased from 0x00008000 to 0x00008fff...
+Compressed 3072 bytes to 103...
+Writing at 0x00008c00 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 100.0% 103B/103B [0s] 
+Wrote 3072 bytes (103 compressed) at 0x00008000 in 0.0 seconds (1112.6 kbit/s).
+Verifying written data...
+Hash of data verified.
+
+Writing '/home/mfares/0.Projects/00.Signal_Generator/spikes/idf_p4_waveshare10/build/spike_p4_waveshare10.bin' at 0x00010000...
+Flash will be erased from 0x00010000 to 0x000a7fff...
+Compressed 620448 bytes to 383301...
+Writing at 0x0001c3fe ━                                4.3% 16.00kB/374.32kB [1s] 
+Writing at 0x0002494c ━━╸                              8.5% 32.00kB/374.32kB [2s] 
+Writing at 0x0002ebdf ━━━╸                            12.8% 48.00kB/374.32kB [4s] 
+Writing at 0x0003468a ━━━━━                           17.1% 64.00kB/374.32kB [5s] 
+Writing at 0x0003ae15 ━━━━━━                          21.4% 80.00kB/374.32kB [7s] 
+Writing at 0x00041a31 ━━━━━━━╸                        25.6% 96.00kB/374.32kB [8s] 
+Writing at 0x00047b1b ━━━━━━━━╸                       29.9% 112.00kB/374.32kB [10s] 
+Writing at 0x0004d1f9 ━━━━━━━━━━                      34.2% 128.00kB/374.32kB [11s] 
+Writing at 0x000522c8 ━━━━━━━━━━━╸                    38.5% 144.00kB/374.32kB [13s] 
+Writing at 0x00057402 ━━━━━━━━━━━━╸                   42.7% 160.00kB/374.32kB [14s] 
+Writing at 0x0005ccd6 ━━━━━━━━━━━━━━                  47.0% 176.00kB/374.32kB [15s] 
+Writing at 0x0006386f ━━━━━━━━━━━━━━━                 51.3% 192.00kB/374.32kB [17s] 
+Writing at 0x00068ac6 ━━━━━━━━━━━━━━━━╸               55.6% 208.00kB/374.32kB [18s] 
+Writing at 0x0006dfee ━━━━━━━━━━━━━━━━━╸              59.8% 224.00kB/374.32kB [20s] 
+Writing at 0x0007382b ━━━━━━━━━━━━━━━━━━━             64.1% 240.00kB/374.32kB [21s] 
+Writing at 0x0007908c ━━━━━━━━━━━━━━━━━━━━╸           68.4% 256.00kB/374.32kB [23s] 
+Writing at 0x0007f002 ━━━━━━━━━━━━━━━━━━━━━╸          72.7% 272.00kB/374.32kB [24s] 
+Writing at 0x000845eb ━━━━━━━━━━━━━━━━━━━━━━━         76.9% 288.00kB/374.32kB [26s] 
+Writing at 0x0008ae76 ━━━━━━━━━━━━━━━━━━━━━━━━        81.2% 304.00kB/374.32kB [27s] 
+Writing at 0x00090fab ━━━━━━━━━━━━━━━━━━━━━━━━━╸      85.5% 320.00kB/374.32kB [28s] 
+Writing at 0x00097611 ━━━━━━━━━━━━━━━━━━━━━━━━━━╸     89.8% 336.00kB/374.32kB [30s] 
+Writing at 0x0009d3e8 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━    94.0% 352.00kB/374.32kB [31s] 
+Writing at 0x000a336f ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━   98.3% 368.00kB/374.32kB [33s] 
+Writing at 0x000a77a0 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 100.0% 374.32kB/374.32kB [33s] 
+Wrote 620448 bytes (383301 compressed) at 0x00010000 in 34.0 seconds (145.9 kbit/s).
+Verifying written data...
+Hash of data verified.
+
+Hard resetting via RTS pin...
+FLASH-SPIKE OK board=p4 chip=esp32p4 port=/dev/ttyACM2

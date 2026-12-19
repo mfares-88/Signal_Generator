@@ -1,0 +1,5 @@
+LOOP D firmware NOT-RUN exit=- artifact=.pipeline-g1b-d/firmware msg="pio not installed (pip install -r requirements.txt)"
+PIPELINE NOT-PASS pass=0 fail=0 not-run=1
+done
+
+[exited with code 0]

@@ -1,0 +1,26 @@
+teardirect rc=0
+ppa rc=0
+tearfull rc=0
+== ppa
+CONFIG_SPIKE_ROTATION_90=y
+CONFIG_SPIKE_DSI_MODE_PARTIAL_PPA=y
+CONFIG_LVGL_PORT_ENABLE_PPA=y
+0
+639712
+== tearfull
+CONFIG_SPIKE_ROTATION_0=y
+CONFIG_SPIKE_DSI_MODE_TEAR_FULL=y
+0
+620432
+== teardirect
+CONFIG_SPIKE_ROTATION_0=y
+CONFIG_SPIKE_DSI_MODE_TEAR_DIRECT=y
+0
+620432
+│ DIRAM               │       183390 │    32.04 │         388978 │        572368 │
+│    .dram1.bss       │       100464 │    17.55 │                │               │
+│    .data            │        13040 │     2.28 │                │               │
+│    .dram0.bss       │         5392 │     0.94 │                │               │
+│    .data            │           60 │     0.73 │                │               │
+
+[exited with code 0]

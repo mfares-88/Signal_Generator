@@ -1,0 +1,4 @@
+exit=124
+LOOP C logic PASS exit=0 tests=68/68 artifact=.pipeline/logic msg=-
+
+[exited with code 0]

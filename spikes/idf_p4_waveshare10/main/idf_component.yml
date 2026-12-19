@@ -1,0 +1,21 @@
+## Cycle 19 Track P, P4 spike (plan 19 rev 2 section 5.2). Exact pins only (D12, esp-idf-rules);
+## the resolved set is committed in ../dependencies.lock.
+## Deviation (D12, gate P2): esp_lvgl_port is pinned ==2.7.2, not ==2.9.3. 2.9.0-2.9.3 do not
+## compile for the ESP32-P4 on ESP-IDF v6.0.2 (src/lvgl9/esp_lvgl_port_disp.c:167 "error:
+## 'esp_lcd_dpi_panel_event_callbacks_t' has no member named 'on_frame_buf_complete'"; v6.0.2's
+## esp_lcd_mipi_dsi.h has on_color_trans_done and on_refresh_done only). 2.8.0 and 2.8.0~1 use
+## LV_COLOR_FORMAT_RGB565_SWAPPED, which LVGL 9.2.2 does not have (fixed only in 2.9.2). 2.7.2 is
+## the newest release that compiles with both IDF v6.0.2 (DSI) and LVGL 9.2.2.
+dependencies:
+  idf:
+    version: "==6.0.2"
+  lvgl/lvgl:
+    version: "==9.2.2"
+  espressif/esp_lvgl_port:
+    version: "==2.7.2"
+  espressif/esp_lcd_jd9365:
+    version: "==2.0.2"
+  espressif/esp_lcd_touch:
+    version: "==1.2.1"
+  espressif/esp_lcd_touch_gt911:
+    version: "==1.2.2"

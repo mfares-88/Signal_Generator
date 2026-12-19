@@ -1,0 +1,55 @@
+{"status":"ok",
+ "edits":[
+  "platformio.ini: +3 lines only (user-authorised Q1): '-I${PROJECT_DIR}/core', '-I${PROJECT_DIR}/ports' in build_flags; 'build_src_filter = +<*> +<../core/app_core/> +<../boards/jc4827w543/>'",
+  "boards/jc4827w543/board_jc4827w543.cpp (new): board::caps() {jc4827w543,3,1,480,272}; board::signalPins() {17,9,14,18}; board::outputPinRefusal() = verbatim move of TableCkpGenerator.cpp:35-93 (generated mechanically from test/reference/frozen/pin_rules_1659031.inc: 9 'Serial.printf(...); return false;' -> 'return \"<text>\";', 'return true;' -> 'return nullptr;', signature renamed; every other line byte-identical incl. comments), between BEGIN/END pin rules markers",
+  "lib/ckp_gen/GenLog.{h,cpp} (new): size_t genLog(ports::ILog*, const char* fmt, ...) - vsnprintf into 128 B stack buffer, cut at 127, one write, null sink drops (signature as pinned by test/pending/test_gen_log.cpp)",
+  "lib/log_serial/SerialLog.h (new): final ports::ILog, write() = one Serial.write(buf, n)",
+  "lib/ckp_gen/CkpGenerator.h: IGenerator gains applyR/setRpmR/startR/stopR (plan 6.7 text verbatim) after healthPoll",
+  "lib/ckp_gen/TableCkpGenerator.h: four R overrides + static setLog() in public section; enter() -> enter(GenError* why); forward decl namespace ports{struct ILog;}. Region '--- Configuration ---'.._playback_buffer and everything after it unchanged",
+  "lib/ckp_gen/TableCkpGenerator.cpp: in-file pin rules removed; static outputPinUsable() calls board::outputPinRefusal and logs '[gen] pin %d %s\\n'; file-scope 's_log' + setLog(); 12 Serial.printf -> genLog(s_log, ...) (same width, alignment kept); R bodies (bool forms call TableCkpGenerator::xxxR()==OK); reason captured under _lock; setRpmR no-reason branch returns word or NO_TABLE; enter(why) writes word and *why; healthPoll/debugFreezeTimer use enter(nullptr). onAlarm untouched",
+  "src/main.cpp: PIN_* defines removed; #include board.h, SerialLog.h; static SerialLog gGenLog; TableCkpGenerator::setLog(&gGenLog) before gGen.begin(); pins from board::signalPins() (begin, boot printf, capRX.begin, captureStart); banner :1017-1029 rewritten to point at the board file; applyChecked/MSG_SET_RPM/MSG_START/MSG_STOP/boot start use applyR/setRpmR/startR/stopR (log and UI texts unchanged)"
+ ],
+ "interfaces_consumed":[
+  "ports/board.h (frozen): caps, signalPins, outputPinRefusal",
+  "ports/ILog.h (frozen): ILog::write",
+  "test/pending/test_gen_log.cpp: genLog signature (G1 PLAN GAP; no architect amendment found in reports, implemented as pinned)",
+  "test/pending/test_board_jc4827w543.cpp + test/reference/frozen/pin_rules_1659031.inc (read only)",
+  "arduino-esp32 3.3.13 cores/esp32/Print.{h,cpp}: Print::printf is format(printf,2,3), vprintf does one write((uint8_t*)buf,len); HWCDC.h write(const uint8_t*, size_t) - checked in ~/.platformio/packages/framework-arduinoespressif32",
+  "PlatformIO .venv platformio/fs.py match_src_files (relpath, so ../ patterns allowed) and platform/base.py (boards_dir listdir *.json only; boards/jc4827w543/ subdir harmless)"
+ ],
+ "deviations":[
+  "No B2 commit exists (all cycle-15 work uncommitted): A3a.1 was run as a diff against a snapshot of platformio.ini taken before G3a (3 added lines, 0 removed) and as 'acceptance.sh A3a.1 1659031' (the 3 lines + the FU-2 comment pair)",
+  "X2 held: build_src_filter compiled core/app_core/*.cpp and boards/jc4827w543/*.cpp (build log 'Compiling .pio/build/esp32-s3-n4r8/core/app_core/...', '.../boards/jc4827w543/board_jc4827w543.cpp.o'); -I ports reached lib builds (lib/ckp_gen/GenLog.cpp). src/fwd/ fallback NOT used",
+  "enter(GenError*) accepts nullptr (healthPoll, debugFreezeTimer have no R form)",
+  "A3a.5 regex 'capture_in' also matches the BoardCaps 'capture_inputs' comment line (cosmetic; the four SignalPins lines read 17,9,14,18 in order)",
+  "Static RAM unchanged (142,320) although s_log (4 B .bss) and gGenLog (4 B .data) were added - absorbed by section alignment",
+  "test/ not touched: the two pending tests were compiled and run from scratch binaries only; their git mv + manifest lines are G3a-m (firmware-core)"
+ ],
+ "risks":[
+  "R-form 'failure never OK' for apply/start/stop rests on code reading (every refusal branch writes a non-OK _last_error under the lock); only setRpmR has the explicit NO_TABLE fallback the plan specifies. No native test of TableCkpGenerator exists (framework-bound)",
+  "core/app_core is compiled into the image but unreferenced until G4 (dropped by --gc-sections); warnings from it would appear in loop D - none today",
+  "-I core / -I ports are global, so 'board.h' and 'ILog.h' are visible to every lib; no collision found in the tree, framework or libdeps today",
+  "Per D12 the new board file becomes the locked pin table after this cycle's bench smoke"
+ ],
+ "verification":[
+  "acceptance.sh ISR.1 before edits: count=0; after edits (before build): count=0",
+  "red before edit: A3a.6 count=10, A3a.7 count=21, A3a.9 count=9, A3a.11 count=4",
+  "PATH=$PWD/.venv/bin:$HOME/.platformio/packages/toolchain-xtensa-esp-elf/bin:$PATH tools/run_pipeline.sh --firmware: LOOP D firmware PASS exit=0 board=esp32-s3-n4r8 image=1629536 limit=3080192 ram=142320 flash=1604645; PIPELINE PASS pass=1 fail=0 not-run=0",
+  "size table vs baseline 1659031: image 1,629,536 (+656); flash 1,604,645 (+392); static RAM 142,320 (+0); .iram0.text 83,071 (=). All below the report lines of plan 10 (flash 1,612,445, image 1,637,072, RAM 143,344)",
+  "ISR.2: count=0; ISR.3: 403754d0 0000007a onAlarm (address unchanged); ISR.4: .iram0.text 83071",
+  "ISR.5: 8 compiler warnings in the loop D log, all -Wdeprecated-enum-enum-conversion in lib/ui_lvgl/ui_lvgl.cpp",
+  "nm: genLog, outputPinUsable, board::outputPinRefusal/signalPins, TableCkpGenerator::{applyR,setRpmR,startR,stopR,enter,setLog} all at 0x42... (flash), none in IRAM; isValidEsp32S3OutputPin absent",
+  "A3a.10 (read, diff vs pre-G3a snapshot): region '--- Configuration ---'.._playback_buffer identical, tail after _playback_buffer identical; setLog static; four R overrides; enter(GenError*)",
+  "A3a.4: '0 48 22 25 26 32 0 3 45 46 45 47 21 48 40 39 1 8 4 38 10 11 12 13 42 2 41' = A3a.4base",
+  "structural diff frozen pin_rules_1659031.inc vs board BEGIN/END block: only differences are 9 removed 'return false;', 9 printf->return with identical text, signature line, 'return true;'->'return nullptr;'",
+  "A3a.5: SignalPins lines 17 (ckp_out), 9 (cam1_out), 14 (cam2_out), 18 (capture_in)",
+  "A3a.6: count=0; A3a.7: count=0; A3a.8: count=0; A3a.11: count=0",
+  "A3a.9: count=2 -> src/main.cpp:352 comment '// back to OK, so callers must not read lastError() after this call.' and src/main.cpp:1043 'genErrorString(gGen.lastError()));' (begin() failure line)",
+  "g++ -std=c++17 -Wall -Wextra -pedantic -O2 -Iports -Itest test/pending/test_board_jc4827w543.cpp boards/jc4827w543/board_jc4827w543.cpp (scratch binary): test_board_jc4827w543: 135 checks, 0 failure(s) (old function executed for pins -2..50)",
+  "g++ ... -Iports -Ilib/ckp_gen -Itest test/pending/test_gen_log.cpp lib/ckp_gen/GenLog.cpp (scratch binary): test_gen_log: 30 checks, 0 failure(s)",
+  "tools/run_pipeline.sh --logic: LOOP C logic PASS exit=0 tests=26/26 (28/28 expected only after G3a-m)",
+  "python3 test/check_ports_purity.py: ports-purity: 3 files, 0 violation(s)",
+  "Loop A, Loop B: NOT-RUN (not built yet, Phase 2)",
+  "graphify: NOT-RUN (instructed not to run)",
+  "hardware-deferred: boot log bytes of the 21 [gen] lines via SerialLog equal the Serial.printf baseline (X3, bench S0=S1 raw log); outputs on GPIO 17/9/14 and capture on 18 behave as before; START/STOP/RPM refusal texts on serial and UI (bench S1)"
+ ]}

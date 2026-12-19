@@ -1,0 +1,27 @@
+file=/home/mfares/0.Projects/00.Signal_Generator/captures/cycle14/C14-T2_sixty_minus_two_3000rpm.csv
+channel=Channel A
+time_unit=s
+samples=192307
+sample_interval_s=2.6e-07
+skipped_rows=0
+level_lo=-0.3591
+level_hi=3.6778
+edges=146
+edges_per_cycle=58
+cycles=88
+cycle_period_s_mean=0.0200071562631
+cycle_period_s_min=0.0200062198864
+cycle_period_s_max=0.0200083118119
+cycle_period_s_stdev=3.01392683827e-07
+edge_interval_s_min=0.000332540010408
+edge_interval_s_max=0.00100022814875
+edge_frequency_hz=2898.962713
+slots_per_cycle=120
+tick_ns=25
+implied_ticks_per_slot=6669.052
+expected_ticks=6667
+tick_residual=2.052
+expected_cycle_s=0.020001
+error_pct=0.0308
+tolerance_pct=0.1
+VERDICT PASS

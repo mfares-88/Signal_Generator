@@ -1,0 +1,344 @@
+{
+ "status": "blocked",
+ "gate": "G8",
+ "mutants": [
+  {
+   "id": "M1",
+   "file": "core/sig_model/Angle.h",
+   "mutation": "bamOfFraction: drop the + den (floor instead of round)",
+   "test": "test_sig_model, test_sig_table_events",
+   "result": "KILLED",
+   "first_failing": "exit=- build=1 first=test/test_sig_model.cpp:31:42: error: static assertion failed: constexpr"
+  },
+  {
+   "id": "M2",
+   "file": "core/sig_compile/Events.cpp",
+   "mutation": "tableToEvents: compare slot i with the next slot instead of the previous",
+   "test": "test_sig_table_events",
+   "result": "KILLED",
+   "first_failing": "exit=1 build=0 first=FAIL test/test_sig_table_events.cpp:228 T1 eventsToTable(tableToEvents(t)) == t [sixty_minus_two]"
+  },
+  {
+   "id": "M3",
+   "file": "core/sig_compile/Events.cpp",
+   "mutation": "tableToEvents: always emit an event at slot 0 (count and emission)",
+   "test": "test_sig_table_events",
+   "result": "KILLED",
+   "first_failing": "exit=1 build=0 first=FAIL test/test_sig_table_events.cpp:223 T3 checkEvents Ok [four_minus_one_with_cam]"
+  },
+  {
+   "id": "M4",
+   "file": "core/sig_compile/Events.cpp",
+   "mutation": "stateAt: < instead of <=",
+   "test": "test_sig_table_events",
+   "result": "KILLED",
+   "first_failing": "exit=1 build=0 first=FAIL test/test_sig_table_events.cpp:234 T2 stateAt at slot start equals the slot [dizzy_four_cylinder]"
+  },
+  {
+   "id": "M5",
+   "file": "core/sig_compile/Events.cpp",
+   "mutation": "eventsToTable: sample slot start + 1 slot (off by one slot)",
+   "test": "test_sig_table_events",
+   "result": "KILLED",
+   "first_failing": "exit=1 build=0 first=FAIL test/test_sig_table_events.cpp:228 T1 eventsToTable(tableToEvents(t)) == t [dizzy_four_cylinder]"
+  },
+  {
+   "id": "M6",
+   "file": "core/sig_compile/Events.cpp",
+   "mutation": "shiftLines: subtract delta instead of adding",
+   "test": "test_sig_table_events",
+   "result": "KILLED",
+   "first_failing": "exit=1 build=0 first=FAIL test/test_sig_table_events.cpp:271 T5 shift by delta then 65536-delta restores the list [dizzy_six_cylinder]"
+  },
+  {
+   "id": "M7",
+   "file": "core/sig_compile/Compile.cpp",
+   "mutation": "compiler: CKP not repeated in the second revolution",
+   "test": "test_sig_compile",
+   "result": "KILLED",
+   "first_failing": "exit=1 build=0 first=FAIL test/test_sig_compile.cpp:214 C1 crank duplicated: got [0:03 16384:02 32768:00] want [0:03 16384:02 32768:01 49152:00]"
+  },
+  {
+   "id": "M8",
+   "file": "core/sig_compile/Compile.cpp",
+   "mutation": "compiler: second revolution at +0x7FFF (windows)",
+   "test": "test_sig_compile",
+   "result": "KILLED",
+   "first_failing": "exit=1 build=0 first=FAIL test/test_sig_compile.cpp:214 C1 crank window [1000,1001] in 720: got [0:02 500:03 501:02 32768:00 33267:01 33268:00] want [0:02 500:03 501:02 32768:00 33268:01 33269:00]"
+  },
+  {
+   "id": "M9",
+   "file": "core/sig_compile/Compile.cpp",
+   "mutation": "compiler: h treated as m (High level removed; h behaves as off like m)",
+   "test": "test_sig_compile",
+   "result": "KILLED",
+   "first_failing": "exit=1 build=0 first=FAIL test/test_sig_compile.cpp:214 C1 held HIGH across the wrap: got [0:01 8192:00 32768:01 40960:00] want [8192:00 32768:01 40960:00 49152:01]"
+  },
+  {
+   "id": "M10",
+   "file": "core/sig_compile/Compile.cpp",
+   "mutation": "compiler: phase sign reversed (r == 1 path)",
+   "test": "test_sig_compile",
+   "result": "KILLED",
+   "first_failing": "exit=1 build=0 first=FAIL test/test_sig_compile.cpp:214 C1 phase later: got [8192:00 57344:01] want [8192:01 24576:00]"
+  },
+  {
+   "id": "M11",
+   "file": "core/sig_compile/Compile.cpp",
+   "mutation": "compiler: initial_high ignored (windows)",
+   "test": "test_sig_compile",
+   "result": "KILLED",
+   "first_failing": "exit=1 build=0 first=FAIL test/test_sig_compile.cpp:214 C1 window across the wrap: got [4096:01 61440:00] want [4096:00 61440:01]"
+  },
+  {
+   "id": "M12",
+   "file": "core/sig_compile/Compile.cpp",
+   "mutation": "compiler: tooth pitch computed once as integer and multiplied",
+   "test": "test_sig_compile",
+   "result": "KILLED",
+   "first_failing": "exit=1 build=0 first=FAIL test/test_sig_compile.cpp:214 C1 odd teeth: got [0:01 7281:00 21843:01 29124:00 43686:01 50967:00] want [0:01 7282:00 21845:01 29127:00 43691:01 50972:00]"
+  },
+  {
+   "id": "M13",
+   "file": "core/sig_compile/Compile.cpp",
+   "mutation": "compiler: crank phase not halved in a 720 cycle",
+   "test": "test_sig_compile",
+   "result": "KILLED",
+   "first_failing": "exit=1 build=0 first=FAIL test/test_sig_compile.cpp:214 C1 crank phase in a 720 cycle: got [0:02 8192:03 16384:02 32768:00 40960:01 49152:00] want [0:02 4096:03 12288:02 32768:00 36864:01 45056:00]"
+  },
+  {
+   "id": "M14",
+   "file": "core/sig_codec/Record.cpp",
+   "mutation": "codec: CRC not checked in decodeProfile",
+   "test": "test_sig_codec",
+   "result": "KILLED",
+   "first_failing": "exit=1 build=0 first=FAIL test/test_sig_codec.cpp:99 negative truncated_17_crc_wrong: status 44 (RecBadLayout), want 43"
+  },
+  {
+   "id": "M15",
+   "file": "core/sig_model/Profile.h",
+   "mutation": "codec: run type codes of m and h swapped",
+   "test": "test_sig_codec",
+   "result": "KILLED",
+   "first_failing": "exit=1 build=0 first=FAIL test/test_sig_codec.cpp:74 record sixty_minus_two"
+  },
+  {
+   "id": "M16",
+   "file": "core/sig_codec/Record.cpp",
+   "mutation": "codec: trailing bytes accepted",
+   "test": "test_sig_codec",
+   "result": "KILLED",
+   "first_failing": "exit=1 build=0 first=FAIL test/test_sig_codec.cpp:99 negative flags_missing_channel: status 0 (Ok), want 44"
+  },
+  {
+   "id": "M17",
+   "file": "core/sig_compile/Events.cpp",
+   "mutation": "VR: Pos and Neg swapped",
+   "test": "test_sig_vr",
+   "result": "KILLED",
+   "first_failing": "exit=1 build=0 first=FAIL test/test_sig_vr.cpp:284 VR centre: got [0:11 16384:09 32768:00] want [0:09 16384:11 32768:00]"
+  },
+  {
+   "id": "M18",
+   "file": "core/sig_compile/Events.cpp",
+   "mutation": "VR: pulse centred on the rising edge [r - hw, r + hw)",
+   "test": "test_sig_vr",
+   "result": "KILLED",
+   "first_failing": "exit=1 build=0 first=FAIL test/test_sig_vr.cpp:284 VR centre: got [0:19 16384:09 32768:08 49152:00] want [0:09 16384:11 32768:00]"
+  },
+  {
+   "id": "M19",
+   "file": "core/sig_compile/Events.cpp",
+   "mutation": "VR: teeth found by a linear scan (no join of last and first event)",
+   "test": "test_sig_vr",
+   "result": "KILLED",
+   "first_failing": "exit=1 build=0 first=FAIL test/test_sig_vr.cpp:284 VR centre: got [0:01 32768:00] want [0:09 16384:11 32768:00]"
+  },
+  {
+   "id": "M20",
+   "file": "lib/dsl/Compiler.cpp",
+   "mutation": "DSL: reversal block re-inserted (from 14271a8^)",
+   "test": "test_dsl_compiler, test_dsl_profile_parity",
+   "result": "KILLED",
+   "first_failing": "exit=1 build=0 first=FAIL test/test_dsl_compiler.cpp:284  cam pos 1: bit1 HIGH 0-9  expected=0 got=20"
+  },
+  {
+   "id": "M23",
+   "file": "core/sig_compile/Events.cpp",
+   "mutation": "eventsToTable: sample the slot start instead of the centre",
+   "test": "test_sig_table_events, test_sig_compile",
+   "result": "KILLED",
+   "first_failing": "exit=1 build=0 first=FAIL test/test_sig_table_events.cpp:265 T5 shifted raster equals rotated line [dizzy_six_cylinder]"
+  },
+  {
+   "id": "M24",
+   "file": "core/sig_codec/Record.cpp",
+   "mutation": "decoder: PoolOverflow check removed",
+   "test": "test_sig_codec, test_sig_codec_fuzz",
+   "result": "KILLED",
+   "first_failing": "exit=139 build=0 first="
+  },
+  {
+   "id": "M25",
+   "file": "core/sig_codec/Record.cpp",
+   "mutation": "decoder: field-past-body check removed (word data: end - at < 2 * count)",
+   "test": "test_sig_codec, test_sig_codec_fuzz",
+   "result": "KILLED",
+   "first_failing": "exit=1 build=0 first===14017==ERROR: AddressSanitizer: heap-buffer-overflow on address 0x511000005b10 at pc 0x5614b0f451ef bp 0x7fff731d8580 sp 0x7fff731d8570"
+  },
+  {
+   "id": "M26",
+   "file": "core/sig_codec/Record.cpp",
+   "mutation": "decoder: texts checked only by validateProfile after copying (decodeProfile pre-checks removed)",
+   "test": "test_sig_codec",
+   "result": "KILLED",
+   "first_failing": "exit=1 build=0 first=FAIL test/test_sig_codec.cpp:99 negative name_len_lie: status 20 (PoolOverflow), want 12"
+  },
+  {
+   "id": "M27",
+   "file": "core/sig_model/Profile.cpp",
+   "mutation": "utf8WellFormed always true",
+   "test": "test_sig_codec, test_sig_model",
+   "result": "KILLED",
+   "first_failing": "exit=1 build=0 first=FAIL test/test_sig_codec.cpp:99 negative name_utf8_bad_continuation: status 0 (Ok), want 12"
+  },
+  {
+   "id": "M28",
+   "file": "core/sig_codec/Record.cpp",
+   "mutation": "decoder: length limits tested before magic and version",
+   "test": "test_sig_codec",
+   "result": "KILLED",
+   "first_failing": "exit=1 build=0 first=FAIL test/test_sig_codec.cpp:99 negative future_version_2_bytes: status 40 (RecTooShort), want 42"
+  },
+  {
+   "id": "M29",
+   "file": "core/sig_codec/Record.h",
+   "mutation": "kMinRecordBytes = 18",
+   "test": "test_sig_codec",
+   "result": "KILLED",
+   "first_failing": "exit=1 build=0 first=FAIL test/test_sig_codec.cpp:82 (int)ds == (int)Status::Ok (got 40, want 0)"
+  },
+  {
+   "id": "M30",
+   "file": "core/sig_codec/Record.cpp",
+   "mutation": "codec: 16-bit field read through a uint16_t* cast",
+   "test": "test_sig_codec_fuzz",
+   "result": "KILLED",
+   "first_failing": "exit=1 build=0 first=core/sig_codec/Record.cpp:26:88: runtime error: load of misaligned address 0x503000001789 for type 'const uint16_t', which requires 2 byte alignment"
+  },
+  {
+   "id": "M31",
+   "file": "core/sig_codec/Record.cpp",
+   "mutation": "decoder: *out not cleared on failure (failWith)",
+   "test": "test_sig_codec",
+   "result": "KILLED",
+   "first_failing": "exit=1 build=0 first=FAIL test/test_sig_codec.cpp:105 negative flags_extra_channel: output profile not all-zero"
+  },
+  {
+   "id": "M32",
+   "file": "core/sig_compile/Compile.cpp",
+   "mutation": "compiler: windows crank edge halved with >> 1 (no half-up)",
+   "test": "test_sig_compile",
+   "result": "KILLED",
+   "first_failing": "exit=1 build=0 first=FAIL test/test_sig_compile.cpp:214 C1 crank window [1000,1001] in 720: got [0:02 32768:00] want [0:02 500:03 501:02 32768:00 33268:01 33269:00]"
+  },
+  {
+   "id": "M33",
+   "file": "core/sig_compile/Compile.cpp",
+   "mutation": "compiler: crank phase halved on its own (phase >> 1)",
+   "test": "test_sig_compile",
+   "result": "KILLED",
+   "first_failing": "exit=1 build=0 first=FAIL test/test_sig_compile.cpp:214 C1 crank phase in a 720 cycle: got [0:02 2048:03 10240:02 32768:00 34816:01 43008:00] want [0:02 4096:03 12288:02 32768:00 36864:01 45056:00]"
+  },
+  {
+   "id": "M34",
+   "file": "core/sig_compile/Compile.cpp",
+   "mutation": "compiler: crank 720 from the already-rounded domain angle (two roundings)",
+   "test": "test_sig_compile",
+   "result": "KILLED",
+   "first_failing": "exit=1 build=0 first=FAIL test/test_sig_compile.cpp:305 C2 sixty_minus_two_halfmoon Hall CRC (got d1b0f10a)"
+  },
+  {
+   "id": "M35",
+   "file": "core/sig_model/Profile.cpp",
+   "mutation": "model: tooth reference 1 accepted",
+   "test": "test_sig_model, test_sig_codec",
+   "result": "KILLED",
+   "first_failing": "exit=1 build=0 first=FAIL test/test_sig_model.cpp:506 validateProfile gave Ok (0), want BadSensor (14)"
+  },
+  {
+   "id": "M21",
+   "file": "core/sig_model/Profile.cpp (copies)",
+   "mutation": "#include <vector>; #ifdef ESP_PLATFORM",
+   "test": "check_core_purity.py --root",
+   "result": "KILLED",
+   "first_failing": "FAIL sig_model/Profile.cpp:1 P4 #include <vector> ; P6 #ifdef"
+  },
+  {
+   "id": "M22a",
+   "file": "contracts/fixtures/builtin_events/builtin_events.json",
+   "mutation": "one hex digit",
+   "test": "reference_model.py --check-fixtures",
+   "result": "KILLED",
+   "first_failing": "FAIL builtin_events.json differs at byte 557"
+  },
+  {
+   "id": "M22b",
+   "file": "contracts/fixtures/profile_records/profile_records.json",
+   "mutation": "one hex digit",
+   "test": "reference_model.py --check-fixtures",
+   "result": "KILLED",
+   "first_failing": "FAIL profile_records.json differs at byte 301"
+  },
+  {
+   "id": "M22c",
+   "file": "contracts/fixtures/builtin_tables/builtin_tables.json",
+   "mutation": "one hex digit in crc32 80e38938",
+   "test": "reference_model.py --check-fixtures (named); test_builtin_tables_golden (cross-check)",
+   "result": "SURVIVED (named check); KILLED by test_builtin_tables_golden",
+   "first_failing": "--check-fixtures: sig-reference: 2 fixtures, 0 failure(s); golden: FAIL fixture differs at byte offset 452, line 10"
+  },
+  {
+   "id": "M36a-h",
+   "file": "core/sig_model/Profile.cpp (appended in copies)",
+   "mutation": "float; 1.5; 1e3; 2.f; static int; unnamed-namespace int; strdup; 600-byte local",
+   "test": "check_core_purity.py --root",
+   "result": "KILLED x8",
+   "first_failing": "P7, P8, P8, P8, P9, P10, P7, P10 (as the plan expects)"
+  },
+  {
+   "id": "M37a",
+   "file": "test/native_tests.manifest",
+   "mutation": "delete test_core_purity line",
+   "test": "run_pipeline.sh --logic",
+   "result": "KILLED",
+   "first_failing": "LOOP C FAIL: test/check_core_purity.py is not listed in test/native_tests.manifest"
+  },
+  {
+   "id": "M37b",
+   "file": "test/native_tests.manifest",
+   "mutation": "delete test_sig_reference line",
+   "test": "run_pipeline.sh --logic",
+   "result": "KILLED",
+   "first_failing": "LOOP C FAIL: contracts/signal_model/reference_model.py is not listed in test/native_tests.manifest"
+  }
+ ],
+ "edits": [],
+ "interfaces_consumed": [],
+ "deviations": [
+  "M1 test_sig_model fails at compile (static_assert), not at run; killed by T4 of test_sig_table_events at runtime. Compile error counted only where plan says so, so the runtime kill is the basis.",
+  "M22c: --check-fixtures does not read builtin_tables.json, so the named check survives; test_builtin_tables_golden kills it. Gate gap.",
+  "M25 applied to parseChannels word-data check (end - at < 2*count); test_sig_codec survives, fuzz kills it.",
+  "M24 test_sig_codec exits 139 (segfault) with no message; counted as failing.",
+  "M9, M7, M20 mutation shape chosen by me from the plan text; see the file column."
+ ],
+ "risks": [
+  "No SURVIVED rows except M22c named check."
+ ],
+ "verification": [
+  "runtest.sh baseline: all named tests pass on unmutated copy",
+  "mutate.py M1-M35 (33 ids), mutate2.py M21/M22/M36, one batch for M22c/M37a/M37b",
+  "run_pipeline.sh --logic on mutant copies: exit 1 each (M37a, M37b)",
+  "hardware-deferred: none"
+ ]
+}

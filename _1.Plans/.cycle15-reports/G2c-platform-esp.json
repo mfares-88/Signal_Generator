@@ -1,0 +1,25 @@
+{"status":"ok",
+ "edits":[
+  "lib/ckp_gen/TableCkpGenerator.h:33-34 (FU-1, comment only): slot period 'K - R ticks' -> 'K - R + kReloadOverheadTicks ticks (the reload adds 2 ticks on the S3, see SlotPeriod.h)'; block grows by one comment line (now :25-37)",
+  "platformio.ini:49 (FU-2, comment only, user-authorised 2026-12-16): 'nvs   24 KiB' -> 'nvs   20 KiB'; no build lines added (G3a)"
+ ],
+ "interfaces_consumed":[
+  "lib/ckp_gen/SlotPeriod.h slot_period::kReloadOverheadTicks = 2 (source of the FU-1 wording)",
+  "partitions_signalgen.csv:25 nvs size 0x5000 = 20 KiB (source of the FU-2 wording)"
+ ],
+ "deviations":[
+  "TableCkpGenerator.h comment block is one line longer (ends at :37 instead of :36); comment lines only, A2.5 count=0"
+ ],
+ "risks":[],
+ "verification":[
+  "acceptance.sh ISR.1 (after edit, before build): count=0",
+  "acceptance.sh A2.5: count=0 (no non-comment change in TableCkpGenerator.h)",
+  "PATH=... tools/run_pipeline.sh --firmware: LOOP D firmware PASS exit=0 board=esp32-s3-n4r8 image=1628880 limit=3080192 ram=142320 flash=1604253; PIPELINE PASS pass=1 fail=0 not-run=0 (identical to A2.8 expected figures)",
+  "acceptance.sh ISR.2: count=0",
+  "acceptance.sh ISR.3: 403754d0 0000007a T _ZN17TableCkpGenerator7onAlarmEP9gptimer_tPK26gptimer_alarm_event_data_tPv",
+  "acceptance.sh ISR.4: .iram0.text 83071",
+  "acceptance.sh A2.6: '1 1 platformio.ini'; -'nvs   24 KiB @ 0x9000 ...' / +'nvs   20 KiB @ 0x9000 ...'",
+  "acceptance.sh A2.7 (G2b's ID, run as instructed): count=0, then '1 1 tools/capture/pico_capture.py'",
+  "ISR.5 not run (not requested for this gate; no ISR.5 case in acceptance.sh)",
+  "hardware-deferred: none required (comment-only changes, no timing behaviour changed)"
+ ]}

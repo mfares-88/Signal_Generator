@@ -1,0 +1,19 @@
+Cycle 17 serial bench (plan 17 §11.1), 2026-12-17 06:20-06:26, Guition JC4827W543 on /dev/ttyACM0.
+Firmware: tag c17-G9 (1c2a0ef), image 1,621,264 B, flash hash verified by esptool.
+Settings recorded before: [NVS] loaded: key='four_minus_one_with_cam' rpm=1000 inv=0x01 sweep=(600,6000,m=0,2000000)
+
+S-BOOT : PASS. C17-S-BOOT.boot.log equal to C16-S1.boot.log after masks (timestamps, hex, heap); only a trailing blank line differs. SoftAP password redacted.
+S1     : PASS. C17-S1.log vs C15-S1.log: live values only (stall age, ISRCOST n_stop, sweep rpm samples) plus row Q1 as planned:
+         "STA" -> "ERR unknown command STA"; following STAT keeps pat=sixty_minus_two_with_halfmoon_cam (cycle 15/16: six_minus_one_with_cam).
+B-U5   : PASS. nNRpLIST -> ERR unknown command NNRPLIST; STAT pat unchanged; after reset [NVS] loaded key='sixty_minus_two' (last SELECT of S1), unchanged.
+         Note: stored sweep m=1,1000 comes from S1 row L4 (legacy binary sweep opcode 72 01F4 1388 03E8), not from the text SWEEP ... 0 ... row.
+B-U5b  : PASS. n -> 64 (built-in count); STA -> ERR unknown command STA; STAT pattern unchanged.
+B-U5c  : PASS. ERR unknown command NN, then {"t":"ack","id":1,"ok":true}.
+B-14a  : PASS. save ack ok twice (second = overwrite via rename); SAVE user/c17_alias -> OK; STAT stk=5164 (>= 4000); LOAD user/c17_wheel -> OK.
+B-14b  : PASS. LOAD user/c17_wheel -> OK; STAT pat=scratch_dsl.
+B-14c  : PASS (serial part). COMPILE xyz -> OK. On-screen error text = user row U16 (NOT-CHECKED).
+B-14d  : PASS. DELETE user/c17_wheel -> OK, DELETE user/c17_alias -> OK; STAT shows no reset.
+Restore: PASS. After reset: [NVS] loaded: key='four_minus_one_with_cam' rpm=1000 inv=0x01 sweep=(600,6000,m=0,2000000) = recorded line; STAT run=1 rpm=1000 stk=7052.
+
+Not run here (user gate, plan 17 §11.2): B1-B5, R14-a..c, U16, U20, list rows, P13 scope, redesign rows; keypad release/click-through on the real panel.
+Logs: C17-S-BOOT.boot.log, C17-S1.log, C17-B-rows.log (passwords redacted).

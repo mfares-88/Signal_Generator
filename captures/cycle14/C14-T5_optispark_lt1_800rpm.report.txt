@@ -1,0 +1,27 @@
+file=/home/mfares/0.Projects/00.Signal_Generator/captures/cycle14/C14-T5_optispark_lt1_800rpm.csv
+channel=Channel A
+time_unit=s
+samples=199999
+sample_interval_s=2.5e-06
+skipped_rows=0
+level_lo=-0.3648
+level_hi=3.6575
+edges=1199
+edges_per_cycle=1
+cycles=1198
+cycle_period_s_mean=0.000416752918696
+cycle_period_s_min=0.000370000992879
+cycle_period_s_max=0.000465020216065
+cycle_period_s_stdev=2.29939707933e-06
+edge_interval_s_min=0.000370000992879
+edge_interval_s_max=0.000465020216065
+edge_frequency_hz=2399.50329113
+slots_per_cycle=2
+tick_ns=25
+implied_ticks_per_slot=8335.058
+expected_ticks=8333
+tick_residual=2.058
+expected_cycle_s=0.00041665
+error_pct=0.0247
+tolerance_pct=0.1
+VERDICT PASS

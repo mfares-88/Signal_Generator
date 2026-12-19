@@ -1,0 +1,3 @@
+# <scenario> <assertion id>: the scenario must fail, and its first failing assertion must be this
+# one. An expected failure that passes, or that fails on another assertion, fails the loop.
+# Empty since G6 (plan 17 section 6.1).

@@ -1,0 +1,11 @@
+# Cycle 19 scout, Track P (read-only)
+Master §4.2 :99-120: IDF v6.0.x (6.0.2); lvgl 9.2.x; esp_lvgl_port 2.9.3; esp_lcd_st77916 2.0.2; esp_lcd_touch 1.2.1 + gt911; littlefs 1.23.4; mdns 1.15.1; esp_lcd_jd9365 2.0.2; esp_hosted >=2.12,<3.0, esp_wifi_remote >=1.6,<2.0. Open: PlatformIO espidf vs idf.py (idf_component.yml + dependencies.lock).
+§4.3 :122-172 Guition (vendor guition/guition_boards 0.3.0): QSPI CS45 SCLK47 D0 21 D1 48 D2 40 D3 39, 30 MHz, NV3041 480x272, BL GPIO1 LEDC 5 kHz, GT911 SCL4 SDA8 RST38 INT3. Own boards/jc4827w543 component. Risks: vendor "hardware unverified", vendor needs IDF>=6.1.
+§4.4 :174-216 P4: ESP32-P4NRW32, JD9365 DSI 2-lane, 800x1280 native portrait (user/memory: used as 1280x800 landscape); GT9271 via GT911 driver, I2C SDA7 SCL8; BL GPIO26, LCD RST GPIO27; GPIO23/33 reserved. Signal pins 28/29/30, capture 31, VR 49/50 51/52, debug 32. Open: GPTimer resolution, rotation cost/tearing, WiFi via C6 (reset GPIO54). Risk: wrong silicon-rev build won't boot (chip v1.3 -> build must select rev < v3.0); esp_lvgl_port may tear, fallback esp_lvgl_adapter.
+Phase 2 :273-282; FU #8 GT911 I2C buffer warning (185 vs 128 B) fixed in board port.
+:38 NVS: 0xE000-0xFFFF must stay clear (boot_app0).
+Guition repo: Arduino_GFX NV3041A boards/jc4827w543/display_jc4827w543.cpp:4,:28; init sequence + PINS_JC4827W543.h are external (library), not in repo. Reserved pins board_jc4827w543.cpp:72-84. Touch rotation INVERTED (display:43-44). Caps 480x272 board:33-35. BL HIGH display:140.
+Partitions partitions_signalgen.csv:24-27: nvs 0x9000 size 0x5000; app0 factory 0x10000 size 0x2F0000; spiffs 0x300000 size 0x100000 (4 MiB). No otadata, no coredump. Referenced platformio.ini [env:esp32-s3-n4r8].
+P4: rev v1.3, /dev/ttyACM2, 32 MB flash GD25Q256, 32 MB PSRAM. Backup captures/p4-backup/p4-factory-demo-full-32MB.bin; restore ~/.venvs/esptool/bin/esptool --chip esp32p4 -p /dev/ttyACM2 write-flash 0 <bin>. Header ref _1.Plans/ref/waveshare-p4-10.1-header.md.
+boards/: esp32-s3-n4r8.json, host_sim/, jc4827w543/; no waveshare_p4_10in/. ports/board.h BoardCaps :9-16, SignalPins :20-25.
+platformio.ini: pioarduino 55.03.313 (Arduino 3.3.13, IDF 5.5 libs); libs lvgl 9.2.2, GFX Library for Arduino 1.7.0, Dev Device Pins 0.0.7, TAMC_GT911 1.0.2.

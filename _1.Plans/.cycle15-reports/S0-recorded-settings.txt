@@ -1,0 +1,1 @@
+[NVS] loaded: key='four_minus_one_with_cam' rpm=1000 inv=0x01 sweep=(600,6000,m=0,2000000)

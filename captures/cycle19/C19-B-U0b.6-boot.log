@@ -1,0 +1,34 @@
+ESP-ROM:esp32s3-20210327
+Build:Mar 27 2021
+rst:0x15 (USB_UART_CHIP_RESET),boot:0x8 (SPI_FAST_FLASH_BOOT)
+Saved PC:0x4037b472
+SPIWP:0xee
+mode:DIO, clock div:1
+load:0x3fce2820,len:0x1004
+load:0x403c8700,len:0xac8
+load:0x403cb700,len:0x2e14
+entry 0x403c8884
+E (340) esp_core_dump_flash: No core dump partition found!
+E (340) esp_core_dump_flash: No core dump partition found!
+
+[boot] === ESP32-S3 Signal Generator ===
+[boot] flash:   4194304 bytes
+[boot] psram:   found=1 size=8388608 bytes
+[boot] heap:    free_internal=281052 free_psram=8386096
+[LittleFS] mounted: total=1048576 used=40960
+[LittleFS] smoke test passed
+[NVS] schema v3 mig_from=2 retired_keys=0
+[NVS] loaded: key='four_minus_one_with_cam' rpm=1000 inv=0x01 sweep=(600,6000,m=0,2000000)
+[gen] gptimer resolution: 40000000 Hz
+[gen] gptimer isr core: 1 home core: 1
+[gen] playback buffer: 24576 bytes at 0x3fcb2814 (internal DRAM)
+[boot] generator init: OK (crank pin=17 cam1 pin=9 cam2 pin=14)
+[   791][E][Wire.cpp:512] requestFrom(): Requested 185 bytes but the buffer holds only 128
+[   799][E][Wire.cpp:513] requestFrom(): Set the buffer size with TwoWire::setBufferSize() before begin().
+[   808][E][Wire.cpp:514] requestFrom(): Set the buffer size with Wire.setBufferSize() before begin().
+[ui] display rotation=0 width=480 height=272 touch_rotation=1
+[boot] lvgl:    pool=internal bytes=98304 free_internal=69080 free_psram=8384928
+[boot] wifi:    skipped: LVGL pool is in internal RAM (PSRAM missing or short)
+
+[serd 13:49:06] > STAT
+STAT run=1 rpm=1000 base=1000 pat=four_minus_one_with_cam inv=0x01 sweep=0 per=300000 stall=0 stalled=0 rej=0 edge=7 nvs=3 from=2 stk=7048

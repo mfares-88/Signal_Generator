@@ -1,0 +1,53 @@
+{
+  "status": "ok",
+  "edits": [
+    "_1.Plans/15.Phase1a-AppCore-Ports-StorageSplit_plan.md",
+    "_1.Plans/.cycle15-reports/A0-architect.json"
+  ],
+  "interfaces_consumed": [
+    "lib/ui_lvgl/serial_cli.cpp + ctrl_msg.h @1659031 (serial verbs, legacy opcodes, CtrlMsg)",
+    "lib/wifi_link/cmd_dispatch.cpp @1659031 (NDJSON control verbs, ack format)",
+    "lib/ckp_gen/CkpGenerator.h IGenerator, TableCkpGenerator.h member layout, onAlarm baseline (.cycle15-reports/onAlarm.base.*)",
+    "lib/sweep_compression/NvsStore.h, PatternStorage.h, SweepCompression.h",
+    "test/check_core_purity.py rules P1-P10, test/native_tests.manifest",
+    "_1.Plans/11.Master-Execution_plan.md sections 2, 3, 6, 8; scout reports scout-dispatch.md, scout-globals-storage.md, scout-main-ui.md",
+    "tools/run_pipeline.sh loop C/D output format; tools/bench/serd.py, send.sh"
+  ],
+  "deviations": [
+    "Ports IPulseEngine, IKeyValueStore, IRecordStore, IClock are NOT landed this cycle (plan D3): no consumer until command execution leaves main.cpp in cycle 16. Landed: ports/ILog.h, ports/board.h, ports/AppBus.h.",
+    "Command execution stays in main.cpp (manager); core/app_core holds Command, AppState and the dispatcher (parse, validate, reply) only.",
+    "Port headers were specified verbatim in the plan (section 6) for firmware-core to land in G1; the architect wrote no header file.",
+    "Serial LOAD/DELETE/s are routed to the manager by a synchronous call; a fault-only new reply exists (plan 15.2 E1: 'ERR queue full' when the call cannot be delivered within 1000 ms).",
+    "Arduino.h stays in TableCkpGenerator.cpp for micros(); only Serial leaves the generator.",
+    "pico_capture.py does not compute the timebase (driver reports it), so FU-3 is a text fix with a grep check and no new test.",
+    "check_core_purity.py changes: ALLOWED_DIRS gains app_core (line 18) and the P2 self-test example directory is renamed (line 439); no rule is loosened. A separate check_ports_purity.py is added for ports/.",
+    "Stale MSG_*/gCtrlQ comment lines in the unedited wifi_link.cpp/.h (4 lines) are left and listed as a follow-up."
+  ],
+  "risks": [
+    "platformio.ini needs three build lines (two -I, one build_src_filter) in addition to the authorised comment fix; master FU-2 called the file locked although AGENTS.md section 4 does not. Needs the user's confirmation before gate G3a (plan Q1).",
+    "build_src_filter reaching ../core and ../boards is unverified (assumption X2); fallback is forwarding sources under src/fwd/.",
+    "Newlib sscanf(%u) edge semantics (sign, saturation, very long digit runs) are assumed (X1); confirmed only by bench rows N1-N4 on the baseline transcript S0.",
+    "G6 is a large edit of main.cpp with no native seam; mitigated by format-string diff, revert-alone rollback and the bench smoke.",
+    "Flash estimate +2.8..+6.2 KB; report line at +8 KB, hard limit +16 KB (cycle 14 factor 2.7 applied).",
+    "The old dispatcher sources must compile on the host against shims for the differential test (X4)."
+  ],
+  "verification": [
+    "python3 test/check_core_purity.py -> core-purity-selftest: 58 checks, 0 failure(s); core-purity: 13 files, 0 violation(s)",
+    "isr_code < lib/ckp_gen/TableCkpGenerator.cpp | diff - onAlarm.base.src -> no difference",
+    "isr_listing .pio/build/esp32-s3-n4r8/firmware.elf | diff - onAlarm.base.dis -> no difference (existing ELF, not rebuilt)",
+    "xtensa-esp-elf-nm -S firmware.elf | grep onAlarm -> 403754d0 0000007a; xtensa-esp-elf-size -A | grep iram0.text -> 83071",
+    "pin-literal extraction on 1659031 TableCkpGenerator.cpp:35-93 -> 0 48 22 25 26 32 0 3 45 46 45 47 21 48 40 39 1 8 4 38 10 11 12 13 42 2 41",
+    "grep MSG_SET_PATTERN|MSG_LOAD_TABLE over src/lib and app sources -> enum entries, one comment, two consumer case labels; no sender",
+    "grep -rn g_loopback_error src lib outside main.cpp -> none (write-only global)",
+    "git diff --stat 1a52df6 1659031 -- src lib core platformio.ini partitions_signalgen.csv -> empty",
+    "code_hits (plan section 8) with the A6.2 pattern at 1659031 -> 207 lines in 7 files (red run); A6.3 pattern -> 5 lines (red run); A6.1 extern grep -> 11 lines (red run)",
+    "nm -S on baseline ELF: dispatch_text 1326, legacy_opcode 741, serialCliPoll 811, cmd_dispatch 1234, isValidEsp32S3OutputPin 277, g_dsl_error 128, g_loopback_error 96",
+    "Loop C: NOT-RUN by the architect (no source changed; baseline 20/20 supplied by the orchestrator)",
+    "Loop D: NOT-RUN by the architect (no source changed; one-build-at-a-time rule; baseline figures supplied by the orchestrator)",
+    "Loops A and B: NOT-RUN, they do not exist yet",
+    "Bench smoke S0-S3 (plan section 11): hardware-deferred"
+  ],
+  "questions_for_user": [
+    "Q1 (blocks gate G3a only): may platform-esp add three build lines to platformio.ini (-I core, -I ports, build_src_filter for core/app_core and boards/jc4827w543) besides the authorised 'nvs 24 KiB' -> '20 KiB' comment fix?"
+  ]
+}

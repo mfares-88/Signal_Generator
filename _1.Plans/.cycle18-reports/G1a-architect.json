@@ -1,0 +1,164 @@
+{
+ "status": "ok",
+ "gate": "G1a",
+ "agent": "architect",
+ "worktree": "/home/mfares/0.Projects/00.Signal_Generator-c18",
+ "branch": "claude/c18-editor-wasm",
+ "committed": false,
+ "barrier": {
+  "id": "C1.2",
+  "result": "pass",
+  "output": [
+   "sig-reference: 3 fixtures, 0 failure(s)",
+   "selfcheck ok",
+   "edit-reference: 2 fixtures, 0 failure(s)"
+  ]
+ },
+ "edits": [
+  "contracts/editor/README.md (new: plan 6.3-6.6, 6.8; code blocks verbatim; clarifications marked G1a)",
+  "contracts/editor/wasm_abi.json (new: abi_version 1, imports [], 40 exports with args, result type, group, before_new)",
+  "contracts/editor/reference_edit.py (new: strict JSON tokenizer and emitter, apply/session/view/tool model, fixture generator; --selfcheck, --check-fixtures, --emit, --emit-golden, --write)",
+  "contracts/profile_json/README.md (new: plan 6.2; 'Order inside the walk')",
+  "contracts/fixtures/edit_ops/README.md (new: row formats, SHA-256 5ec6240b2c01eeb7bbb04801bc3e9e8af64a487ab89118312288c80ddf57b840)",
+  "contracts/fixtures/profile_json/README.md (new: row formats, SHA-256 1eecdbda874543a22aed06dba3d06317b18510d91b16ec2afefd0649a2b04cfc)",
+  "contracts/fixtures/edit_ops/edit_ops.json (emitted: ops 202, drags 37, sessions 6, views 83, pre 44, range 75; 286,895 B)",
+  "contracts/fixtures/profile_json/profile_json.json (emitted: golden 19, accept 14, reject 168; 378,063 B)",
+  "contracts/fixtures/profile_json/golden/*.json (emitted: 19 canonical texts)",
+  "contracts/signal_model/README.md (four Json status lines in the 6.1 enum block)",
+  "contracts/signal_model/reference_model.py (one line in the ST table: JsonSyntax 50, JsonShape 51, JsonVersion 52, JsonTooLong 53)",
+  "_1.Plans/.cycle18-reports/acceptance.sh (row B5.3 restructured; two selftest controls B53_need_guard, B53_parity_first)",
+  "_1.Plans/18.EditorCore-WASM-Studio_plan.md (rev 3 header line; 6.2 '12 lines'; 6.3 RunDelete BadTeeth; 6.7 added members; section 8 rows B5.3 and selftest=94; section 19 P-F9; new section 20)",
+  "_1.Plans/.cycle18-reports/G1a-architect.json (this report)"
+ ],
+ "interfaces_consumed": [
+  "contracts/signal_model/reference_model.py: ST, SigError, validate, check_key_bytes, check_text_bytes, domain_level, bam, compile_profile, check_events, events_bytes, encode, decode, channel, profile, golden_profiles (loaded by path with importlib; no bytecode written)",
+  "contracts/profile_record/README.md: record layout (profiles in the fixtures are identified by record bytes)",
+  "core/sig_model/Profile.h, core/sig_compile/Compile.h: names only (validateProfile, compileProfile, compileWorkBound, decodeProfile) as referenced by the contract text; no core file was edited",
+  "_1.Plans/.cycle18-reports/acceptance.sh rows C1.2, C1.3, C1.6, C1.7, C1.8, K.1, K.4, K.9, S4.3 (their parsing rules shaped the file formats)"
+ ],
+ "next_gate_inputs": {
+  "G1b_manifest_entry": "test_edit_reference | python | contracts/editor/reference_edit.py | --check-fixtures",
+  "G1b_fixtures": "already in place; land by running --check-fixtures (or --write, which must change no byte). Do not edit them.",
+  "G1b_headers": "verbatim blocks in contracts/editor/README.md sections 1-3 and contracts/profile_json/README.md",
+  "G3_export_list": "derive -sEXPORTED_FUNCTIONS from contracts/editor/wasm_abi.json exports[].name",
+  "G4_page": "contracts/editor/README.md section 5: control ids (34) and the 'One control, one operation' table; page rows carry in_json_hex / out_json_hex / typed"
+ },
+ "deviations": [
+  "Ownership: plan 5.1 lists the fixture output under firmware-core (G1b), plan 7 and the task give the emission to G1a. The architect emitted the two fixtures and the 19 golden files with reference_edit.py --write; G1b lands them without editing (plan section 20).",
+  "Plan text corrected (rev 3): 6.2 said the canonical text has 10 lines; the normative example has 12. The contract says 12.",
+  "Plan text corrected (rev 3): 6.3 said RunDelete of the last run fails with BadRuns. validateProfile checks the tooth count first, so the result is BadTeeth (row run_delete_last_run). The rule 'the candidate's validation status is the result' is unchanged.",
+  "Contract detail added beyond the plan text, each pinned by fixture rows: fixed order of refusals in apply (mode before arguments, index before type/count, pool room, validation, editor minimum); order of checks inside the JSON walk (fourth channel refused at its first token, pair and edge order, one pool count, J3 over everything, J4a over J4b, all occurrences of format/version checked); depth = open containers, 16 accepted; hitEdge distance is not cyclic; sg_* details (sg_new restarts and clears, sg_vr_check BadArgument until the first sg_compile, sg_min_gap definition, sg_ch_get on a disabled channel, ch/snap above 255 in stateless functions, sg_status_name above 255); one page control = one operation, run-add = RunInsert{word_count, t, 1}.",
+  "Fixture members added beyond plan 6.7 (all additive): golden min_gap, vr_name, summary; ops/drags name and page; drags status_name and can_undo; sessions steps status, ok, revision; range revision; page rows in_json_hex / out_json_hex / json_hex and ops typed. Reason: Playwright tests must take expected texts from the fixtures, never from the module.",
+  "views rows are flat (fn, in, ch, a, b, result, count, initial, crc) instead of 'function, arguments, result', so a C++ test can read them without a JSON library.",
+  "Row counts are well above the plan minimums (ops 202 vs 130, drags 37 vs 28, views 83 vs 40, pre 44 vs 12, range 75 vs 12, accept 14 vs 10, reject 168 vs 60). profile_json.json is 378 KB, mostly two boundary rows of 32,768 and 32,769 bytes.",
+  "acceptance.sh selftest count changed from 92 to 94 (two controls for the B5.3 fix); plan section 8 updated. fail=0.",
+  "B5.3 now needs tools/wasm/build.sh, tools/wasm/run_fixtures.mjs and the module, prints verify_rc and fixtures_rc first, and only then tests studio/package.json (prints 'missing: studio/package.json' and exits 3 when it is absent).",
+  "reference_edit.py also offers --write and --emit-golden (the plan named --selfcheck and --check-fixtures only)."
+ ],
+ "risks": [
+  "A13 (unverified): J3 must win over every other status, so a one-pass C++ parser has to hold back shape/model statuses until the end of the text, or scan twice. Verify at U2a with reject rows syntax_error_after_unknown_member and nan_phase.",
+  "A14 (unverified): C++ test helpers must read the fixture rows without a JSON library; sessions rows nest one level (steps). Verify at G2a/G2b.",
+  "A15 (unverified): test_wasm_surface has to run the pre rows before its first sg_new in one process and rely on sg_new restarting cleanly. Verify at G3.",
+  "A16 (unverified): the reference keeps values wide (teeth up to 32,767 in a candidate, the 513th pool word counted before storing). A C++ narrowing would show on rows run_insert_count_16383, run_set_too_fine and the pool-full rows.",
+  "Reference and C++ could still share a misreading: the reference was written by the same agent as the contract text. Mitigation unchanged: different implementer, brute-force level arrays, refuter protocol-parity lens at G6.",
+  "The reference was run under the system Python only (3.14 per the bytecode tag); its header claims 3.8+. Not checked on an older interpreter.",
+  "sg_min_gap / summary mingap is the gap of the whole compiled bundle, not per channel: crank_windows has mingap=2 and max_runs mingap=1 with vr=Ok and fine=0. The page must not treat a small mingap as a warning (only vr and fine mark one).",
+  "page rows assume the page follows contracts/editor/README.md section 5 (run-add default, paint fields committed only by the paint buttons, degrees typed with up to 3 decimals). The studio-web dispatch prompt must quote that section; .claude/agents/studio-web.md is still stale (plan F10, UG-6).",
+  "The fixture READMEs carry the SHA-256 by hand: any re-emission that changes a byte must update them (C1.3 catches it).",
+  "Nothing is committed; the worktree holds 4 modified and 4 untracked paths until the orchestrator commits G1a."
+ ],
+ "verification": [
+  {
+   "command": "/home/mfares/0.Projects/00.Signal_Generator-c18/_1.Plans/.cycle18-reports/acceptance.sh C1.2 | cat",
+   "result": "PASS: 'sig-reference: 3 fixtures, 0 failure(s)' / 'selfcheck ok' / 'edit-reference: 2 fixtures, 0 failure(s)', rc=0 (run twice: after emission and after the last edit)"
+  },
+  {
+   "command": "python3 -I -S contracts/editor/reference_edit.py --write",
+   "result": "wrote 21 files in 3.1 s; edit_ops.json sha256 5ec6240b...7b840, profile_json.json sha256 1eecdbda...4cfc; every row's hand-stated expected status matched the model on the first run"
+  },
+  {
+   "command": "python3 -I -S contracts/editor/reference_edit.py --selfcheck",
+   "result": "PASS in 4.5 s: tokenizer cases refused; 81,920 UTF-8 sequences agree with the strict decoder; 19 golden texts round-trip, every strict prefix of 3 texts is JsonSyntax; longest text max_runs 6,680 B, bound 8,110 B <= 16,384; 25 conversions to windows keep level and compiled events; 'selfcheck ok'"
+  },
+  {
+   "command": "python3 -I -S contracts/editor/reference_edit.py --emit edit_ops | sha256sum",
+   "result": "5ec6240b2c01eeb7bbb04801bc3e9e8af64a487ab89118312288c80ddf57b840 (equals the file and the README: emission is deterministic)"
+  },
+  {
+   "command": "acceptance.sh selftest",
+   "result": "PASS: 'selftest pass=94 fail=0' (was 92; +2 controls for B5.3)"
+  },
+  {
+   "command": "bash -n acceptance.sh",
+   "result": "syntax ok"
+  },
+  {
+   "command": "acceptance.sh C1.3",
+   "result": "PASS: 'ok edit_ops', 'ok profile_json', count=2"
+  },
+  {
+   "command": "acceptance.sh C1.6",
+   "result": "PASS: 'abi_version=1 exports=40 unique=40 imports=0'"
+  },
+  {
+   "command": "acceptance.sh C1.7",
+   "result": "PASS: count=19"
+  },
+  {
+   "command": "acceptance.sh C1.8",
+   "result": "PASS: 'ops=202 drags=37 sessions=6 views=83 pre=44 range=75' / 'golden=19 accept=14 reject=168' (all at or above the plan minimums)"
+  },
+  {
+   "command": "acceptance.sh K.1",
+   "result": "PASS: count=0 (no path outside the cycle-18 territory)"
+  },
+  {
+   "command": "acceptance.sh K.4",
+   "result": "PASS: three 'ok' lines, count=3 (fixtures of cycles 12-13 byte-identical)"
+  },
+  {
+   "command": "acceptance.sh K.9",
+   "result": "PASS: count=0 (only Json lines changed in signal_model README and reference_model.py)"
+  },
+  {
+   "command": "acceptance.sh K.5 / K.6",
+   "result": "manifest_entries=39 (baseline; the entry is G1b's) / changed_lines=0, count=0 (purity line is G1b's)"
+  },
+  {
+   "command": "acceptance.sh C1.5",
+   "result": "'core-purity-selftest: 103 checks, 0 failure(s)' / 'core-purity: 29 files, 0 violation(s)' (no core file changed at G1a)"
+  },
+  {
+   "command": "S4.3 id extraction on contracts/editor/README.md (inline python, same regex as the row)",
+   "result": "ids=34, one begin marker"
+  },
+  {
+   "command": "acceptance.sh where",
+   "result": "root=/home/mfares/0.Projects/00.Signal_Generator-c18, base=c18-base e8b2897, branch=claude/c18-editor-wasm"
+  },
+  {
+   "command": "acceptance.sh B5.3",
+   "result": "NOT-RUN: 'missing: tools/wasm/build.sh', exit 3 (the module and its runner are built at G3; the new row structure is covered by the two selftest controls only)"
+  },
+  {
+   "command": "acceptance.sh C1.1",
+   "result": "NOT-RUN for G1a: 'enumerators=0 names=0' - core/sig_model/Status.h is edited at G1b"
+  },
+  {
+   "command": "acceptance.sh C1.4",
+   "result": "NOT-RUN: 'missing: core/sig_codec/ProfileJson.h', exit 3 (headers are G1b's)"
+  },
+  {
+   "command": "tools/run_pipeline.sh (loops A-D)",
+   "result": "NOT-RUN: plan D21 allows the pipeline only at barriers, run by the orchestrator or build-runner; G1a changes no file that loop C reads until G1b adds the manifest entry"
+  },
+  {
+   "command": "graphify update",
+   "result": "NOT-RUN by instruction"
+  },
+  {
+   "command": "hardware",
+   "result": "nothing in gate G1a needs the board: no item is hardware-deferred"
+  }
+ ]
+}

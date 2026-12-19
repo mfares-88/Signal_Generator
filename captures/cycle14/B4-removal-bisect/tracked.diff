@@ -1,0 +1,1672 @@
+diff --git a/_1.Plans/11.Master-Execution_plan.md b/_1.Plans/11.Master-Execution_plan.md
+index bcadd5f..50cc1ee 100644
+--- a/_1.Plans/11.Master-Execution_plan.md
++++ b/_1.Plans/11.Master-Execution_plan.md
+@@ -31,12 +31,13 @@ Turn the current ESP32-S3 Arduino firmware into a portable, hardware-decoupled s
+ | VR output | Tier 1 now: complementary pins + transformer output stage. Tier 2 (DAC synthesis) deferred |
+ | Bench instrument | PicoScope 4425A; captures committed as CSV and analysed by an agent |
+ | Agents | Claude Code; roster in `.claude/agents/`; `orchestrate-cycle` skill drives each cycle |
++| Compression simulation | **Removed (user decision 2026-12-16, cycle 14).** Judged not useful. Sweep stays. The WiFi `comp` verb answers an error until the Android app is updated in Phase 8. A per-cylinder misfire simulation may come later as a separate feature. Detail: `_1.Plans/14.SweepHardening-RemoveCompression_plan.md` |
+ 
+ ## 3. Target layout
+ 
+ ```
+ contracts/            protocol.json, profile schema, fixtures
+-core/                 portable C++: sig_model, sig_compile, sig_codec, sweep, compression, app_core
++core/                 portable C++: sig_model, sig_compile, sig_codec, sweep, app_core
+ ports/                header-only interfaces (IPulseEngine, IKeyValueStore, IRecordStore, IClock, ILog), board.h
+ platform/esp/         ESP-IDF implementations: pulse engines, stores, transports
+ boards/
+@@ -244,7 +245,8 @@ Each phase is one or more `orchestrate-cycle` runs. Each ends with a working, bu
+ ### Phase 1 — Decouple, no behaviour change (still Arduino)
+ - `core/app_core`: `Command`, `AppState`, one dispatcher replacing the duplicated serial and WiFi
+   dispatchers; NDJSON accepted on serial.
+-- Split `lib/sweep_compression/` into sweep, compression and storage; remove the `extern` globals.
++- Split `lib/sweep_compression/` into sweep and storage; remove the `extern` globals.
++  (Compression was removed in cycle 14, 2026-12-16.)
+ - Ports and `board.h`; board knowledge and `Serial` out of the generator.
+ - Split `ui_lvgl.cpp` into portable screens and a display/touch port. `main.cpp` becomes wiring.
+ - **Gate:** `core/` builds natively with no framework include; loops C and D green; user confirms
+@@ -288,7 +290,7 @@ S3-only: porting the still-monolithic Arduino UI to the P4 would be thrown away.
+ - Both VR pins of a pair idle LOW (external pull-downs) so the transformer sees 0 V during reset.
+ - Debug pin toggled by the ISR.
+ - First `capture-analyse` script.
+-- **Gate (bench, PicoScope 4425A):** built-in parity, sweep/compression continuity, reverse, live
++- **Gate (bench, PicoScope 4425A):** built-in parity, sweep continuity, reverse, live
+   phase change, behaviour during flash writes; measured minimum edge spacing recorded in the
+   board file. The transformer output stage is characterised here.
+ 
+diff --git a/graphify-out/cache/last_query_stamp b/graphify-out/cache/last_query_stamp
+index dc14d67..aaceade 100644
+--- a/graphify-out/cache/last_query_stamp
++++ b/graphify-out/cache/last_query_stamp
+@@ -1 +1 @@
+-1797287747.7463768
+\ No newline at end of file
++1797373498.521445
+\ No newline at end of file
+diff --git a/lib/ckp_gen/SlotPeriod.h b/lib/ckp_gen/SlotPeriod.h
+index bbecd73..1431fe4 100644
+--- a/lib/ckp_gen/SlotPeriod.h
++++ b/lib/ckp_gen/SlotPeriod.h
+@@ -39,4 +39,53 @@ constexpr uint64_t ticksPerSlot(uint32_t rpm, uint16_t slot_count,
+   return ticks > floor_ticks ? ticks : floor_ticks;
+ }
+ 
++// --- Period carried by the reload value (cycle 14) --------------------------------------
++// The counter runs from R up to the fixed alarm count K, then the hardware reloads R:
++//   period = K - R ticks, so R = K - ticks.
++// K never changes after begin(). An RPM change writes the reload value only, so it can
++// never put an alarm value below the running count.
++constexpr uint32_t kMinRpm = 10u;                 // lowest RPM apply() and setRpm() accept
++constexpr uint64_t kAlarmTicks = 0x80000000ULL;   // K = 2^31; the high register words stay 0
++
++// Longest period an accepted request can produce (rpm = kMinRpm, 1 slot, 720 degrees).
++constexpr uint64_t maxTicks(uint32_t timer_hz) noexcept {
++  return ticksPerSlot(kMinRpm, 1u, 720u, timer_hz);
++}
++
++struct AlarmPlan {
++  uint64_t alarm_count;   // always kAlarmTicks
++  uint64_t reload_count;  // kAlarmTicks - ticks; 0 when !valid
++  bool     valid;         // false: the caller must not touch the timer
++};
++
++// ticks must be in [1, kAlarmTicks - 1]; anything else gives valid == false.
++constexpr AlarmPlan planPeriod(uint64_t ticks) noexcept {
++  return (ticks == 0u || ticks >= kAlarmTicks)
++             ? AlarmPlan{kAlarmTicks, 0u, false}
++             : AlarmPlan{kAlarmTicks, kAlarmTicks - ticks, true};
++}
++
++static_assert(maxTicks(kTimerHz) < kAlarmTicks, "K must exceed the longest slot period");
++
++// --- Shortest period the engine programs (cycle 14, rev 2) ------------------------------
++// 18.5 us. Reason: the shortest period with bench soak evidence is 741 ticks at 40 MHz
++// (1080 slots / 720 degrees at 6000 RPM). Below it nothing proves that the alarm interrupt
++// leaves time for the tasks on its core. Bench row I1 measures the cost of one alarm; the
++// rule is cost <= half of this period. ticksPerSlot() still floors at minTicks(); a floored
++// value is below this minimum, so it is rejected and never programmed.
++constexpr uint64_t kMinPeriodNs = 18500u;
++
++constexpr uint64_t minPeriodTicks(uint32_t timer_hz) noexcept {
++  return ((uint64_t)timer_hz * kMinPeriodNs + 999999999u) / 1000000000u;
++}
++
++// True when the engine may program this period.
++constexpr bool periodAllowed(uint64_t ticks, uint32_t timer_hz) noexcept {
++  return timer_hz != 0u && ticks >= minPeriodTicks(timer_hz) && ticks < kAlarmTicks;
++}
++
++static_assert(minPeriodTicks(kTimerHz) == 740u, "18.5 us at 40 MHz");
++static_assert(periodAllowed(ticksPerSlot(6000u, 1080u, 720u, kTimerHz), kTimerHz),
++              "the densest built-in must stay reachable at 6000 RPM");
++
+ }  // namespace slot_period
+diff --git a/lib/sweep_compression/CompressionTables.h b/lib/sweep_compression/CompressionTables.h
+deleted file mode 100644
+index 453f7c1..0000000
+--- a/lib/sweep_compression/CompressionTables.h
++++ /dev/null
+@@ -1,70 +0,0 @@
+-// lib/sweep_compression/CompressionTables.h
+-//
+-// Verbatim port of the three sin lookup tables from References/globals.h
+-// lines 80-120. Each table is one cycle of |sin(theta)| sampled at 1° per
+-// entry, scaled to amplitude 100. The Ardu-Stim compression simulator
+-// modulates the base RPM by a fraction of these tables (see
+-// References/ardustim.ino:333-389 and SweepCompression.cpp).
+-//
+-// Sizes (line-count verified against the reference):
+-//   sin_100_180[180]
+-//   sin_100_120[120]
+-//   sin_100_90 [ 90]
+-//
+-// All three live in `.rodata` (constexpr) — the ESP32 instruction cache
+-// covers them with zero jitter overhead at compression-task rates.
+-//
+-// Owner: Agent C (sweep-store). Parent reference: implementation_plan.md §M4.2.
+-
+-#pragma once
+-
+-#include <stdint.h>
+-
+-namespace SweepCompressionTables {
+-
+-// A sin wave of amplitude 100 with a complete cycle in 180 degrees
+-// (1 entry per degree). 180 entries. Copied verbatim from
+-// References/globals.h:80-95.
+-constexpr uint8_t sin_100_180[180] = {
+-    0,0,0,0,0,1,1,1,2,2,3,4,4,5,6,7,8,9,10,11,
+-    12,13,14,15,17,18,19,21,22,24,25,27,28,30,
+-    31,33,35,36,38,40,41,43,45,47,48,50,52,53,
+-    55,57,59,60,62,64,65,67,69,70,72,73,75,76,
+-    78,79,81,82,83,85,86,87,88,89,90,91,92,93,
+-    94,95,96,96,97,98,98,99,99,99,100,100,100,
+-    100,100,100,100,100,100,99,99,99,98,98,97,
+-    96,96,95,94,93,92,91,90,89,88,87,86,85,83,
+-    82,81,79,78,76,75,73,72,70,69,67,65,64,62,
+-    60,59,57,55,53,52,50,48,47,45,43,41,40,38,
+-    36,35,33,31,30,28,27,25,24,22,21,19,18,17,
+-    15,14,13,12,11,10,9,8,7,6,5,4,4,3,2,2,1,1,
+-    1,0,0,0,0
+-};
+-
+-// A sin wave of amplitude 100 with a complete cycle in 90 degrees
+-// (1 entry per degree). 90 entries. Copied verbatim from
+-// References/globals.h:98-106.
+-constexpr uint8_t sin_100_90[90] = {
+-    0,0,0,1,2,3,4,6,8,10,12,14,17,19,22,25,28,
+-    31,35,38,41,45,48,52,55,59,62,65,69,72,75,
+-    78,81,83,86,88,90,92,94,96,97,98,99,100,100,
+-    100,100,100,99,98,97,96,94,92,90,88,86,83,81,
+-    78,75,72,69,65,62,59,55,52,48,45,41,38,35,31,
+-    28,25,22,19,17,14,12,10,8,6,4,3,2,1,0,0
+-};
+-
+-// A sin wave of amplitude 100 with a complete cycle in 120 degrees
+-// (1 entry per degree). 120 entries. Copied verbatim from
+-// References/globals.h:110-120.
+-constexpr uint8_t sin_100_120[120] = {
+-    0,0,0,1,1,2,2,3,4,5,7,8,10,11,13,15,17,19,
+-    21,23,25,27,30,32,35,37,40,42,45,47,50,53,
+-    55,58,60,63,65,68,70,73,75,77,79,81,83,85,
+-    87,89,90,92,93,95,96,97,98,98,99,99,100,100,
+-    100,100,100,99,99,98,98,97,96,95,93,92,90,89,
+-    87,85,83,81,79,77,75,73,70,68,65,63,60,58,55,
+-    53,50,47,45,42,40,37,35,32,30,27,25,23,21,19,
+-    17,15,13,11,10,8,7,5,4,3,2,2,1,1,0,0
+-};
+-
+-}  // namespace SweepCompressionTables
+diff --git a/lib/sweep_compression/NvsStore.cpp b/lib/sweep_compression/NvsStore.cpp
+index a1e4207..1745464 100644
+--- a/lib/sweep_compression/NvsStore.cpp
++++ b/lib/sweep_compression/NvsStore.cpp
+@@ -9,6 +9,7 @@
+ 
+ #include "NvsStore.h"
+ 
++#include <stdio.h>
+ #include <string.h>
+ 
+ #include <Arduino.h>            // Serial (logging only)
+@@ -26,34 +27,61 @@ uint16_t g_sweep_high_rpm   = NvsStore::DEFAULT_SWEEP_HIGH_RPM;
+ uint8_t  g_sweep_mode       = NvsStore::DEFAULT_SWEEP_MODE;
+ uint32_t g_sweep_interval_us = NvsStore::DEFAULT_SWEEP_INTERVAL_US;
+ 
+-bool     g_comp_enabled     = NvsStore::DEFAULT_COMP_ENABLED;
+-uint8_t  g_comp_cyl         = NvsStore::DEFAULT_COMP_CYL;
+-uint16_t g_comp_rpm_thresh  = NvsStore::DEFAULT_COMP_RPM_THRESH;
+-uint8_t  g_comp_peak        = NvsStore::DEFAULT_COMP_PEAK;
+-bool     g_comp_dynamic     = NvsStore::DEFAULT_COMP_DYNAMIC;
+-
+ namespace {
+ 
+ // ESP-IDF NVS namespace identifier (max 15 chars + NUL).
+ constexpr const char* kNs = "siggen";
+ 
+-// Key names. Kept short and stable — they're the schema. Adding new keys
+-// is OK without a SCHEMA_VERSION bump; removing or retyping is not.
+-constexpr const char* kKeySchemaVersion = "schema_ver";
+-constexpr const char* kKeyPatternKey    = "pattern_key";
+-constexpr const char* kKeyRpm           = "rpm";
+-constexpr const char* kKeyInvertMask    = "invert_mask";
++// Key names come from NvsSchema.h. Adding a key needs no version change;
++// removing or retyping one does. The static_asserts below pin each name to
++// its slot in nvs_schema::kLiveKeys, so a reordering there fails the build.
++constexpr bool keyIs(const char* a, const char* b) {
++    return (*a == *b) && (*a == '\0' || keyIs(a + 1, b + 1));
++}
+ 
+-constexpr const char* kKeySweepLow      = "sweep_low";
+-constexpr const char* kKeySweepHigh     = "sweep_high";
+-constexpr const char* kKeySweepMode     = "sweep_mode";
+-constexpr const char* kKeySweepInterval = "sweep_int_us";
++constexpr const char* kKeySchemaVersion = nvs_schema::kKeySchemaVersion;
++constexpr const char* kKeyMigFrom       = nvs_schema::kKeyMigFrom;
++constexpr const char* kKeyPatternKey    = nvs_schema::kLiveKeys[1];
++constexpr const char* kKeyRpm           = nvs_schema::kLiveKeys[2];
++constexpr const char* kKeyInvertMask    = nvs_schema::kLiveKeys[3];
++
++constexpr const char* kKeySweepLow      = nvs_schema::kLiveKeys[4];
++constexpr const char* kKeySweepHigh     = nvs_schema::kLiveKeys[5];
++constexpr const char* kKeySweepMode     = nvs_schema::kLiveKeys[6];
++constexpr const char* kKeySweepInterval = nvs_schema::kLiveKeys[7];
++
++static_assert(nvs_schema::kLiveKeyCount == 9, "NvsSchema.h live key list changed");
++static_assert(keyIs(nvs_schema::kLiveKeys[0], "schema_ver"),   "kLiveKeys[0]");
++static_assert(keyIs(kKeyPatternKey,    "pattern_key"),         "kLiveKeys[1]");
++static_assert(keyIs(kKeyRpm,           "rpm"),                 "kLiveKeys[2]");
++static_assert(keyIs(kKeyInvertMask,    "invert_mask"),         "kLiveKeys[3]");
++static_assert(keyIs(kKeySweepLow,      "sweep_low"),           "kLiveKeys[4]");
++static_assert(keyIs(kKeySweepHigh,     "sweep_high"),          "kLiveKeys[5]");
++static_assert(keyIs(kKeySweepMode,     "sweep_mode"),          "kLiveKeys[6]");
++static_assert(keyIs(kKeySweepInterval, "sweep_int_us"),        "kLiveKeys[7]");
++static_assert(keyIs(nvs_schema::kLiveKeys[8], "mig_from"),     "kLiveKeys[8]");
++
++// nvs_schema::settle() store over an open read-write handle (nvs.h:233,
++// :542, :577). Maps nvs_erase_key: ESP_OK -> 0, ESP_ERR_NVS_NOT_FOUND -> 1,
++// anything else -> -1.
++struct HandleStore {
++    nvs_handle_t h;
++    int eraseKey(const char* key) {
++        const esp_err_t e = nvs_erase_key(h, key);
++        return e == ESP_OK ? 0 : (e == ESP_ERR_NVS_NOT_FOUND ? 1 : -1);
++    }
++    bool setU8(const char* key, uint8_t v) { return nvs_set_u8(h, key, v) == ESP_OK; }
++    bool commit() { return nvs_commit(h) == ESP_OK; }
++};
+ 
+-constexpr const char* kKeyCompEnabled   = "comp_en";
+-constexpr const char* kKeyCompCyl       = "comp_cyl";
+-constexpr const char* kKeyCompRpmThresh = "comp_thresh";
+-constexpr const char* kKeyCompPeak      = "comp_peak";
+-constexpr const char* kKeyCompDynamic   = "comp_dyn";
++// Read-back of schema_ver / mig_from after settle(); -1 = absent or unreadable.
++int s_stored_schema = -1;
++int s_migrated_from = -1;
++
++int readU8OrMinus1(nvs_handle_t h, const char* key) {
++    uint8_t v = 0;
++    return nvs_get_u8(h, key, &v) == ESP_OK ? (int)v : -1;
++}
+ 
+ bool s_flash_inited = false;
+ bool s_ready        = false;
+@@ -140,15 +168,6 @@ bool nvsSetU32(const char* key, uint32_t v) {
+     return commitAndClose(h, key);
+ }
+ 
+-// Migration entry-point. v1 is the floor — there's nothing to migrate
+-// forward FROM yet. Future schemas should pivot here on `from_version`.
+-void migrate(nvs_handle_t /*h*/, uint8_t from_version) {
+-    Serial.printf("[NVS] migration stub: from v%u -> v%u (no-op)\n",
+-                  (unsigned)from_version, (unsigned)NvsStore::SCHEMA_VERSION);
+-    // Intentionally empty. For v1 -> v2, read v1 keys here and rewrite in
+-    // the new shape before the caller bumps schema_version.
+-}
+-
+ }  // namespace
+ 
+ namespace NvsStore {
+@@ -180,35 +199,72 @@ bool begin() {
+         return false;
+     }
+ 
+-    // Schema-version check.
+-    uint8_t found_version = 0;
+-    e = nvs_get_u8(h, kKeySchemaVersion, &found_version);
+-    if (e == ESP_ERR_NVS_NOT_FOUND) {
+-        // First boot in this namespace — stamp the current version and
+-        // treat as factory init. Defaults already populate globals.
+-        Serial.printf("[NVS] no schema_version; initializing at v%u\n",
+-                      (unsigned)SCHEMA_VERSION);
+-        nvs_set_u8(h, kKeySchemaVersion, SCHEMA_VERSION);
+-        nvs_commit(h);
+-    } else if (e == ESP_OK) {
+-        if (found_version == SCHEMA_VERSION) {
+-            // happy path
+-        } else if (found_version < SCHEMA_VERSION) {
+-            Serial.printf("[NVS] schema v%u found, upgrading to v%u\n",
+-                          (unsigned)found_version, (unsigned)SCHEMA_VERSION);
+-            migrate(h, found_version);
+-            nvs_set_u8(h, kKeySchemaVersion, SCHEMA_VERSION);
+-            nvs_commit(h);
+-        } else {
+-            // Newer schema on flash than this firmware knows. Per §6
+-            // Agent C hard rule: log + treat as factory; never block.
+-            Serial.printf("[NVS] schema v%u newer than v%u — using defaults\n",
+-                          (unsigned)found_version, (unsigned)SCHEMA_VERSION);
+-        }
++    // Schema settle (NvsSchema.h, plan 14 §6.8). Runs at every boot; a
++    // failure is logged and never blocks boot.
++    uint8_t stored = 0;
++    const esp_err_t ve = nvs_get_u8(h, kKeySchemaVersion, &stored);
++    const nvs_schema::VersionRead vr =
++        ve == ESP_OK                ? nvs_schema::VersionRead::Ok
++        : ve == ESP_ERR_NVS_NOT_FOUND ? nvs_schema::VersionRead::Absent
++                                      : nvs_schema::VersionRead::Error;
++    const nvs_schema::Action a = nvs_schema::decide(vr, stored);
++    HandleStore store{h};
++    const nvs_schema::SettleResult r = nvs_schema::settle(store, a, stored);
++
++    if (!r.ok) {
++        Serial.printf("[NVS] schema step %d failed; will retry at next boot\n",
++                      (int)r.failed_step);
+     } else {
+-        Serial.printf("[NVS] get schema_version failed: 0x%x — using defaults\n",
+-                      (unsigned)e);
++        switch (a) {
++            case nvs_schema::Action::Stamp:
++                Serial.printf("[NVS] no schema_ver: stamped v%u; erased %u retired keys; "
++                              "stored keys, if any, are read\n",
++                              (unsigned)SCHEMA_VERSION, (unsigned)r.erased);
++                break;
++            case nvs_schema::Action::Current:
++                if (r.erased != 0) {
++                    Serial.printf("[NVS] schema v%u: erased %u retired keys left by an "
++                                  "older firmware\n",
++                                  (unsigned)SCHEMA_VERSION, (unsigned)r.erased);
++                }
++                break;
++            case nvs_schema::Action::Migrate:
++                Serial.printf("[NVS] schema v%u -> v%u: erased %u of %u retired keys; "
++                              "pattern, rpm, invert and sweep keys kept\n",
++                              (unsigned)stored, (unsigned)SCHEMA_VERSION,
++                              (unsigned)r.erased, (unsigned)nvs_schema::kRetiredKeyCount);
++                break;
++            case nvs_schema::Action::Newer:
++                Serial.printf("[NVS] schema v%u is newer than this firmware (v%u): stored "
++                              "version left unchanged; known keys are read, unknown keys "
++                              "ignored\n",
++                              (unsigned)stored, (unsigned)SCHEMA_VERSION);
++                break;
++            case nvs_schema::Action::Untouched:
++                Serial.printf("[NVS] schema_ver read error 0x%x: nothing written; known "
++                              "keys are read\n",
++                              (unsigned)ve);
++                break;
++        }
++    }
++
++    // Summary line at every boot, read back after settle().
++    s_stored_schema = readU8OrMinus1(h, kKeySchemaVersion);
++    s_migrated_from = readU8OrMinus1(h, kKeyMigFrom);
++    unsigned retired_present = 0;
++    for (unsigned i = 0; i < nvs_schema::kRetiredKeyCount; ++i) {
++        if (nvs_find_key(h, nvs_schema::kRetiredKeys[i], nullptr) == ESP_OK) {
++            ++retired_present;
++        }
+     }
++    char v_txt[8];
++    char m_txt[8];
++    if (s_stored_schema < 0) { strcpy(v_txt, "-"); }
++    else { snprintf(v_txt, sizeof(v_txt), "%d", s_stored_schema); }
++    if (s_migrated_from < 0) { strcpy(m_txt, "-"); }
++    else { snprintf(m_txt, sizeof(m_txt), "%d", s_migrated_from); }
++    Serial.printf("[NVS] schema v%s mig_from=%s retired_keys=%u\n",
++                  v_txt, m_txt, retired_present);
+ 
+     nvs_close(h);
+     s_ready = true;
+@@ -217,6 +273,9 @@ bool begin() {
+ 
+ bool isReady() { return s_ready; }
+ 
++int storedSchema() { return s_stored_schema; }
++int migratedFrom() { return s_migrated_from; }
++
+ // ---- pattern_key (string) ----------------------------------------------
+ 
+ bool setPatternKey(const char* key) {
+@@ -336,55 +395,6 @@ bool getSweep(uint16_t* low_rpm, uint16_t* high_rpm, uint8_t* mode,
+     return e1 == ESP_OK && e2 == ESP_OK && e3 == ESP_OK && e4 == ESP_OK;
+ }
+ 
+-// ---- Compression --------------------------------------------------------
+-//
+-// Note (M4 forward-compat): the AVR `compressionDynamic < 655U` overflow
+-// guard from References/ardustim.ino:372 is enforced at runtime by the
+-// compression task in SweepCompression.cpp — NvsStore just stores the
+-// `dynamic` bool here. Preserved for parity per implementation_plan.md §8
+-// risk #5.
+-
+-bool setCompression(bool enabled, uint8_t cyl, uint16_t rpm_thresh,
+-                    uint8_t peak, bool dynamic) {
+-    nvs_handle_t h;
+-    if (!openRw(&h)) return false;
+-    esp_err_t e1 = nvs_set_u8 (h, kKeyCompEnabled,   enabled ? 1 : 0);
+-    esp_err_t e2 = nvs_set_u8 (h, kKeyCompCyl,       cyl);
+-    esp_err_t e3 = nvs_set_u16(h, kKeyCompRpmThresh, rpm_thresh);
+-    esp_err_t e4 = nvs_set_u8 (h, kKeyCompPeak,      peak);
+-    esp_err_t e5 = nvs_set_u8 (h, kKeyCompDynamic,   dynamic ? 1 : 0);
+-    if (e1 != ESP_OK || e2 != ESP_OK || e3 != ESP_OK || e4 != ESP_OK || e5 != ESP_OK) {
+-        Serial.printf("[NVS] setCompression partial fail: 0x%x 0x%x 0x%x 0x%x 0x%x\n",
+-                      (unsigned)e1, (unsigned)e2, (unsigned)e3,
+-                      (unsigned)e4, (unsigned)e5);
+-        nvs_close(h);
+-        return false;
+-    }
+-    return commitAndClose(h, "comp_*");
+-}
+-
+-bool getCompression(bool* enabled, uint8_t* cyl, uint16_t* rpm_thresh,
+-                    uint8_t* peak, bool* dynamic) {
+-    if (!enabled || !cyl || !rpm_thresh || !peak || !dynamic) return false;
+-    nvs_handle_t h;
+-    if (!openRo(&h)) return false;
+-    uint8_t en = 0;
+-    uint8_t dy = 0;
+-    esp_err_t e1 = nvs_get_u8 (h, kKeyCompEnabled,   &en);
+-    esp_err_t e2 = nvs_get_u8 (h, kKeyCompCyl,       cyl);
+-    esp_err_t e3 = nvs_get_u16(h, kKeyCompRpmThresh, rpm_thresh);
+-    esp_err_t e4 = nvs_get_u8 (h, kKeyCompPeak,      peak);
+-    esp_err_t e5 = nvs_get_u8 (h, kKeyCompDynamic,   &dy);
+-    nvs_close(h);
+-    if (e1 != ESP_OK || e2 != ESP_OK || e3 != ESP_OK ||
+-        e4 != ESP_OK || e5 != ESP_OK) {
+-        return false;
+-    }
+-    *enabled = (en != 0);
+-    *dynamic = (dy != 0);
+-    return true;
+-}
+-
+ // ---- Bulk helpers -------------------------------------------------------
+ 
+ void loadAllToGlobals() {
+@@ -419,31 +429,10 @@ void loadAllToGlobals() {
+         g_sweep_interval_us = DEFAULT_SWEEP_INTERVAL_US;
+     }
+ 
+-    bool     c_en = false, c_dyn = false;
+-    uint8_t  c_cyl = 0, c_peak = 0;
+-    uint16_t c_th = 0;
+-    if (getCompression(&c_en, &c_cyl, &c_th, &c_peak, &c_dyn)) {
+-        g_comp_enabled    = c_en;
+-        g_comp_cyl        = c_cyl;
+-        g_comp_rpm_thresh = c_th;
+-        g_comp_peak       = c_peak;
+-        g_comp_dynamic    = c_dyn;
+-    } else {
+-        g_comp_enabled    = DEFAULT_COMP_ENABLED;
+-        g_comp_cyl        = DEFAULT_COMP_CYL;
+-        g_comp_rpm_thresh = DEFAULT_COMP_RPM_THRESH;
+-        g_comp_peak       = DEFAULT_COMP_PEAK;
+-        g_comp_dynamic    = DEFAULT_COMP_DYNAMIC;
+-    }
+-
+-    Serial.printf("[NVS] loaded: key='%s' rpm=%u inv=0x%02x sweep=(%u,%u,m=%u,%u) "
+-                  "comp=(en=%d cyl=%u th=%u pk=%u dyn=%d)\n",
++    Serial.printf("[NVS] loaded: key='%s' rpm=%u inv=0x%02x sweep=(%u,%u,m=%u,%u)\n",
+                   g_pattern_key, (unsigned)g_rpm, (unsigned)g_invert_mask,
+                   (unsigned)g_sweep_low_rpm, (unsigned)g_sweep_high_rpm,
+-                  (unsigned)g_sweep_mode, (unsigned)g_sweep_interval_us,
+-                  (int)g_comp_enabled, (unsigned)g_comp_cyl,
+-                  (unsigned)g_comp_rpm_thresh, (unsigned)g_comp_peak,
+-                  (int)g_comp_dynamic);
++                  (unsigned)g_sweep_mode, (unsigned)g_sweep_interval_us);
+ }
+ 
+ void saveAllFromGlobals() {
+@@ -452,8 +441,6 @@ void saveAllFromGlobals() {
+     setInvertMask(g_invert_mask);
+     setSweep(g_sweep_low_rpm, g_sweep_high_rpm, g_sweep_mode,
+              g_sweep_interval_us);
+-    setCompression(g_comp_enabled, g_comp_cyl, g_comp_rpm_thresh,
+-                   g_comp_peak, g_comp_dynamic);
+ }
+ 
+ }  // namespace NvsStore
+diff --git a/lib/sweep_compression/NvsStore.h b/lib/sweep_compression/NvsStore.h
+index a0a5806..6119e04 100644
+--- a/lib/sweep_compression/NvsStore.h
++++ b/lib/sweep_compression/NvsStore.h
+@@ -1,14 +1,16 @@
+ // lib/sweep_compression/NvsStore.h
+ //
+-// M3.5 (Agent C, sweep-store): NVS schema v1 — `siggen` namespace.
++// M3.5 (Agent C, sweep-store): NVS schema v3 — `siggen` namespace. Version,
++// key names and the migration steps live in NvsSchema.h (cycle 14).
+ //
+ // Persistent configuration for the signal generator. Loaded on boot,
+ // rewritten on every "apply" event. Implements the persistence half of
+ // §3.6 / §6 Agent C standing orders in
+ // _Plans-and-Records/implementation_plan.md:
+ //
+-//   * Schema is versioned via `schema_version` (uint8). Mismatches default
+-//     to factory settings and NEVER block boot.
++//   * Schema is versioned via `schema_ver` (u8). begin() settles it at every
++//     boot with nvs_schema::settle() (stamp, migrate, or leave a newer or
++//     unreadable version untouched) and NEVER blocks boot.
+ //   * Setters commit immediately; getters return false when the key is
+ //     missing so the caller can substitute a sane default.
+ //   * Available on both `esp32-s3-n4r8` and `esp32-wroom32d` envs — NVS is
+@@ -16,15 +18,10 @@
+ //
+ // Globals (declared `extern` here, defined in NvsStore.cpp): these are the
+ // single canonical mirror of NVS state that the rest of the firmware
+-// (main.cpp, managerTask, UI, sweep_compression task) reads. After
++// (main.cpp, managerTask, UI, sweep task) reads. After
+ // `NvsStore::loadAllToGlobals()` they hold either the persisted values or
+ // the factory defaults.
+ //
+-// Note (M4 forward-compat): the AVR `compressionDynamic < 655U` overflow
+-// guard from References/ardustim.ino:372 is documented in compressionSet()
+-// in SweepCompression.cpp — NvsStore just stores the `dynamic` bool, it
+-// does not gate on it.
+-//
+ // Owner: Agent C (sweep-store). Consumed by Agent E in src/main.cpp.
+ 
+ #pragma once
+@@ -32,11 +29,13 @@
+ #include <stddef.h>
+ #include <stdint.h>
+ 
++#include "NvsSchema.h"
++
+ namespace NvsStore {
+ 
+-// Bump when keys are added/removed/retyped so older firmware on flash
+-// migrates cleanly (or factory-resets, never blocks boot).
+-static constexpr uint8_t SCHEMA_VERSION = 1;
++// Adding a key needs no version change; removing or retyping one does (and
++// a migration step in NvsSchema.h).
++static constexpr uint8_t SCHEMA_VERSION = nvs_schema::kVersion;
+ 
+ // Factory defaults — used when NVS is empty / mismatched. Kept inline here
+ // so the values are visible at the API surface (no hunting through .cpp).
+@@ -49,12 +48,6 @@ static constexpr uint16_t DEFAULT_SWEEP_HIGH_RPM    = 5000;
+ static constexpr uint8_t  DEFAULT_SWEEP_MODE        = 0;       // SWEEP_OFF
+ static constexpr uint32_t DEFAULT_SWEEP_INTERVAL_US = 1000;
+ 
+-static constexpr bool     DEFAULT_COMP_ENABLED    = false;
+-static constexpr uint8_t  DEFAULT_COMP_CYL        = 4;
+-static constexpr uint16_t DEFAULT_COMP_RPM_THRESH = 655;       // matches AVR guard
+-static constexpr uint8_t  DEFAULT_COMP_PEAK       = 100;       // Ardu-Stim default amplitude
+-static constexpr bool     DEFAULT_COMP_DYNAMIC    = false;
+-
+ // Max pattern_key length (matches PatternRef.name_key budget — Agent B's
+ // generator keeps keys well under 64 bytes).
+ static constexpr size_t PATTERN_KEY_BUFLEN = 64;
+@@ -69,6 +62,12 @@ bool begin();
+ // True after a successful begin().
+ bool isReady();
+ 
++// `schema_ver` and `mig_from` as read back from the store after begin()'s
++// migration step; -1 when the key is absent or could not be read (so 0 is a
++// stored 0, never "absent"). Valid after begin(); unchanged until next boot.
++int storedSchema();
++int migratedFrom();
++
+ // ---- Pattern selection (string key) -------------------------------------
+ 
+ bool setPatternKey(const char* key);
+@@ -115,13 +114,6 @@ bool setSweep(uint16_t low_rpm, uint16_t high_rpm, uint8_t mode,
+ bool getSweep(uint16_t* low_rpm, uint16_t* high_rpm, uint8_t* mode,
+               uint32_t* interval_us);
+ 
+-// ---- Compression config -------------------------------------------------
+-
+-bool setCompression(bool enabled, uint8_t cyl, uint16_t rpm_thresh,
+-                    uint8_t peak, bool dynamic);
+-bool getCompression(bool* enabled, uint8_t* cyl, uint16_t* rpm_thresh,
+-                    uint8_t* peak, bool* dynamic);
+-
+ // ---- Bulk helpers -------------------------------------------------------
+ 
+ // Populate the `g_*` globals below from NVS. Missing keys silently fall
+@@ -145,7 +137,7 @@ void saveAllFromGlobals();
+ //
+ // Defined in NvsStore.cpp. After NvsStore::begin() + loadAllToGlobals(),
+ // these hold the live configuration. main.cpp, managerTask and the
+-// sweep/compression task all read from these.
++// sweep task all read from these.
+ 
+ extern char     g_pattern_key[NvsStore::PATTERN_KEY_BUFLEN];
+ extern uint32_t g_rpm;
+@@ -155,9 +147,3 @@ extern uint16_t g_sweep_low_rpm;
+ extern uint16_t g_sweep_high_rpm;
+ extern uint8_t  g_sweep_mode;
+ extern uint32_t g_sweep_interval_us;
+-
+-extern bool     g_comp_enabled;
+-extern uint8_t  g_comp_cyl;
+-extern uint16_t g_comp_rpm_thresh;
+-extern uint8_t  g_comp_peak;
+-extern bool     g_comp_dynamic;
+diff --git a/lib/sweep_compression/SweepCompression.cpp b/lib/sweep_compression/SweepCompression.cpp
+index aa6235f..d1dee59 100644
+--- a/lib/sweep_compression/SweepCompression.cpp
++++ b/lib/sweep_compression/SweepCompression.cpp
+@@ -1,26 +1,18 @@
+ // lib/sweep_compression/SweepCompression.cpp
+ //
+-// M4.1 + M4.2 + M4.3 + M4.4 implementation. See SweepCompression.h for the
+-// public contract and implementation_plan.md §3.6 / §M4 / §6 (Agent C) for
+-// the design intent.
++// M4.1 implementation. See SweepCompression.h for the public contract and
++// implementation_plan.md §3.6 / §M4 / §6 (Agent C) for the design intent.
+ //
+-// Single FreeRTOS task on Core 1, priority 2 (one below the manager task
+-// at priority 3 — see src/main.cpp xTaskCreatePinnedToCore call). The task
+-// interleaves sweep stepping and compression modulation; both run cheaply
+-// (single LUT read + a few multiplies) so keeping them in one task avoids
+-// any cross-task synchronization for the "base RPM" that compression rides
+-// on top of.
++// Single FreeRTOS task "sweepTask" on Core 1, priority 2 (one below the
++// manager task at priority 3 — see src/main.cpp xTaskCreatePinnedToCore
++// call). The compression phase that shared this task was removed in cycle 14.
+ //
+ // Hard-rule compliance (per §6 Agent C):
+ //   * Task priority 2, pinned to Core 1.
+-//   * Sweep + compression call gen->setRpm() only — never apply() — so the
+-//     backend never rebuilds buffers in this hot path.
+-//   * AVR `base_rpm < 655U` dynamic-compression overflow guard preserved
+-//     verbatim for behavioral parity (see calculateCompressionModifier
+-//     below, comment cites References/ardustim.ino:372).
++//   * Sweep calls gen->setRpm() only — never apply() — so the backend never
++//     rebuilds buffers in this hot path.
+ 
+ #include "SweepCompression.h"
+-#include "CompressionTables.h"
+ 
+ #include <math.h>          // powf for SWEEP_LOG
+ #include <stdint.h>
+@@ -32,7 +24,7 @@
+ #include "freertos/task.h"
+ #include "freertos/semphr.h"
+ 
+-#include "CkpGenerator.h"  // IGenerator (with getCycleStartUs/getCycleDurationUs)
++#include "CkpGenerator.h"  // IGenerator
+ #include "esp_timer.h"     // esp_timer_get_time
+ 
+ // ---------------------------------------------------------------------------
+@@ -41,10 +33,10 @@
+ 
+ namespace {
+ 
+-// Generator handle stashed by sweepCompressionInit().
++// Generator handle stashed by sweepInit().
+ IGenerator* s_gen = nullptr;
+ 
+-// Active configs (double-checked via mutex on writes; reads under mutex).
++// Active sweep config (writes and reads under s_cfg_mux).
+ SweepConfig s_sweep_cfg = {
+     /*low_rpm*/      500,
+     /*high_rpm*/     5000,
+@@ -54,19 +46,9 @@ SweepConfig s_sweep_cfg = {
+     /*waypoint_count*/0,
+ };
+ 
+-CompressionConfig s_comp_cfg = {
+-    /*enabled*/         false,
+-    /*cyl*/             4,
+-    /*rpm_thresh*/      655,
+-    /*peak*/            100,
+-    /*dynamic*/         false,
+-    /*offset_deg*/      0,
+-    /*custom_curve_256*/nullptr,
+-};
+-
+-// Sweep working state. `s_base_rpm` is the "swept" RPM before compression
+-// modulation; `s_current_rpm` is the actual value last fed to setRpm()
+-// (post-compression). Both are uint32_t volatile for cheap aligned reads.
++// Sweep working state. `s_base_rpm` is the swept RPM; `s_current_rpm` is the
++// value last accepted by setRpm(). Both are uint32_t volatile for cheap
++// aligned reads.
+ volatile uint32_t s_base_rpm    = 1000;
+ volatile uint32_t s_current_rpm = 1000;
+ 
+@@ -94,140 +76,6 @@ inline void cfgUnlock() { if (s_cfg_mux) xSemaphoreGive(s_cfg_mux); }
+ 
+ inline uint32_t nowUs() { return (uint32_t)esp_timer_get_time(); }
+ 
+-// ---------------------------------------------------------------------------
+-// Crank-angle math — port of References/ardustim.ino:377-389.
+-//
+-// AVR version doubles cycleTime for 720° patterns because cycleDuration
+-// reflects one revolution. Our TableCkpGenerator publishes cycleDuration
+-// over the *full pattern* (one 720° wrap), so we use 720° as the modulus
+-// directly when the pattern is 4-stroke. Callers that don't know the
+-// degree count (the dispatcher below) work in a 0..360 angle space and
+-// fold 4-stroke patterns to a half-cycle, which matches the AVR behavior
+-// for the 4cyl/6cyl/8cyl branches that mod-down to 180/120/90.
+-// ---------------------------------------------------------------------------
+-
+-// Returns crank angle in 0..359 degrees (with offset folded in). Returns
+-// UINT16_MAX if the cycle timing is not yet published (cycleDuration == 0),
+-// signalling "no signal — skip compression".
+-uint16_t currentCrankAngle(uint16_t offset_deg) {
+-    if (!s_gen) return 0xFFFFu;
+-    const uint32_t cycle_dur = s_gen->getCycleDurationUs();
+-    if (cycle_dur == 0) return 0xFFFFu;
+-
+-    const uint32_t cycle_start = s_gen->getCycleStartUs();
+-    uint32_t cycle_time = nowUs() - cycle_start;
+-    // Clamp against rollover during the rare instant when the ISR is
+-    // mid-update of (cycle_start, cycle_duration).
+-    if (cycle_time > cycle_dur) cycle_time = cycle_dur;
+-
+-    uint16_t angle = (uint16_t)((cycle_time * 360UL) / cycle_dur);
+-    angle += offset_deg;
+-    while (angle >= 360) angle -= 360;
+-    return angle;
+-}
+-
+-// ---------------------------------------------------------------------------
+-// Compression modifier — port of References/ardustim.ino:333-389.
+-//
+-// Returns a positive delta to subtract from base_rpm. Honors:
+-//   * `enabled` — global on/off.
+-//   * `rpm_thresh` — disables when base_rpm > rpm_thresh (matches
+-//     `currentStatus.base_rpm > config.compressionRPM` in AVR:335).
+-//   * `cyl` — selects sin LUT (1→180, 2→180/2-mapped, 3→120, 4+→90).
+-//     Even cyl counts collapse to the 90° table (matches AVR
+-//     COMPRESSION_TYPE_8CYL_4STROKE / default).
+-//   * `peak` — replaces the hardcoded amplitude of 100 (M4.4).
+-//   * `custom_curve_256` — when non-null, overrides the sin LUT with a
+-//     user-provided 256-entry curve indexed 0..255 across one crank cycle.
+-//   * `dynamic` — when set AND base_rpm < 655U (AVR overflow guard, see
+-//     References/ardustim.ino:372 — preserved per §8 risk #5), scale the
+-//     modifier amplitude by (base_rpm / rpm_thresh).
+-// ---------------------------------------------------------------------------
+-
+-uint16_t calculateCompressionModifier(uint32_t base_rpm,
+-                                      const CompressionConfig& comp) {
+-    if (!comp.enabled) return 0;
+-    if (base_rpm > comp.rpm_thresh) return 0;
+-
+-    const uint16_t angle = currentCrankAngle(comp.offset_deg);
+-    if (angle == 0xFFFFu) return 0;   // no cycle timing published yet
+-
+-    uint16_t modifier = 0;
+-
+-    if (comp.custom_curve_256 != nullptr) {
+-        // Custom 256-entry curve mapped across 0..359 degrees.
+-        // idx = (angle * 256) / 360, max 255.
+-        const uint16_t idx = (uint16_t)((uint32_t)angle * 256U / 360U);
+-        const uint8_t  v   = comp.custom_curve_256[idx > 255 ? 255 : idx];
+-        modifier = v;
+-    } else {
+-        // Sin-LUT dispatch — chooses table by cylinder count (M4.4).
+-        // 1-cyl / 2-cyl: a single combustion event per 720° = use the
+-        // 180°-cycle table folded over the (0..359) angle window. For
+-        // 1-cyl we sample once per rev (mod 360→/2); for 2-cyl we mod
+-        // 180 (matches AVR COMPRESSION_TYPE_2CYL_4STROKE: modAngle =
+-        // crankAngle / 2 on a 720° base, equivalent to crankAngle/2 on
+-        // a 360° base when the table is doubled).
+-        switch (comp.cyl) {
+-            case 1: {
+-                // 1-cyl: one full sin per 360° → angle/2 indexes the 180-table.
+-                const uint16_t i = (uint16_t)(angle / 2);
+-                modifier = SweepCompressionTables::sin_100_180[i % 180];
+-                break;
+-            }
+-            case 2: {
+-                // 2-cyl: matches AVR COMPRESSION_TYPE_2CYL_4STROKE
+-                // (modAngle = crankAngle / 2 over the 720° AVR scale).
+-                // On a 360° crank the equivalent map is angle / 2.
+-                const uint16_t i = (uint16_t)(angle / 2);
+-                modifier = SweepCompressionTables::sin_100_180[i % 180];
+-                break;
+-            }
+-            case 3: {
+-                // 3-cyl: one combustion per 120° crank rotation.
+-                const uint16_t i = (uint16_t)(angle % 120);
+-                modifier = SweepCompressionTables::sin_100_120[i];
+-                break;
+-            }
+-            case 4:
+-            default: {
+-                // 4-cyl and even-cyl default: AVR maps to sin_100_90
+-                // for 8cyl (90°/comp) and sin_100_180 for 4cyl (180°/comp).
+-                // The reference 4cyl branch (ardustim.ino:348-351) uses
+-                // sin_100_180 with crankAngle % 180. We honor that for 4
+-                // and fall through to 90° table for 6-and-higher even.
+-                if (comp.cyl <= 4) {
+-                    const uint16_t i = (uint16_t)(angle % 180);
+-                    modifier = SweepCompressionTables::sin_100_180[i];
+-                } else {
+-                    const uint16_t i = (uint16_t)(angle % 90);
+-                    modifier = SweepCompressionTables::sin_100_90[i];
+-                }
+-                break;
+-            }
+-        }
+-    }
+-
+-    // M4.4: scale by `peak` (0..100) — replaces hardcoded amplitude.
+-    if (comp.peak != 100 && comp.peak <= 100) {
+-        modifier = (uint16_t)(((uint32_t)modifier * comp.peak) / 100U);
+-    }
+-
+-    // AVR dynamic-compression scaler (References/ardustim.ino:372):
+-    //   if(config.compressionDynamic && (currentStatus.base_rpm < 655U)) {
+-    //     compressionModifier = (compressionModifier * currentStatus.base_rpm)
+-    //                           / config.compressionRPM;
+-    //   }
+-    // The `< 655U` clause is an AVR overflow guard (uint16 * uint16
+-    // promotion ceiling). ESP32 doesn't need it but we preserve the gate
+-    // for behavioral parity — per §8 risk #5 and §6 Agent C hard rules.
+-    if (comp.dynamic && base_rpm < 655U && comp.rpm_thresh > 0) {
+-        modifier = (uint16_t)(((uint32_t)modifier * base_rpm) / comp.rpm_thresh);
+-    }
+-
+-    return modifier;
+-}
+-
+ // ---------------------------------------------------------------------------
+ // Sweep step — advances `s_base_rpm` per the active SweepConfig.
+ // Returns true if `s_base_rpm` changed and a setRpm() call is warranted.
+@@ -332,31 +180,27 @@ bool sweepStepWaypoint(const SweepConfig& cfg) {
+ // Task body
+ // ---------------------------------------------------------------------------
+ 
+-void sweepCompressionTask(void* /*arg*/) {
++void sweepTask(void* /*arg*/) {
+     // Tick every 1 ms — fast enough to keep the linear sweep responsive
+     // even at interval_us = 1000 (1 step per ms = 60 RPM/s, matching
+-    // the Ardu-Stim default). The compression LUT is cheap so we re-run
+-    // it every tick.
++    // the Ardu-Stim default).
+     const TickType_t tick_period = pdMS_TO_TICKS(1);
+     TickType_t last_wake = xTaskGetTickCount();
+ 
+     for (;;) {
+         vTaskDelayUntil(&last_wake, tick_period);
+ 
+-        SweepConfig       sweep;
+-        CompressionConfig comp;
++        SweepConfig sweep;
+         cfgLock();
+         sweep = s_sweep_cfg;
+-        comp  = s_comp_cfg;
+         cfgUnlock();
+ 
+         if (!s_gen) continue;
+-        if (sweep.mode == SWEEP_OFF && !comp.enabled) {
++        if (sweep.mode == SWEEP_OFF) {
+             // Idle — nothing to feed to the generator.
+             continue;
+         }
+ 
+-        // --- Sweep phase ---
+         bool base_changed = false;
+         switch (sweep.mode) {
+             case SWEEP_LINEAR:   base_changed = sweepStepLinear(sweep); break;
+@@ -366,27 +210,16 @@ void sweepCompressionTask(void* /*arg*/) {
+             default: break;
+         }
+ 
+-        // --- Compression phase ---
+-        // Mirrors References/ardustim.ino:325-330:
+-        //   currentStatus.base_rpm = tmp_rpm;
+-        //   compressionModifier = calculateCompressionModifier();
+-        //   if(compressionModifier >= base_rpm) { compressionModifier = 0; }
+-        //   setRPM(base_rpm - compressionModifier);
+-        const uint32_t base = s_base_rpm;
+-        uint16_t mod = comp.enabled
+-                            ? calculateCompressionModifier(base, comp)
+-                            : 0;
+-        if (mod >= base) mod = 0;
+-        const uint32_t target = base - mod;
++        const uint32_t target = s_base_rpm;
+ 
+         // Only push to the generator when something changed — avoids
+         // flooding the gptimer reprogram path. setRpm() is the fast path
+         // (no buffer rebuild — per §6 Agent C hard rules).
+-        if (target != s_current_rpm || base_changed || comp.enabled) {
+-            if (target >= 10) {
+-                s_gen->setRpm(target);
+-                s_current_rpm = target;
+-            }
++        // s_current_rpm follows only an accepted request: a rejected step
++        // (e.g. a period below the generator's minimum) is retried at the
++        // next tick and sweepCurrentRpm() keeps the RPM really on the output.
++        if ((target != s_current_rpm || base_changed) && target >= 10) {
++            if (s_gen->setRpm(target)) s_current_rpm = target;
+         }
+     }
+ }
+@@ -397,7 +230,7 @@ void sweepCompressionTask(void* /*arg*/) {
+ // Public API
+ // ---------------------------------------------------------------------------
+ 
+-bool sweepCompressionInit(IGenerator* gen) {
++bool sweepInit(IGenerator* gen) {
+     if (gen == nullptr) return false;
+     s_gen = gen;
+ 
+@@ -414,8 +247,8 @@ bool sweepCompressionInit(IGenerator* gen) {
+     // src/main.cpp xTaskCreatePinnedToCore(... "managerTask" ..., 3 ..., 1)).
+     // Pinned to Core 1 to keep the LVGL renderer on Core 0 undisturbed.
+     const BaseType_t ok = xTaskCreatePinnedToCore(
+-        sweepCompressionTask,
+-        "sweepCompTask",
++        sweepTask,
++        "sweepTask",
+         4096,
+         nullptr,
+         /*priority=*/ 2,
+@@ -451,12 +284,6 @@ void sweepSet(const SweepConfig& cfg) {
+     cfgUnlock();
+ }
+ 
+-void compressionSet(const CompressionConfig& cfg) {
+-    cfgLock();
+-    s_comp_cfg = cfg;
+-    cfgUnlock();
+-}
+-
+ void sweepSetBaseRpm(uint32_t rpm) {
+     // Only honor when SWEEP_OFF — active sweep modes own s_base_rpm.
+     cfgLock();
+diff --git a/lib/sweep_compression/SweepCompression.h b/lib/sweep_compression/SweepCompression.h
+index 6d2d959..4ac6af2 100644
+--- a/lib/sweep_compression/SweepCompression.h
++++ b/lib/sweep_compression/SweepCompression.h
+@@ -1,11 +1,12 @@
+ // lib/sweep_compression/SweepCompression.h
+ //
+-// Sweep + compression simulation task.
++// Sweep task: steps the generator RPM between two limits (LINEAR, LOG,
++// WAYPOINT) or leaves it alone (OFF).
+ //
+-// Implements §3.6 of _Plans-and-Records/implementation_plan.md. Scaffolded at
+-// M0.3 (interface freeze) — body lands at M4.1–M4.4. Compression behavior
+-// targets bit-equivalence with References/ardustim.ino:302-389 including the
+-// AVR `base_rpm < 655U` overflow-guard gate (preserved for parity, per §8 #5).
++// Implements §3.6 of _Plans-and-Records/implementation_plan.md. The LINEAR
++// step is a port of References/ardustim.ino:302-318.
++// Compression simulation was removed from this task in cycle 14; the
++// directory and file names are kept until Phase 1 splits them.
+ //
+ // Owner: Agent C (sweep-store).
+ 
+@@ -37,36 +38,26 @@ struct SweepConfig {
+     uint8_t         waypoint_count;    // number of (rpm, dwell_ms) pairs
+ };
+ 
+-struct CompressionConfig {
+-    bool            enabled;
+-    uint8_t         cyl;               // 1, 2, 3, 4 stroke profile selector
+-    uint16_t        rpm_thresh;        // compression effect cuts out above this RPM
+-    uint8_t         peak;              // peak modifier amplitude (Ardu-Stim default: 100)
+-    bool            dynamic;           // dynamic compression mode (uses 655U guard)
+-    uint16_t        offset_deg;        // phase offset in crank degrees
+-    const uint8_t*  custom_curve_256;  // optional user-supplied 256-entry curve (replaces sin LUT)
+-};
+-
+-// One-shot init: spins up the FreeRTOS task at priority 2 on Core 1 (per §6
+-// Agent C hard rules) and stashes the generator pointer for setRpm() calls.
+-// Safe to call before scheduler start; returns false on alloc failure.
+-bool      sweepCompressionInit(IGenerator* gen);
++// One-shot init: spins up the FreeRTOS task "sweepTask" at priority 2 on
++// Core 1 (per §6 Agent C hard rules) and stashes the generator pointer for
++// setRpm() calls. Safe to call before scheduler start; returns false on
++// alloc failure.
++bool      sweepInit(IGenerator* gen);
+ 
+-// Atomic update of the active sweep / compression configs. Both are
+-// copy-by-value; pointer members (waypoints / custom_curve_256) must outlive
+-// the next call to sweepSet/compressionSet that replaces them.
++// Atomic update of the active sweep config. Copy-by-value; the waypoints
++// pointer must outlive the next sweepSet() call that replaces it.
+ void      sweepSet(const SweepConfig& cfg);
+-void      compressionSet(const CompressionConfig& cfg);
+ 
+-// Tell the sweep/compression task what "base RPM" to ride compression on
+-// top of when SWEEP_OFF is selected. The manager task calls this from its
+-// MSG_SET_RPM handler so the compression simulator can dip below the
+-// user's chosen RPM even with no sweep active. No-op when sweep is in
+-// LINEAR/LOG/WAYPOINT mode — those modes drive s_base_rpm themselves.
++// Tell the sweep task the operator's base RPM while SWEEP_OFF is selected.
++// The manager task calls this from its MSG_SET_RPM handler, so a sweep that
++// is switched on later starts from that RPM (clamped to its limits). No-op
++// when sweep is in LINEAR/LOG/WAYPOINT mode — those modes drive the base RPM
++// themselves.
+ void      sweepSetBaseRpm(uint32_t rpm);
+ 
+-// Current swept RPM — for UI display and the LVGL pending-flag sync. Cheap
+-// 32-bit aligned read on Xtensa, no critical section.
++// RPM last accepted by the generator from the sweep task — for UI display
++// and the LVGL pending-flag sync. Cheap 32-bit aligned read on Xtensa, no
++// critical section.
+ uint32_t  sweepCurrentRpm();
+ 
+ #ifdef __cplusplus
+diff --git a/lib/ui_lvgl/ctrl_msg.h b/lib/ui_lvgl/ctrl_msg.h
+index 23c0021..ae06409 100644
+--- a/lib/ui_lvgl/ctrl_msg.h
++++ b/lib/ui_lvgl/ctrl_msg.h
+@@ -23,7 +23,6 @@ enum MsgType : uint8_t {
+   MSG_LOAD_DSL,
+   MSG_LOAD_TABLE,
+   MSG_SET_SWEEP,
+-  MSG_SET_COMPRESSION,
+   MSG_CAPTURE_START,
+   MSG_CAPTURE_STOP,
+   MSG_SAVE_USER
+@@ -43,14 +42,7 @@ union MsgPayload {
+     uint8_t  mode;
+     uint32_t interval_us;
+   } sweep;
+-  struct {
+-    bool     enabled;
+-    uint8_t  cyl;
+-    uint16_t rpm_thresh;
+-    uint8_t  peak;
+-    bool     dynamic;
+-  } comp;
+-  
++
+   // MSG_SAVE_USER: carries both the target user-pattern key AND the DSL
+   // source string. Both pointers are heap-allocated by the sender and the
+   // manager task is responsible for free()'ing them after consuming.
+diff --git a/lib/ui_lvgl/serial_cli.cpp b/lib/ui_lvgl/serial_cli.cpp
+index 702abd8..4fc21d1 100644
+--- a/lib/ui_lvgl/serial_cli.cpp
++++ b/lib/ui_lvgl/serial_cli.cpp
+@@ -51,18 +51,6 @@ static inline bool enqSweep(uint16_t lo, uint16_t hi, uint8_t mode, uint32_t iv)
+   return xQueueSend(gCtrlQ, &m, 0) == pdTRUE;
+ }
+ 
+-static inline bool enqComp(bool on, uint8_t cyl, uint16_t thr, uint8_t peak, bool dyn) {
+-  if (!gCtrlQ) return false;
+-  CtrlMsg m{};
+-  m.type = MSG_SET_COMPRESSION;
+-  m.payload.comp.enabled    = on;
+-  m.payload.comp.cyl        = cyl;
+-  m.payload.comp.rpm_thresh = thr;
+-  m.payload.comp.peak       = peak;
+-  m.payload.comp.dynamic    = dyn;
+-  return xQueueSend(gCtrlQ, &m, 0) == pdTRUE;
+-}
+-
+ // --- Legacy state mirror -----------------------------------------------
+ //
+ // References/comms.cpp uses a global `config` blob; for ESP32 we track
+@@ -224,15 +212,7 @@ static void dispatch_text(const char* line) {
+     return;
+   }
+   if (strcmp(cmd, "COMP") == 0) {
+-    char on_off[8] = {0};
+-    unsigned cyl = 0, thr = 0, peak = 0, dyn = 0;
+-    if (sscanf(args, "%7s %u %u %u %u", on_off, &cyl, &thr, &peak, &dyn) != 5) {
+-      Serial.println("ERR usage: COMP <on|off> <cyl> <thresh> <peak> <dyn>");
+-      return;
+-    }
+-    const bool on = (strcasecmp(on_off, "on") == 0) || on_off[0] == '1';
+-    enqComp(on, (uint8_t)cyl, (uint16_t)thr, (uint8_t)peak, dyn != 0);
+-    Serial.println("OK");
++    Serial.println("ERR COMP removed");
+     return;
+   }
+   if (strcmp(cmd, "RPM") == 0) {
+diff --git a/lib/ui_lvgl/serial_cli.h b/lib/ui_lvgl/serial_cli.h
+index 638f5fa..cc1b096 100644
+--- a/lib/ui_lvgl/serial_cli.h
++++ b/lib/ui_lvgl/serial_cli.h
+@@ -9,7 +9,7 @@
+ //       LIST, SELECT <key>, COMPILE <dsl...>, SAVE user/<name>,
+ //       LOAD user/<name>, DELETE user/<name>, CAPTURE START|STOP,
+ //       SWEEP <low> <high> <mode> <interval_us>,
+-//       COMP <on|off> <cyl> <thresh> <peak> <dyn>.
++//       COMP — removed in cycle 14; answers an error.
+ //
+ // Both modes are non-blocking — serialCliPoll() consumes whatever bytes
+ // are immediately available and processes complete commands when it has
+diff --git a/lib/ui_lvgl/ui_lvgl.cpp b/lib/ui_lvgl/ui_lvgl.cpp
+index 00f64e2..d2d64ef 100644
+--- a/lib/ui_lvgl/ui_lvgl.cpp
++++ b/lib/ui_lvgl/ui_lvgl.cpp
+@@ -1,8 +1,8 @@
+ // LVGL v9 UI + display/touch port for JC4827W543 (ESP32-S3)
+ //
+ // Phase 4..7 / 9 (Agent E): adds channel-state LEDs (M2.3), the full
+-// 64-pattern scrollable dropdown with search (M3.4), Sweep / Compression
+-// tabs (M4.5), DSL editor modal (M5.7), Capture page (M6), and the 3-lane
++// 64-pattern scrollable dropdown with search (M3.4), Sweep
++// tab (M4.5), DSL editor modal (M5.7), Capture page (M6), and the 3-lane
+ // waveform canvas (M7). All cross-core updates continue to use the
+ // existing pending-flag pattern (s_ui_mux) — no new sync mechanism.
+ //
+@@ -137,7 +137,7 @@ static char s_pattern_filter[32] = {0};
+ // lv_layer_top() the first time a textarea is focused (see ui_get_keyboard).
+ static lv_obj_t* kb_filter = nullptr;
+ 
+-// M4.5: Sweep + compression pages (full-screen overlays).
++// M4.5: Sweep page (full-screen overlay).
+ static lv_obj_t* overlay_sweep = nullptr;
+ static lv_obj_t* spin_sweep_low = nullptr;
+ static lv_obj_t* spin_sweep_high = nullptr;
+@@ -147,15 +147,6 @@ static lv_obj_t* lbl_sweep_live = nullptr;
+ static lv_timer_t* tmr_sweep_live = nullptr;
+ static lv_obj_t* arc_sweep_live = nullptr;   // page-local live RPM arc (Decision 14)
+ 
+-static lv_obj_t* overlay_comp = nullptr;
+-static lv_obj_t* sw_comp_en   = nullptr;
+-static lv_obj_t* spin_comp_cyl = nullptr;
+-static lv_obj_t* spin_comp_thr = nullptr;
+-static lv_obj_t* spin_comp_peak = nullptr;
+-static lv_obj_t* sw_comp_dyn   = nullptr;
+-static lv_obj_t* arc_comp_live = nullptr;    // page-local live RPM arc
+-static lv_timer_t* tmr_comp_live = nullptr;  // Comp page lazy 100ms arc timer
+-
+ // Page-local live RPM arc for WAVE (Decision 14). DSL arc/timer
+ // removed (E2-6/D12): the DSL page now has no live arc; the editor textarea
+ // claims the freed width.
+@@ -165,21 +156,12 @@ static lv_timer_t* tmr_wave_live = nullptr;
+ // ON/OFF status pills below each page arc (D7). Created in open_*_panel,
+ // nulled in close_*_panel; driven from each 100ms tick + START/STOP handlers.
+ static lv_obj_t* lbl_sweep_status  = nullptr;
+-static lv_obj_t* lbl_comp_status   = nullptr;
+ 
+ // Sweep arc center value + direction glyph (D17). Updated each tick from
+ // sweepCurrentRpm(); the glyph compares against the previous tick's RPM.
+ static lv_obj_t* lbl_sweep_arc_val = nullptr;
+ static lv_obj_t* lbl_sweep_arc_dir = nullptr;
+ static uint32_t  s_sweep_prev_rpm  = 0;
+-// Comp arc center value (D17).
+-static lv_obj_t* lbl_comp_arc_val  = nullptr;
+-
+-// Comp arc dual-mode edge guard (D5): comp_arc_set_interactive(bool) early-
+-// returns when already in the requested state so repeated STOP taps never
+-// stack event descriptors / grow the 64KB pool. Reset in close_comp_panel.
+-static bool s_comp_arc_interactive = false;
+-
+ // Modal numeric keypad (D8) — replaces spinbox steppers. The map MUST be a
+ // file-scope `static const char* const`: lv_buttonmatrix_set_map STORES the
+ // pointer (does NOT copy), so a stack-local array would dangle -> crash.
+@@ -204,7 +186,7 @@ static struct { lv_obj_t* target; int32_t min, max; char buf[16]; uint8_t len; i
+ // keypad-commit path (close_numeric_keypad) writes the clamped value into
+ // *out and calls the builder hook so the live ledger + Output-Waveform
+ // refresh (lv_spinbox fires no VALUE_CHANGED event in 9.2.2). NULL for the
+-// Sweep/Comp value boxes (those read their spinbox on START).
++// Sweep value boxes (that reads their spinbox on START).
+ struct KpField { int32_t min, max; const char* name; int32_t* out; };
+ // Capacity 48 (Cycle 6.a D5): step-3 worst case = 3 channels ×
+ // (3 fixed boxes + CB_MAX_DYN_ROWS dynamic rows) = 3×(3+12) = 45.
+@@ -315,14 +297,10 @@ static lv_obj_t* make_back_header(lv_obj_t* parent, const char* title, lv_event_
+ static lv_obj_t* make_page_live_arc(lv_obj_t* parent);
+ static void update_live_arc(lv_obj_t* arc);
+ static void on_adv_row_sweep(lv_event_t* e);
+-static void on_adv_row_comp(lv_event_t* e);
+ static void on_adv_row_wave(lv_event_t* e);
+ static void on_sweep_back(lv_event_t* e);
+ static void on_sweep_stop(lv_event_t* e);
+-static void on_comp_back(lv_event_t* e);
+-static void on_comp_stop(lv_event_t* e);
+ static void on_wave_back(lv_event_t* e);
+-static void on_comp_live_tick(lv_timer_t* t);
+ static void on_wave_live_tick(lv_timer_t* t);
+ static void on_arc_changed(lv_event_t* e);
+ static void on_pattern_changed(lv_event_t* e);
+@@ -369,11 +347,6 @@ static void close_sweep_panel(lv_event_t* e);
+ static void on_sweep_apply(lv_event_t* e);
+ static void on_sweep_live_tick(lv_timer_t* t);
+ 
+-static void open_comp_panel(lv_event_t* e);
+-static void close_comp_panel(lv_event_t* e);
+-static void on_comp_apply(lv_event_t* e);
+-static void comp_arc_set_interactive(bool on);
+-
+ static void open_wave_panel(lv_event_t* e);
+ static void close_wave_panel(lv_event_t* e);
+ static void on_wave_tick(lv_timer_t* t);
+@@ -511,7 +484,7 @@ static void init_styles() {
+ }
+ 
+ // Absolute-layout value box (D9/D18): a caption + a tap-to-keypad spinbox,
+-// both DIRECT children of `parent` (no flex row). Used by Sweep/Comp.
++// both DIRECT children of `parent` (no flex row). Used by Sweep.
+ static void make_value_box(lv_obj_t* parent, const char* caption, lv_obj_t** out_spin,
+                            int32_t min, int32_t max, int32_t initial,
+                            int cap_x, int cap_y, int box_x, int box_y, int box_w, int box_h,
+@@ -780,7 +753,6 @@ static void build_advanced_tab(lv_obj_t* page) {
+   // is on the parent content container, not this page.
+ 
+   make_adv_row(page, LV_SYMBOL_REFRESH, "SWEEP",          "RPM ramp generator",        on_adv_row_sweep);
+-  make_adv_row(page, LV_SYMBOL_DOWNLOAD, "COMPRESSION",   "Cylinder compression dips", on_adv_row_comp);
+   make_adv_row(page, LV_SYMBOL_IMAGE,    "WAVEFORM",      "Live 3-lane scope",         on_adv_row_wave);
+ }
+ 
+@@ -837,7 +809,7 @@ static void create_main_screen() {
+ // =====================================================
+ 
+ // Idempotent: stops output without touching s_pending_*. Wired into every
+-// page Back handler and the Sweep/Comp STOP buttons (Decision 3).
++// page Back handler and the Sweep STOP button (Decision 3).
+ static void ui_force_output_off() {
+   if (!s_running) return;
+   s_running = false;
+@@ -855,28 +827,6 @@ static void ui_force_output_on() {
+   if (s_on_run) s_on_run(true);
+ }
+ 
+-// Comp arc dual-mode (D5) — EDGE-TRIGGERED. `on` (stopped) arms the arc for
+-// user RPM drag; `off` (running) makes it a read-only output visual. The
+-// s_comp_arc_interactive guard prevents stacking event descriptors / pool
+-// growth on repeated STOP taps. Reuses on_arc_changed (50ms throttle ->
+-// s_on_rpm). arc_comp_live is non-null only while the Comp page is open.
+-static void comp_arc_set_interactive(bool on) {
+-  if (s_comp_arc_interactive == on) return;
+-  s_comp_arc_interactive = on;
+-  if (!arc_comp_live) return;
+-  if (on) {
+-    lv_obj_add_flag(arc_comp_live, LV_OBJ_FLAG_CLICKABLE);
+-    lv_obj_add_flag(arc_comp_live, LV_OBJ_FLAG_ADV_HITTEST);
+-    lv_obj_add_event_cb(arc_comp_live, on_arc_changed, LV_EVENT_VALUE_CHANGED, NULL);
+-    lv_obj_add_event_cb(arc_comp_live, on_arc_changed, LV_EVENT_RELEASED, NULL);
+-    lv_obj_set_style_arc_opa(arc_comp_live, LV_OPA_COVER, LV_PART_INDICATOR);
+-  } else {
+-    lv_obj_remove_event_cb(arc_comp_live, on_arc_changed);
+-    lv_obj_remove_flag(arc_comp_live, LV_OBJ_FLAG_CLICKABLE);
+-    lv_obj_remove_flag(arc_comp_live, LV_OBJ_FLAG_ADV_HITTEST);
+-  }
+-}
+-
+ // ON/OFF status pill content (D7). Pill chrome (bg/border/font) is set once at
+ // creation; this only flips the text + color + opa. Driven from each page's
+ // 100ms tick (heartbeat) AND immediately in each START/STOP handler.
+@@ -968,18 +918,13 @@ static lv_obj_t* make_page_live_arc(lv_obj_t* parent) {
+ }
+ 
+ // Gate-dim the indicator / show 0 when output is stopped (Decision 14) so a
+-// stopped output never displays a misleading non-zero RPM. D6: the Comp arc is
+-// dual-mode — when STOPPED it owns its (dragged) value, so we hold COVER opa
+-// and do NOT set_value (would erase the drag); all other arcs floor to 100 @
+-// OPA_30. RPM is constrained to the arc range [100,6000] before display.
++// stopped output never displays a misleading non-zero RPM. When stopped the
++// arc floors to 100 @ OPA_30. RPM is constrained to the arc range [100,6000] before display.
+ static void update_live_arc(lv_obj_t* arc) {
+   if (!arc) return;
+   if (s_running) {
+     lv_arc_set_value(arc, (int32_t)constrain(sweepCurrentRpm(), 100u, 6000u));
+     lv_obj_set_style_arc_opa(arc, LV_OPA_COVER, LV_PART_INDICATOR);
+-  } else if (arc == arc_comp_live) {
+-    // Stopped + draggable: preserve the user's dragged value, full opacity.
+-    lv_obj_set_style_arc_opa(arc, LV_OPA_COVER, LV_PART_INDICATOR);
+   } else {
+     lv_arc_set_value(arc, 100);  // floor of range == visually empty
+     lv_obj_set_style_arc_opa(arc, LV_OPA_30, LV_PART_INDICATOR);
+@@ -988,7 +933,6 @@ static void update_live_arc(lv_obj_t* arc) {
+ 
+ // ---- Advanced-row trampolines (route to the existing open_*_panel) ----
+ static void on_adv_row_sweep(lv_event_t* e)  { open_sweep_panel(e); }
+-static void on_adv_row_comp(lv_event_t* e)   { open_comp_panel(e); }
+ static void on_adv_row_wave(lv_event_t* e)   { open_wave_panel(e); }
+ 
+ 
+@@ -1756,7 +1700,7 @@ static void open_numeric_keypad(lv_obj_t* target_spin, const char* field_name, i
+ }
+ 
+ // =====================================================
+-// M4.5 — Sweep + Compression modals
++// M4.5 — Sweep modal
+ // =====================================================
+ 
+ static void close_sweep_panel(lv_event_t* e) {
+@@ -1905,147 +1849,6 @@ static void open_sweep_panel(lv_event_t* e) {
+   tmr_sweep_live = lv_timer_create(on_sweep_live_tick, 100, NULL);
+ }
+ 
+-static void close_comp_panel(lv_event_t* e) {
+-  LV_UNUSED(e);
+-  if (tmr_comp_live) { lv_timer_del(tmr_comp_live); tmr_comp_live = nullptr; }
+-  if (overlay_comp) { lv_obj_del(overlay_comp); overlay_comp = nullptr; }
+-  sw_comp_en = sw_comp_dyn = nullptr;
+-  spin_comp_cyl = spin_comp_thr = spin_comp_peak = nullptr;
+-  arc_comp_live = nullptr;
+-  lbl_comp_status = nullptr;          // E2-5: null the pill pointer
+-  lbl_comp_arc_val = nullptr;
+-  s_comp_arc_interactive = false;     // E2-5: re-arm on next open (D5)
+-}
+-
+-// Back: stop output, tear down (Decisions 3/6b). E2-5: defensively del any
+-// orphaned keypad first.
+-static void on_comp_back(lv_event_t* e) {
+-  LV_UNUSED(e);
+-  if (overlay_keypad) { lv_obj_del(overlay_keypad); overlay_keypad = nullptr; }
+-  ui_force_output_off();
+-  close_comp_panel(nullptr);
+-}
+-
+-// Comp STOP: kill output, re-arm the arc for user drag (D5), refresh the pill.
+-static void on_comp_stop(lv_event_t* e) {
+-  LV_UNUSED(e);
+-  ui_force_output_off();
+-  comp_arc_set_interactive(true);
+-  update_status_pill(lbl_comp_status);
+-}
+-
+-static void on_comp_live_tick(lv_timer_t* t) {
+-  LV_UNUSED(t);
+-  update_live_arc(arc_comp_live);
+-  update_status_pill(lbl_comp_status);
+-  if (lbl_comp_arc_val && arc_comp_live)
+-    lv_label_set_text_fmt(lbl_comp_arc_val, "%ld", (long)lv_arc_get_value(arc_comp_live));
+-}
+-
+-// START (renamed from APPLY): send compression config, start output, make the
+-// arc read-only output visual (D5), refresh the pill; page stays open (D2).
+-static void on_comp_apply(lv_event_t* e) {
+-  LV_UNUSED(e);
+-  if (!sw_comp_en || !sw_comp_dyn || !spin_comp_cyl || !spin_comp_thr || !spin_comp_peak) return;
+-  CtrlMsg m{};
+-  m.type = MSG_SET_COMPRESSION;
+-  m.payload.comp.enabled    = lv_obj_has_state(sw_comp_en, LV_STATE_CHECKED);
+-  m.payload.comp.cyl        = (uint8_t)lv_spinbox_get_value(spin_comp_cyl);
+-  m.payload.comp.rpm_thresh = (uint16_t)lv_spinbox_get_value(spin_comp_thr);
+-  m.payload.comp.peak       = (uint8_t)lv_spinbox_get_value(spin_comp_peak);
+-  m.payload.comp.dynamic    = lv_obj_has_state(sw_comp_dyn, LV_STATE_CHECKED);
+-  if (gCtrlQ) (void)xQueueSend(gCtrlQ, &m, 0);
+-  ui_force_output_on();
+-  comp_arc_set_interactive(false);
+-  update_status_pill(lbl_comp_status);
+-}
+-
+-static void open_comp_panel(lv_event_t* e) {
+-  LV_UNUSED(e);
+-  if (!screen_main || overlay_comp) return;
+-  lv_obj_t* page = make_page_overlay(&overlay_comp, LV_OPA_COVER);
+-  // D18 absolute model: pad_all(page,0); reset keypad-field cursor (D9).
+-  lv_obj_set_style_pad_all(page, 0, 0);
+-  s_kp_field_n = 0;
+-  make_back_header(page, "COMPRESSION", on_comp_back);
+-
+-  // Enabled label (14,57) 74x22 / switch (116,57) 52x22.
+-  lv_obj_t* lblEn = lv_label_create(page);
+-  lv_label_set_text(lblEn, "Enabled");
+-  lv_obj_add_style(lblEn, &style_caption, 0);
+-  lv_obj_set_size(lblEn, 74, 22);
+-  lv_obj_align(lblEn, LV_ALIGN_TOP_LEFT, 14, 57);
+-  sw_comp_en = lv_switch_create(page);
+-  lv_obj_set_size(sw_comp_en, 52, 22);
+-  lv_obj_align(sw_comp_en, LV_ALIGN_TOP_LEFT, 116, 57);
+-  if (g_comp_enabled) lv_obj_add_state(sw_comp_en, LV_STATE_CHECKED);
+-
+-  // Cylinders / RPM Thresh / Peak value boxes (label@14, value@116, 96x22).
+-  make_value_box(page, "Cylinders",  &spin_comp_cyl, 1, 12, g_comp_cyl,
+-                 14, 89, 116, 89, 96, 22);
+-  make_value_box(page, "RPM Thresh", &spin_comp_thr, 100, 6000, g_comp_rpm_thresh,
+-                 14, 121, 116, 121, 96, 22);
+-  make_value_box(page, "Peak",       &spin_comp_peak, 0, 255, g_comp_peak,
+-                 14, 153, 116, 153, 96, 22);
+-
+-  // Dynamic label (14,185) 74x22 / switch (116,185) 52x22.
+-  lv_obj_t* lblDyn = lv_label_create(page);
+-  lv_label_set_text(lblDyn, "Dynamic");
+-  lv_obj_add_style(lblDyn, &style_caption, 0);
+-  lv_obj_set_size(lblDyn, 74, 22);
+-  lv_obj_align(lblDyn, LV_ALIGN_TOP_LEFT, 14, 185);
+-  sw_comp_dyn = lv_switch_create(page);
+-  lv_obj_set_size(sw_comp_dyn, 52, 22);
+-  lv_obj_align(sw_comp_dyn, LV_ALIGN_TOP_LEFT, 116, 185);
+-  if (g_comp_dynamic) lv_obj_add_state(sw_comp_dyn, LV_STATE_CHECKED);
+-
+-  // Live/draggable RPM arc @ TOP_LEFT(277,53) (literal brief coord) + center
+-  // value (D17). Dual-mode is armed below by comp_arc_set_interactive.
+-  arc_comp_live = make_page_live_arc(page);
+-  lv_obj_align(arc_comp_live, LV_ALIGN_TOP_LEFT, 277, 53);
+-
+-  lbl_comp_arc_val = lv_label_create(page);
+-  lv_obj_set_style_text_font(lbl_comp_arc_val, &lv_font_montserrat_20, 0);
+-  lv_obj_set_style_text_color(lbl_comp_arc_val, lv_color_hex(COL_ACCENT), 0);
+-  lv_label_set_text(lbl_comp_arc_val, "100");
+-  lv_obj_align_to(lbl_comp_arc_val, arc_comp_live, LV_ALIGN_CENTER, 0, 0);
+-
+-  // ON/OFF status pill below the arc (D7).
+-  lbl_comp_status = make_status_pill(page, 312, 188);
+-
+-  // Bottom row (D10): STOP 120x40 @(0,0), START 120x40 @(164,0) = 44px gap.
+-  // Both primary actions -> inline cyan glow (D11). APPLY -> START.
+-  lv_obj_t* btnStop = lv_btn_create(page);
+-  lv_obj_set_size(btnStop, 120, 40);
+-  lv_obj_align(btnStop, LV_ALIGN_BOTTOM_LEFT, 0, 0);
+-  lv_obj_add_style(btnStop, &style_btn, 0);
+-  lv_obj_set_style_shadow_width(btnStop, 8, 0);
+-  lv_obj_set_style_shadow_color(btnStop, lv_color_hex(COL_ACCENT), 0);
+-  lv_obj_set_style_shadow_opa(btnStop, LV_OPA_50, 0);
+-  lv_obj_add_event_cb(btnStop, on_comp_stop, LV_EVENT_CLICKED, NULL);
+-  lv_obj_t* l1 = lv_label_create(btnStop);
+-  lv_obj_set_style_text_font(l1, &lv_font_montserrat_14, 0);
+-  lv_label_set_text(l1, "STOP"); lv_obj_center(l1);
+-
+-  lv_obj_t* btnStart = lv_btn_create(page);
+-  lv_obj_set_size(btnStart, 120, 40);
+-  lv_obj_align(btnStart, LV_ALIGN_BOTTOM_LEFT, 164, 0);
+-  lv_obj_add_style(btnStart, &style_btn, 0);
+-  lv_obj_set_style_shadow_width(btnStart, 8, 0);
+-  lv_obj_set_style_shadow_color(btnStart, lv_color_hex(COL_ACCENT), 0);
+-  lv_obj_set_style_shadow_opa(btnStart, LV_OPA_50, 0);
+-  lv_obj_add_event_cb(btnStart, on_comp_apply, LV_EVENT_CLICKED, NULL);
+-  lv_obj_t* l2 = lv_label_create(btnStart);
+-  lv_obj_set_style_text_font(l2, &lv_font_montserrat_14, 0);
+-  lv_label_set_text(l2, "START"); lv_obj_center(l2);
+-
+-  // New lazy 100ms timer for the arc / pill (Comp has none today; mirror Sweep).
+-  tmr_comp_live = lv_timer_create(on_comp_live_tick, 100, NULL);
+-
+-  // D5: arm the dual-mode arc to its initial state (draggable iff stopped).
+-  comp_arc_set_interactive(!s_running);
+-}
+-
+ // =====================================================
+ // M7 — Waveform canvas
+ // =====================================================
+diff --git a/lib/ui_lvgl/ui_lvgl.h b/lib/ui_lvgl/ui_lvgl.h
+index b35e336..547587f 100644
+--- a/lib/ui_lvgl/ui_lvgl.h
++++ b/lib/ui_lvgl/ui_lvgl.h
+@@ -1,7 +1,7 @@
+ // Minimal LVGL UI wrapper for ESP32-S3.
+ //
+ // M2.3+: extended with LED indicators per channel, M3.4 64-pattern
+-// scrollable dropdown with search, M4.5 sweep+compression tabs, M5.7
++// scrollable dropdown with search, M4.5 sweep tab, M5.7
+ // DSL editor modal, M7 waveform canvas. See implementation_plan.md §6
+ // (Agent E).
+ 
+diff --git a/lib/wifi_link/cmd_dispatch.cpp b/lib/wifi_link/cmd_dispatch.cpp
+index 5cda67e..ee0b904 100644
+--- a/lib/wifi_link/cmd_dispatch.cpp
++++ b/lib/wifi_link/cmd_dispatch.cpp
+@@ -21,7 +21,7 @@
+ 
+ // ---------------------------------------------------------------------------
+ // Flat-frame JSON scanner (file-local). Frames are flat: top-level keys map to
+-// a string or a number (the sweep/comp fields are flat too, e.g. "lo","hi").
++// a string or a number (the sweep fields are flat too, e.g. "lo","hi").
+ // We never allocate; string values are copied into caller-supplied buffers.
+ // ---------------------------------------------------------------------------
+ 
+@@ -280,22 +280,9 @@ void cmd_dispatch(const char* jsonLine, void (*emit)(const char*)) {
+     ack(emit, id, sendCtrlMsg(m), "queue full");
+     return;
+   }
+-  // ---- comp ---- (flat: on, cyl, thr, peak, dyn)
++  // ---- comp ---- removed in cycle 14: answer an error, queue nothing
+   if (typeIs(jsonLine, "comp")) {
+-    long on = 0, cyl = 0, thr = 0, peak = 0, dyn = 0;
+-    getLong(jsonLine, "on",   &on);
+-    getLong(jsonLine, "cyl",  &cyl);
+-    getLong(jsonLine, "thr",  &thr);
+-    getLong(jsonLine, "peak", &peak);
+-    getLong(jsonLine, "dyn",  &dyn);
+-    CtrlMsg m{};
+-    m.type = MSG_SET_COMPRESSION;
+-    m.payload.comp.enabled    = on != 0;
+-    m.payload.comp.cyl        = (uint8_t)cyl;
+-    m.payload.comp.rpm_thresh = (uint16_t)thr;
+-    m.payload.comp.peak       = (uint8_t)peak;
+-    m.payload.comp.dynamic    = dyn != 0;
+-    ack(emit, id, sendCtrlMsg(m), "queue full");
++    ack(emit, id, false, "unsupported");
+     return;
+   }
+   // ---- capStart ---- (revs optional; absent/0 -> val=0 -> manager defaults 2)
+diff --git a/lib/wifi_link/cmd_dispatch.h b/lib/wifi_link/cmd_dispatch.h
+index 075ed9f..fd83d81 100644
+--- a/lib/wifi_link/cmd_dispatch.h
++++ b/lib/wifi_link/cmd_dispatch.h
+@@ -6,8 +6,9 @@
+ // (the socket writer) instead of Serial.print. serial_cli.cpp is NOT touched.
+ //
+ // Handles ONLY the §4.0 CONTROL frames (those that become gCtrlQ messages):
+-//   rpm start stop invert selBuiltin selNamed loadDsl sweep comp
++//   rpm start stop invert selBuiltin selNamed loadDsl sweep
+ //   capStart capStop save
++//   comp — removed in cycle 14; answered with an error ack
+ // LINK/QUERY frames (hello/list/provision/scan/forgetWifi) are handled by the
+ // caller (wifi_link.cpp), NOT here — except `list`, whose catalog enumeration
+ // lives here (cmd_emit_catalog) because it needs PatternLibrary ordering that
+diff --git a/src/main.cpp b/src/main.cpp
+index 30142e3..4804b00 100644
+--- a/src/main.cpp
++++ b/src/main.cpp
+@@ -494,27 +494,6 @@ void managerTask(void*) {
+         break;
+       }
+ 
+-      case MSG_SET_COMPRESSION: {
+-        CompressionConfig c{};
+-        c.enabled    = m.payload.comp.enabled;
+-        c.cyl        = m.payload.comp.cyl;
+-        c.rpm_thresh = m.payload.comp.rpm_thresh;
+-        c.peak       = m.payload.comp.peak;
+-        c.dynamic    = m.payload.comp.dynamic;
+-        c.offset_deg = 0;
+-        c.custom_curve_256 = nullptr;
+-        compressionSet(c);
+-        g_comp_enabled    = c.enabled;
+-        g_comp_cyl        = c.cyl;
+-        g_comp_rpm_thresh = c.rpm_thresh;
+-        g_comp_peak       = c.peak;
+-        g_comp_dynamic    = c.dynamic;
+-        (void)NvsStore::setCompression(c.enabled, c.cyl, c.rpm_thresh,
+-                                        c.peak, c.dynamic);
+-        ui_show_error("");
+-        break;
+-      }
+-
+       case MSG_CAPTURE_START: {
+         const uint16_t revs = (uint16_t)((uint32_t)m.payload.val ? (uint32_t)m.payload.val : 2u);
+         if (!captureStart(PIN_CAPTURE_IN, revs)) {
+@@ -734,9 +713,9 @@ void setup() {
+     ui_show_error("Generator init failed");
+   }
+ 
+-  // Sweep / compression task lives at priority 2 on Core 1.
+-  if (!sweepCompressionInit(&gGen)) {
+-    DBG_PRINTLN("[SWP] sweep/compression init failed");
++  // Sweep task lives at priority 2 on Core 1.
++  if (!sweepInit(&gGen)) {
++    DBG_PRINTLN("[SWP] sweep init failed");
+   }
+ 
+   const bool capOk = capRX.begin(PIN_CAPTURE_IN);
+@@ -787,7 +766,7 @@ void setup() {
+     ui_show_error("Restore pattern failed");
+   }
+ 
+-  // ---- Restore sweep + compression from NVS ----
++  // ---- Restore sweep from NVS ----
+   {
+     SweepConfig sc{};
+     sc.low_rpm        = g_sweep_low_rpm;
+@@ -797,16 +776,6 @@ void setup() {
+     sc.waypoints      = nullptr;
+     sc.waypoint_count = 0;
+     sweepSet(sc);
+-
+-    CompressionConfig cc{};
+-    cc.enabled    = g_comp_enabled;
+-    cc.cyl        = g_comp_cyl;
+-    cc.rpm_thresh = g_comp_rpm_thresh;
+-    cc.peak       = g_comp_peak;
+-    cc.dynamic    = g_comp_dynamic;
+-    cc.offset_deg = 0;
+-    cc.custom_curve_256 = nullptr;
+-    compressionSet(cc);
+   }
+ 
+   // ---- Restore invert mask + start ----
+diff --git a/test/native_tests.manifest b/test/native_tests.manifest
+index 7e19d8b..d0faa17 100644
+--- a/test/native_tests.manifest
++++ b/test/native_tests.manifest
+@@ -21,3 +21,8 @@ test_sig_compile          | -O2 -Icore | test/test_sig_compile.cpp core/sig_mode
+ test_sig_vr               | -O2 -Icore | test/test_sig_vr.cpp core/sig_model/Profile.cpp core/sig_codec/Crc32.cpp core/sig_compile/Events.cpp core/sig_compile/Compile.cpp
+ # G6
+ test_dsl_profile_parity   | -O2 -DDSL_LEXER_TEST_HOST -DDSL_HOST_TEST -Icore -Ilib/dsl -Ilib/ckp_gen | test/test_dsl_profile_parity.cpp lib/dsl/Lexer.cpp lib/dsl/Parser.cpp lib/dsl/Validator.cpp lib/dsl/Compiler.cpp core/sig_model/Profile.cpp core/sig_compile/Events.cpp core/sig_compile/Compile.cpp
++# cycle 14
++test_stall_detect         | -O2 -Ilib/ckp_gen | test/test_stall_detect.cpp
++test_period_handoff       | -O2 -Ilib/ckp_gen | test/test_period_handoff.cpp
++test_nvs_schema           | -O2 -Ilib/sweep_compression | test/test_nvs_schema.cpp
++test_edge_checks          | python | tools/capture/test_edge_checks.py
+diff --git a/test/test_slot_period.cpp b/test/test_slot_period.cpp
+index e3237b2..ff0ab55 100644
+--- a/test/test_slot_period.cpp
++++ b/test/test_slot_period.cpp
+@@ -143,12 +143,78 @@ static void testBuiltins() {
+   }
+ }
+ 
++// Cycle 14: reload-carried period and the defended minimum period (plan 6.1, 6.13).
++static void testCycle14() {
++  using namespace slot_period;
++  CHECK(kMinRpm == 10u, "kMinRpm");
++  CHECK(kAlarmTicks == 0x80000000ULL, "kAlarmTicks");
++  CHECK(maxTicks(HZ) == 480000000ULL, "maxTicks");
++  struct PV { uint64_t ticks; uint64_t reload; bool valid; };
++  static const PV pv[] = {
++      {741, 2147482907ULL, true},         {1111, 2147482537ULL, true},
++      {40, 2147483608ULL, true},          {480000000ULL, 1667483648ULL, true},
++      {2147483647ULL, 1ULL, true},        {0, 0, false},
++      {2147483648ULL, 0, false},          {4294967296ULL, 0, false},
++  };
++  for (const PV& v : pv) {
++    const AlarmPlan a = planPeriod(v.ticks);
++    CHECK(a.valid == v.valid, "planPeriod(%llu).valid", (unsigned long long)v.ticks);
++    CHECK(a.alarm_count == 2147483648ULL, "planPeriod(%llu).alarm", (unsigned long long)v.ticks);
++    CHECK(a.reload_count == v.reload, "planPeriod(%llu).reload got %llu",
++          (unsigned long long)v.ticks, (unsigned long long)a.reload_count);
++  }
++  CHECK(minPeriodTicks(40000000u) == 740, "minPeriodTicks 40MHz");
++  CHECK(minPeriodTicks(80000000u) == 1480, "minPeriodTicks 80MHz");
++  CHECK(minPeriodTicks(1000000u) == 19, "minPeriodTicks 1MHz");
++  CHECK(periodAllowed(740, HZ), "allowed 740");
++  CHECK(!periodAllowed(739, HZ), "rejected 739");
++  CHECK(!periodAllowed(40, HZ), "rejected 40");
++  CHECK(!periodAllowed(2147483648ULL, HZ), "rejected K");
++  CHECK(periodAllowed(2147483647ULL, HZ), "allowed K-1");
++  CHECK(!periodAllowed(741, 0), "rejected hz 0");
++  CHECK(periodAllowed(ticksPerSlot(6000, 1080, 720, HZ), HZ), "1080/720 at 6000");
++  CHECK(!periodAllowed(ticksPerSlot(6000, 4096, 360, HZ), HZ), "4096/360 at 6000 rejected");
++  CHECK(ticksPerSlot(792, 4096, 360, HZ) == 740 && periodAllowed(740, HZ), "792 allowed");
++  CHECK(ticksPerSlot(793, 4096, 360, HZ) == 739 && !periodAllowed(739, HZ), "793 rejected");
++  uint32_t best = 0;
++  for (uint32_t rpm = kMinRpm; rpm <= 20000; ++rpm)
++    if (periodAllowed(ticksPerSlot(rpm, 4096, 360, HZ), HZ)) best = rpm;
++  CHECK(best == 792, "largest allowed rpm for 4096/360 is %u", (unsigned)best);
++
++  // Every fixture table stays reachable at 6000 RPM.
++  for (size_t i = 0; i < builtin_pattern_count; ++i) {
++    const PatternRef& p = builtin_patterns[i];
++    const uint16_t deg = (p.degrees == 720) ? 720 : 360;
++    CHECK(periodAllowed(ticksPerSlot(6000, p.slot_count, deg, HZ), HZ),
++          "fixture %s allowed at 6000", p.name_key);
++  }
++
++  // planPeriod round trip over the vector and sweep loops: alarm - reload == ticks.
++  for (const Vec& v : kVectors) {
++    const uint64_t t = ticksPerSlot(v.rpm, v.slots, v.deg, HZ);
++    const AlarmPlan a = planPeriod(t);
++    if (a.valid) CHECK(a.alarm_count - a.reload_count == t, "roundtrip vec %llu", (unsigned long long)t);
++  }
++  static const uint16_t kDegs[2] = {360, 720};
++  for (uint16_t deg : kDegs)
++    for (uint32_t s = 1; s <= 24576; s += (s < 1100 ? 1 : 53))
++      for (uint32_t rpm = kMinRpm; rpm <= 7000; rpm += 7) {
++        const uint64_t t = ticksPerSlot(rpm, (uint16_t)s, deg, HZ);
++        const AlarmPlan a = planPeriod(t);
++        CHECK(a.valid, "sweep valid rpm=%u slots=%u", (unsigned)rpm, (unsigned)s);
++        if (a.valid)
++          CHECK(a.alarm_count - a.reload_count == t, "roundtrip sweep rpm=%u slots=%u",
++                (unsigned)rpm, (unsigned)s);
++      }
++}
++
+ int main() {
+   testVectors();
+   testHeadline();
+   testProperties(HZ);
+   testProperties(80000000u);
+   testBuiltins();
++  testCycle14();
+   if (g_failures == 0) {
+     printf("slot-period: %d checks, 0 failure(s)\n", g_checks);
+     return 0;

@@ -1,0 +1,7 @@
+LOOP C logic PASS exit=0 tests=50/50 artifact=.pipeline/logic msg=-
+LOOP A sim PASS exit=0 scenarios=6 failed=0 xfail=0 findings=0 waived=54 stale_waivers=0 pool_peak_pct=74 untouched=67 smoke=ok smoke_findings=86 touched_pio=0 artifact=.pipeline/sim msg=-
+LOOP B studio NOT-RUN exit=- scope=editor link=NOT-RUN wasm=rebuilt fixtures=648/648 artifact=.pipeline/studio msg="studio dependencies missing (npm --prefix studio ci)"
+PIPELINE NOT-PASS pass=2 fail=0 not-run=1
+rc=0
+
+[exited with code 0]

@@ -1,0 +1,12 @@
+{
+  "format": "siggen.profile",
+  "version": 1,
+  "key": "p_60_2_halfmoon",
+  "name": "60-2 + half-moon cam",
+  "tags": "demo",
+  "channels": [
+    {"mode": "missing", "sensor": "hall", "polarity": "normal", "invert": false, "phase": 0, "teeth": 60, "duty": [1, 2], "runs": [["t", 58], ["m", 2]]},
+    {"mode": "windows", "sensor": "hall", "polarity": "normal", "invert": false, "phase": 0, "initial_high": false, "edges": [0, 32768]},
+    null
+  ]
+}

@@ -1,0 +1,8 @@
+normal rc=0
+IDFBUILD waveshare_p4_10in PASS app_bytes=984320 app_partition_bytes=8388608 bootloader_bytes=23152 diram_used=117130 diram_total=572368 warnings=0 shared_warnings=4 idf=v6.0.2
+bench rc=0
+IDFBUILD waveshare_p4_10in PASS app_bytes=989120 app_partition_bytes=8388608 bootloader_bytes=23152 diram_used=117332 diram_total=572368 warnings=0 shared_warnings=4 idf=v6.0.2
+fault rc=0
+IDFBUILD waveshare_p4_10in PASS app_bytes=989120 app_partition_bytes=8388608 bootloader_bytes=23152 diram_used=117332 diram_total=572368 warnings=0 shared_warnings=4 idf=v6.0.2
+
+[exited with code 0]

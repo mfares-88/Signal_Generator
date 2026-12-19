@@ -1,0 +1,5 @@
+26 .pipeline/logic/summary.txt
+test_app_state cxx build=0 run=0 last=test_app_state: 781 checks, 0 failure(s)
+test_app_dispatch cxx build=0 run=0 last=test_app_dispatch: 50479 checks, 0 failure(s)
+
+[exited with code 0]

@@ -1,0 +1,25 @@
+P1 O.1 count=1: _1.Plans/19 plan file (architect ruling P.7-R1 committed in the same commit by the orchestrator); not an agent territory breach.
+B-PRE.1 PASS: captures/cycle19/s3-cycle-start-4MB.bin 4,194,304 B sha256 70430d20064eb3668b228e187309bc3ffb41dff7d2b9da3aa117252ae79f199b (git-ignored), read --after no-reset, S3 on c17-G9 firmware.
+B-PRE.2 PARTIAL: [NVS] loaded key='four_minus_one_with_cam' rpm=1000 inv=0x01 sweep=(600,6000,m=0,2000000); STAT run=1 base=1000 stk=7052. Plan deviation: no serial verb lists saved/stored entries (LIST = built-ins only; NDJSON {"t":"list"} has no serial reply, WiFi only, wifi_link.cpp:350). Saved/stored lists are covered by the 4 MB byte backup, not by a list log.
+B-P4.1 PASS: ESP32-P4 revision v1.3 (C19-B-P4.1-chip-id.log). B-P4.2 PASS: backup sha256 OK.
+B-P4.3 FAIL (first flash c19-P2): reset loop; "Not enough memory for LVGL buffer (rotation buffer)"; swap_xy not supported; dma2d writeback failed. Routed to platform-esp (P2 fix round, P4-only hardware permission).
+B-P4.3 PASS after P2 fix (c19-P2fix): one boot, display/touch/bl ok, 0 E lines (orchestrator capture C19-B-P4.3-serial-orch.log). B-P4.4 PASS: 3 configurations recorded.
+B-S3.0 PASS (last bench_s01 run had green restore, cycle 17; B-PRE.2 settings equal).
+B-S3.1 PASS: s3-pre-spike-20261217T103024Z 4 MB sha256 655b0ec3...c1d, nvs 28,672 B, fs 1,048,576 B, both equal to the 4 MB image; spike written.
+B-S3.2 PASS (after RTS reset; opening USB-Serial-JTAG does not reset under IDF): one boot, SPIKE display=ok touch=ok bl=on, psram=8388608, GT911 ID 911. B-S3.3: HEAP internal_free=181531; ROT partial rot0 fps_x10=285.
+B-S3.4 PASS: REGIONS nvs=same fs=same.
+B-S3.5 FAIL: main firmware c19-R3a (U0+R1+R3a) boot-loops: abort() in newlib lock_init_generic (mutex alloc failed) from wifi_link startMdns -> mdns_service_add, ~1.6 s after boot; free_internal at boot 181,356 (c17-G9: 214,172). Settings loaded intact every boot. Cause: U0 +32 KiB internal pool starves WiFi/mDNS (D1 risk). B-U0.2 threshold (>=176,000) was too loose. Per plan: D1b ruling triggered.
+Recovery: c17-G9 rebuilt in clean worktree and uploaded; one boot, NVS key four_minus_one_with_cam rpm=1000 inv=0x01 sweep=(600,6000,m=0,2000000), STAT run=1 stk=7052, SoftAP up.
+U0b bench (c19-U0b, image sha256 90e4dc94d21072a8..., flashed from worktree identical to the tag):
+B-U0b.1 PASS: 60 s capture, banners=1, 0 abort/Backtrace/Rebooting/Guru/lock_init, SoftAP up, STAT run=1 after 60 s (C19-B-U0b.1-boot.log).
+B-U0b.2 PASS: [boot] heap free_internal=281380 (>= 271,000).
+B-U0b.3 FAIL as written: [boot] lvgl pool=psram bytes=98304 free_internal=171812 (row asks >= boot-65,536 = 215,844; UI init uses 109,568 B internal). Ruling requested from architect; threshold not changed by orchestrator.
+B-U0b.4 PASS: bench_s01.sh vs C17-S1.log: live values only; 0 alloc/abort lines (C19-U0b-S1.log).
+B-U0b.5r PASS: restored; after reset [NVS] loaded key='four_minus_one_with_cam' rpm=1000 inv=0x01 sweep=(600,6000,m=0,2000000); STAT run=1 rpm=1000 stk=7044.
+Board left on c19-U0b (boots, WiFi up, settings exact) pending the B-U0b.3 ruling.
+G10 --all run #1 on c19-R3b INVALID: overlapped with G9 fix agents' edits (sim build failed on mid-edit files, loop C tracked-file guard, image 1,635,408 != 1,634,192). To be rerun in a clean worktree after the G9 fix commit.
+G10 --all run #2 (clean worktree at c19-G9f): PIPELINE PARTIAL rc=4 — C PASS 52/52; D PASS image 1,635,952 ram 74,608 0 warnings; A PASS 12 scenarios 0 findings waived 41 pool 47 % smoke ok; B PARTIAL 86/86 fixtures 648/648 (link NOT-RUN, Phase 5). ELF: onAlarm 403754d0/0x7a, .iram0.text 83,071.
+B-U0b.6 PASS (forced internal pool image, sha 3fd05700..., app-only write at 0x10000): 1 boot in 60 s, pool=internal free_internal 69,080 after UI, "[boot] wifi: skipped", no SoftAP, 0 crash lines, STAT run=1 (C19-B-U0b.6-boot.log).
+B-FIN PASS (c19-G9f, sha 666267d3...): 1 boot in 60 s, SoftAP up, 0 crash lines, heap free_internal 281,036, pool=psram, ui_internal_cost 109,568 (<= 117,760), lvgl free_internal 171,468 (>= 153,240), psram_drop 101,524; boot log equal to C17-S-BOOT except the new [boot] lvgl line. S1 equal to C17-S1 except live values (C19-FIN-S1.log).
+B-FIN.r PASS: after reset [NVS] loaded key='four_minus_one_with_cam' rpm=1000 inv=0x01 sweep=(600,6000,m=0,2000000); STAT run=1 rpm=1000 stk=7052. Board left on c19-G9f.
+Follow-up for the architect: plan §5.7 / B-S3.4x must describe the G9-fixed script behaviour (REF validity, CYCLE-START line, exit 0 requires a valid reference, cycle-start fallback).

@@ -1,0 +1,9 @@
+lib/ckp_gen/StallDetect.h
+lib/sweep_compression/NvsSchema.h
+test/test_nvs_schema.cpp
+test/test_period_handoff.cpp
+test/test_stall_detect.cpp
+tools/capture/README.md
+tools/capture/edge_checks.py
+tools/capture/pico_capture.py
+tools/capture/test_edge_checks.py

@@ -1,0 +1,11 @@
+test_edge_checks: 76 checks, 0 failure(s)
+  --out OUT
+  --duration-ms DURATION_MS
+  --timebase TIMEBASE   two channels: tb 0,1 invalid; tb 2 = 10 ns; tb >= 3 =
+                        (tb - 2) x 20 ns (7 = 100 ns); interval is the driver-
+                        reported one
+  --channels CHANNELS   comma-separated channels to capture, any of A,B,C,D
+                        (default A,B)
+  --sdk-dir SDK_DIR
+
+[exited with code 0]

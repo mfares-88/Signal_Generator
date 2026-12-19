@@ -1,0 +1,89 @@
+# name | compile flags, or the word python | sources or script | run arguments (optional)
+# cycle 16 (G7): the harness proof first
+test_ref16_harness      | -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -DDSL_LEXER_TEST_HOST -DDSL_HOST_TEST -Icore -Iports -Itest -Itest/reference/frozen16 -Itest/reference/frozen16/shim -Isrc -Ilib/ui_lvgl -Ilib/patterns -Ilib/ckp_gen -Ilib/dsl -Ilib/storage -Ilib/sweep -Ilib/ckp_capture | test/test_ref16_harness.cpp test/reference/ref16_manager.cpp test/reference/ref16_shims.cpp test/reference/frozen16/world16.cpp core/app_core/AppState.cpp core/app_core/Saved.cpp lib/patterns/PatternLibrary.cpp lib/dsl/Lexer.cpp lib/dsl/Parser.cpp lib/dsl/Validator.cpp lib/dsl/Compiler.cpp
+test_dsl_lexer             | -DDSL_LEXER_TEST_HOST -Ilib/dsl | test/test_dsl_lexer.cpp lib/dsl/Lexer.cpp
+test_dsl_validator         | -DDSL_LEXER_TEST_HOST -DDSL_HOST_TEST -Ilib/dsl -Ilib/ckp_gen | test/test_dsl_validator.cpp lib/dsl/Lexer.cpp lib/dsl/Parser.cpp lib/dsl/Validator.cpp lib/dsl/Compiler.cpp
+test_dsl_compiler          | -DDSL_LEXER_TEST_HOST -DDSL_HOST_TEST -Ilib/dsl -Ilib/ckp_gen | test/test_dsl_compiler.cpp lib/dsl/Lexer.cpp lib/dsl/Parser.cpp lib/dsl/Validator.cpp lib/dsl/Compiler.cpp
+test_pattern_migration     | -DPATTERN_MIGRATION_TEST_HOST -Ilib/ckp_gen -Ilib/patterns | test/test_pattern_migration.cpp lib/patterns/PatternLibrary.cpp
+test_slot_period           | -Ilib/ckp_gen -Ilib/patterns | test/test_slot_period.cpp
+test_builtin_tables_golden | -Ilib/ckp_gen -Ilib/patterns | test/test_builtin_tables_golden.cpp
+test_measure_period        | python | tools/capture/test_measure_period.py
+# G1
+test_core_purity          | python | test/check_core_purity.py
+test_ports_purity         | python | test/check_ports_purity.py
+test_sig_model            | -O2 -Icore | test/test_sig_model.cpp core/sig_model/Profile.cpp
+# G2
+test_sig_codec            | -O2 -Icore | test/test_sig_codec.cpp core/sig_model/Profile.cpp core/sig_codec/Crc32.cpp core/sig_codec/Record.cpp
+test_sig_codec_fuzz       | -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -Icore | test/test_sig_codec_fuzz.cpp core/sig_model/Profile.cpp core/sig_codec/Crc32.cpp core/sig_codec/Record.cpp
+test_sig_reference        | python | contracts/signal_model/reference_model.py | --check-fixtures
+# G3
+test_sig_table_events     | -O2 -Icore | test/test_sig_table_events.cpp core/sig_codec/Crc32.cpp core/sig_compile/Events.cpp
+# G4
+test_sig_compile          | -O2 -Icore | test/test_sig_compile.cpp core/sig_model/Profile.cpp core/sig_codec/Crc32.cpp core/sig_compile/Events.cpp core/sig_compile/Compile.cpp
+# G5
+test_sig_vr               | -O2 -Icore | test/test_sig_vr.cpp core/sig_model/Profile.cpp core/sig_codec/Crc32.cpp core/sig_compile/Events.cpp core/sig_compile/Compile.cpp
+# G6
+test_dsl_profile_parity   | -O2 -DDSL_LEXER_TEST_HOST -DDSL_HOST_TEST -Icore -Ilib/dsl -Ilib/ckp_gen | test/test_dsl_profile_parity.cpp lib/dsl/Lexer.cpp lib/dsl/Parser.cpp lib/dsl/Validator.cpp lib/dsl/Compiler.cpp core/sig_model/Profile.cpp core/sig_compile/Events.cpp core/sig_compile/Compile.cpp
+# cycle 14
+test_stall_detect         | -O2 -Ilib/ckp_gen | test/test_stall_detect.cpp
+test_period_handoff       | -O2 -Ilib/ckp_gen | test/test_period_handoff.cpp
+test_nvs_schema           | -O2 -Ilib/storage | test/test_nvs_schema.cpp
+test_edge_checks          | python | tools/capture/test_edge_checks.py
+# cycle 15 (G2)
+test_app_text           | -O2 -Icore -Itest | test/test_app_text.cpp core/app_core/Text.cpp
+test_app_json           | -O2 -Icore -Itest | test/test_app_json.cpp core/app_core/Text.cpp core/app_core/Json.cpp
+test_app_state          | -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -Icore -Itest | test/test_app_state.cpp core/app_core/AppState.cpp
+test_app_dispatch       | -O2 -Icore -Itest -Ilib/patterns -Ilib/ckp_gen | test/test_app_dispatch.cpp core/app_core/Text.cpp core/app_core/Json.cpp core/app_core/Dispatch.cpp core/app_core/AppState.cpp lib/patterns/PatternLibrary.cpp
+test_app_dispatch_diff  | -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -Icore -Itest -Itest/reference/frozen -Itest/reference/shim -Ilib/patterns -Ilib/ckp_gen | test/test_app_dispatch_diff.cpp test/reference/ref_world.cpp test/reference/ref_serial_cli.cpp test/reference/ref_cmd_dispatch.cpp core/app_core/Text.cpp core/app_core/Json.cpp core/app_core/Dispatch.cpp core/app_core/AppState.cpp lib/patterns/PatternLibrary.cpp
+# cycle 15 (G3a-m)
+test_board_jc4827w543   | -O2 -Iports -Itest | test/test_board_jc4827w543.cpp boards/jc4827w543/board_jc4827w543.cpp
+test_gen_log            | -O2 -Iports -Ilib/ckp_gen -Itest | test/test_gen_log.cpp lib/ckp_gen/GenLog.cpp
+test_ref_golden_check   | -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -Icore -Itest -Itest/reference/frozen -Itest/reference/shim -Ilib/patterns -Ilib/ckp_gen | test/ref_golden_check.cpp test/reference/ref_world.cpp test/reference/ref_serial_cli.cpp test/reference/ref_cmd_dispatch.cpp lib/patterns/PatternLibrary.cpp
+# cycle 16 (G1)
+test_app_ui_policy      | -O2 -Icore -Itest | test/test_app_ui_policy.cpp core/app_core/UiPolicy.cpp
+test_app_saved          | -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -Icore -Itest | test/test_app_saved.cpp core/app_core/Saved.cpp
+test_ui_registry        | -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -Icore -Ilib/ui_lvgl -Itest | test/test_ui_registry.cpp lib/ui_lvgl/Registry.cpp core/app_core/UiPolicy.cpp
+# cycle 16 (G7)
+test_exec_bind          | -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -Icore -Iports -Ilib/app_exec -Ilib/patterns -Ilib/ckp_gen | test/test_exec_bind.cpp lib/app_exec/ExecBind.cpp lib/patterns/PatternLibrary.cpp
+test_exec_log           | -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -Icore -Iports -Ilib/app_exec -Ilib/ckp_gen | test/test_exec_log.cpp lib/app_exec/ExecLog.cpp
+test_tel_hooks          | -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -Icore -Iports -Ilib/app_exec -Ilib/wifi_link | test/test_tel_hooks.cpp lib/app_exec/TelHooks.cpp
+test_exec_patterns      | -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -DDSL_LEXER_TEST_HOST -DDSL_HOST_TEST -Icore -Iports -Ilib/app_exec -Ilib/patterns -Ilib/ckp_gen -Ilib/dsl | test/test_exec_patterns.cpp lib/app_exec/PatternDir.cpp lib/app_exec/ExecBind.cpp core/app_core/Saved.cpp core/app_core/AppState.cpp lib/patterns/PatternLibrary.cpp lib/dsl/Lexer.cpp lib/dsl/Parser.cpp lib/dsl/Validator.cpp lib/dsl/Compiler.cpp
+test_app_executor       | -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -Icore | test/test_app_executor.cpp core/app_core/Executor.cpp core/app_core/Net.cpp core/app_core/NetExec.cpp core/app_core/AppState.cpp
+test_app_executor_diff  | -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -DDSL_LEXER_TEST_HOST -DDSL_HOST_TEST -Icore -Iports -Itest -Itest/reference/frozen16 -Itest/reference/frozen16/shim -Isrc -Ilib/ui_lvgl -Ilib/patterns -Ilib/ckp_gen -Ilib/dsl -Ilib/storage -Ilib/sweep -Ilib/ckp_capture -Ilib/app_exec | test/test_app_executor_diff.cpp test/reference/ref16_manager.cpp test/reference/ref16_shims.cpp test/reference/frozen16/world16.cpp core/app_core/Executor.cpp core/app_core/Net.cpp core/app_core/NetExec.cpp core/app_core/AppState.cpp core/app_core/Saved.cpp lib/app_exec/ExecBind.cpp lib/app_exec/ExecLog.cpp lib/app_exec/PatternDir.cpp lib/patterns/PatternLibrary.cpp lib/dsl/Lexer.cpp lib/dsl/Parser.cpp lib/dsl/Validator.cpp lib/dsl/Compiler.cpp | 250 200
+# cycle 17 (G1)
+test_app_stored         | -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -Icore -Itest | test/test_app_stored.cpp core/app_core/Stored.cpp
+# cycle 17 (G2)
+test_exec_stored        | -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -Icore -Iports -Ilib/app_exec | test/test_exec_stored.cpp lib/app_exec/StoredDir.cpp core/app_core/Stored.cpp
+# cycle 17 (G3)
+test_ui_metrics         | -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -Wframe-larger-than=512 -Werror=frame-larger-than=512 -Icore -Iports -Ilib/ui_model -Itest | test/test_ui_metrics.cpp lib/ui_model/Metrics.cpp core/app_core/UiPolicy.cpp boards/jc4827w543/board_jc4827w543.cpp
+test_ui_numentry        | -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -Wframe-larger-than=512 -Werror=frame-larger-than=512 -Ilib/ui_model -Itest | test/test_ui_numentry.cpp lib/ui_model/NumEntry.cpp
+test_ui_picker          | -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -Wframe-larger-than=512 -Werror=frame-larger-than=512 -Icore -Ilib/ui_model -Ilib/patterns -Ilib/ckp_gen -Itest | test/test_ui_picker.cpp lib/ui_model/PickerModel.cpp lib/patterns/PatternLibrary.cpp
+test_ui_stepper         | -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -Wframe-larger-than=512 -Werror=frame-larger-than=512 -Ilib/ui_model -Itest | test/test_ui_stepper.cpp lib/ui_model/Stepper.cpp
+# cycle 18 (G1b)
+test_edit_reference       | python | contracts/editor/reference_edit.py | --check-fixtures
+test_sig_json | -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -Icore -Itest | test/test_sig_json.cpp core/sig_model/Profile.cpp core/sig_codec/Crc32.cpp core/sig_codec/Record.cpp core/sig_codec/ProfileJson.cpp
+test_sig_edit_ops | -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -Icore -Itest | test/test_sig_edit_ops.cpp core/sig_model/Profile.cpp core/sig_codec/Crc32.cpp core/sig_codec/Record.cpp core/sig_compile/Events.cpp core/sig_compile/Compile.cpp core/sig_edit/Ops.cpp core/sig_edit/Session.cpp core/sig_edit/View.cpp core/sig_edit/Tool.cpp
+test_sig_edit_session | -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -Icore -Itest | test/test_sig_edit_session.cpp core/sig_model/Profile.cpp core/sig_codec/Crc32.cpp core/sig_codec/Record.cpp core/sig_compile/Events.cpp core/sig_compile/Compile.cpp core/sig_edit/Ops.cpp core/sig_edit/Session.cpp core/sig_edit/View.cpp core/sig_edit/Tool.cpp
+test_wasm_surface | -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -fno-pie -no-pie -Icore -Itest | test/test_wasm_surface.cpp adapters/wasm/siggen_core.cpp core/sig_model/Profile.cpp core/sig_codec/Crc32.cpp core/sig_codec/Record.cpp core/sig_codec/ProfileJson.cpp core/sig_compile/Events.cpp core/sig_compile/Compile.cpp core/sig_edit/Ops.cpp core/sig_edit/Session.cpp core/sig_edit/View.cpp core/sig_edit/Tool.cpp
+# cycle 19 (R3a)
+test_ui_wave_measure    | -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -Wframe-larger-than=512 -Werror=frame-larger-than=512 -Icore -Ilib/ui_model -Ilib/patterns -Ilib/ckp_gen -Itest | test/test_ui_wave_measure.cpp lib/ui_model/WaveMeasure.cpp lib/patterns/PatternLibrary.cpp
+test_ui_wave_raster     | -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -Wframe-larger-than=512 -Werror=frame-larger-than=512 -Icore -Ilib/ui_model -Ilib/patterns -Ilib/ckp_gen -Itest | test/test_ui_wave_raster.cpp lib/ui_model/WaveRaster.cpp lib/ui_model/WaveMeasure.cpp lib/patterns/PatternLibrary.cpp
+# cycle 20 (G1)
+test_cmd_contract       | -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -Icore | test/test_cmd_contract.cpp
+test_app_net            | -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -Icore | test/test_app_net.cpp core/app_core/Net.cpp
+test_app_net_exec       | -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -Icore | test/test_app_net_exec.cpp core/app_core/Executor.cpp core/app_core/AppState.cpp core/app_core/Net.cpp core/app_core/NetExec.cpp
+test_app_net_fsm        | -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -Icore | test/test_app_net_fsm.cpp core/app_core/NetFsm.cpp
+test_app_net_secrets    | -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -Icore | test/test_app_net_secrets.cpp core/app_core/Executor.cpp core/app_core/AppState.cpp core/app_core/Net.cpp core/app_core/NetExec.cpp
+test_protocol_reference | python | contracts/protocol/reference_protocol.py | --check-fixtures
+test_protocol_schema    | python | contracts/protocol/check_protocol.py | contracts/protocol.json contracts/fixtures/protocol
+# cycle 20 (L2)
+test_rec_store          | -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -Icore -Itest | test/test_rec_store.cpp core/rec_store/PackStore.cpp core/sig_model/Profile.cpp core/sig_codec/Crc32.cpp core/sig_codec/Record.cpp
+test_rec_store_io       | -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -Icore -Itest | test/test_rec_store_io.cpp core/rec_store/PackStore.cpp core/sig_model/Profile.cpp core/sig_codec/Crc32.cpp core/sig_codec/Record.cpp
+test_rec_store_powercut | -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -Icore -Itest | test/test_rec_store_powercut.cpp core/rec_store/PackStore.cpp core/sig_model/Profile.cpp core/sig_codec/Crc32.cpp core/sig_codec/Record.cpp
+test_rec_store_fill     | -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -Icore -Itest | test/test_rec_store_fill.cpp core/rec_store/PackStore.cpp core/sig_model/Profile.cpp core/sig_codec/Crc32.cpp core/sig_codec/Record.cpp
+test_rec_store_wedge    | -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -Icore -Itest | test/test_rec_store_wedge.cpp core/rec_store/PackStore.cpp core/sig_model/Profile.cpp core/sig_codec/Crc32.cpp core/sig_codec/Record.cpp
+# cycle 20 (L3)
+test_link_base64        | -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -Icore -Itest | test/test_link_base64.cpp core/link_proto/Base64.cpp
+test_link_ws            | -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -Icore -Itest | test/test_link_ws.cpp core/link_ws/Sha1.cpp core/link_ws/Ws.cpp
+test_app_profile        | -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -Icore -Itest | test/test_app_profile.cpp core/app_profile/AppProfile.cpp core/rec_store/PackStore.cpp core/sig_model/Profile.cpp core/sig_codec/Crc32.cpp core/sig_codec/Record.cpp core/sig_compile/Events.cpp core/sig_compile/Compile.cpp
+test_link_session       | -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -Icore -Itest | test/test_link_session.cpp core/link_proto/Session.cpp core/link_proto/Line.cpp core/link_proto/Base64.cpp core/link_ws/Ws.cpp core/link_ws/Sha1.cpp core/app_profile/AppProfile.cpp core/rec_store/PackStore.cpp core/sig_model/Profile.cpp core/sig_codec/Crc32.cpp core/sig_codec/Record.cpp core/sig_compile/Events.cpp core/sig_compile/Compile.cpp

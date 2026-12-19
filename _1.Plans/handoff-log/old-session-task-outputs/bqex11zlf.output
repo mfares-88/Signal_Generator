@@ -1,0 +1,8 @@
+rc=1
+LOOP C logic FAIL exit=1 tests=52/52 artifact=.pipeline/logic msg="loop C modified tracked files"
+LOOP D firmware PASS exit=0 board=esp32-s3-n4r8 image=1635408 limit=3080192 ram=74592 flash=1604965 artifact=.pipeline/firmware msg=-
+LOOP A sim FAIL exit=1 scenarios=0 failed=0 xfail=0 findings=0 waived=0 stale_waivers=0 pool_peak_pct=0 untouched=0 smoke=notrun smoke_findings=0 touched_pio=0 artifact=.pipeline/sim msg="build failed (see /home/mfares/0.Projects/00.Signal_Generator/.pipeline/sim/build.log)"
+LOOP B studio PARTIAL exit=0 scope=editor link=NOT-RUN wasm=rebuilt fixtures=648/648 tests=86/86 min=86 artifact=.pipeline/studio msg="editor scope only: the device link is not built (Phase 5)"
+PIPELINE FAIL pass=1 fail=2 not-run=0
+
+[exited with code 0]

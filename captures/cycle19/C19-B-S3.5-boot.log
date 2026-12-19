@@ -1,0 +1,288 @@
+ESP-ROM:esp32s3-20210327
+Build:Mar 27 2021
+rst:0x15 (USB_UART_CHIP_RESET),boot:0x8 (SPI_FAST_FLASH_BOOT)
+Saved PC:0x4037b472
+SPIWP:0xee
+mode:DIO, clock div:1
+load:0x3fce2820,len:0x1004
+load:0x403c8700,len:0xac8
+load:0x403cb700,len:0x2e14
+entry 0x403c8884
+E (339) esp_core_dump_flash: No core dump partition found!
+E (339) esp_core_dump_flash: No core dump partition found!
+
+[boot] === ESP32-S3 Signal Generator ===
+[boot] flash:   4194304 bytes
+[boot] psram:   found=1 size=8388608 bytes
+[boot] heap:    free_internal=181356 free_psram=8386096
+[LittleFS] mounted: total=1048576 used=40960
+[LittleFS] smoke test passed
+[NVS] schema v3 mig_from=2 retired_keys=0
+[NVS] loaded: key='four_minus_one_with_cam' rpm=1000 inv=0x01 sweep=(600,6000,m=0,2000000)
+[gen] gptimer resolution: 40000000 Hz
+[gen] gptimer isr core: 1 home core: 1
+[gen] playback buffer: 24576 bytes at 0x3fccad84 (internal DRAM)
+[boot] generator init: OK (crank pin=17 cam1 pin=9 cam2 pin=14)
+[   893][E][Wire.cpp:512] requestFrom(): Requested 185 bytes but the buffer holds only 128
+[   901][E][Wire.cpp:513] requestFrom(): Set the buffer size with TwoWire::setBufferSize() before begin().
+[   910][E][Wire.cpp:514] requestFrom(): Set the buffer size with Wire.setBufferSize() before begin().
+[ui] display rotation=0 width=480 height=272 touch_rotation=1
+[  1138][E][Preferences.cpp:47] begin(): nvs_open failed: NOT_FOUND
+[wifi_link] SoftAP up : ssid="SignalGen-3EBC" pass="<redacted>" ip=192.168.4.1 tcp=3333
+
+abort() was called at PC 0x403775f3 on core 0
+
+
+Backtrace: 0x4037e7c9:0x3fce5550 0x4037e791:0x3fce5570 0x403858b5:0x3fce5590 0x403775f3:0x3fce5610 0x40377632:0x3fce5630 0x40377775:0x3fce5660 0x4206791d:0x3fce5680 0x4206cb05:0x3fce56b0 0x420f2a26:0x3fce56d0 0x4206c051:0x3fce56f0 0x4206cb05:0x3fce5710 0x420f20ea:0x3fce5730 0x420f144d:0x3fce5750 0x420f149e:0x3fce5770 0x420f1bad:0x3fce5790 0x420f9e6f:0x3fce57c0 0x420f9d6f:0x3fce57e0 0x420f215d:0x3fce5b00 0x403856e9:0x3fce5b30 0x420a0272:0x3fce5b90 0x420a02e3:0x3fce5bd0 0x420a046f:0x3fce5bf0 0x420a0615:0x3fce5c20 0x420a1f36:0x3fce5c70 0x420a2301:0x3fce5cb0 0x420a261b:0x3fce5d00 0x4209e98c:0x3fce5d30 0x4209eef3:0x3fce5d80 0x4209ef1b:0x3fce5db0 0x420441bb:0x3fce5de0 0x4204af9d:0x3fce5e50 0x4204b452:0x3fce5e70 0x4204ba07:0x3fce5f00 0x4037f76d:0x3fce5f90
+
+
+
+
+ELF file SHA256: 6d85bb226
+
+E (1674) esp_core_dump_flash: Core dump flash config is corrupted! CRC=0x7bd5c66f instead of 0x0
+E (1682) esp_core_dump_elf: Elf write init failed!
+E (1687) esp_core_dump_common: Core dump write failed with error=-1
+Rebooting...
+ESP-ROM:esp32s3-20210327
+Build:Mar 27 2021
+rst:0xc (RTC_SW_CPU_RST),boot:0x8 (SPI_FAST_FLASH_BOOT)
+Saved PC:0x4037e96c
+SPIWP:0xee
+mode:DIO, clock div:1
+load:0x3fce2820,len:0x1004
+load:0x403c8700,len:0xac8
+load:0x403cb700,len:0x2e14
+entry 0x403c8884
+E (338) esp_core_dump_flash: No core dump partition found!
+E (338) esp_core_dump_flash: No core dump partition found!
+
+[boot] === ESP32-S3 Signal Generator ===
+[boot] flash:   4194304 bytes
+[boot] psram:   found=1 size=8388608 bytes
+[boot] heap:    free_internal=181356 free_psram=8386096
+[LittleFS] mounted: total=1048576 used=40960
+[LittleFS] smoke test passed
+[NVS] schema v3 mig_from=2 retired_keys=0
+[NVS] loaded: key='four_minus_one_with_cam' rpm=1000 inv=0x01 sweep=(600,6000,m=0,2000000)
+[gen] gptimer resolution: 40000000 Hz
+[gen] gptimer isr core: 1 home core: 1
+[gen] playback buffer: 24576 bytes at 0x3fccad84 (internal DRAM)
+[boot] generator init: OK (crank pin=17 cam1 pin=9 cam2 pin=14)
+[   784][E][Wire.cpp:512] requestFrom(): Requested 185 bytes but the buffer holds only 128
+[   792][E][Wire.cpp:513] requestFrom(): Set the buffer size with TwoWire::setBufferSize() before begin().
+[   801][E][Wire.cpp:514] requestFrom(): Set the buffer size with Wire.setBufferSize() before begin().
+[ui] display rotation=0 width=480 height=272 touch_rotation=1
+[  1037][E][Preferences.cpp:47] begin(): nvs_open failed: NOT_FOUND
+[wifi_link] SoftAP up : ssid="SignalGen-3EBC" pass="<redacted>" ip=192.168.4.1 tcp=3333
+
+abort() was called at PC 0x403775f3 on core 0
+
+
+Backtrace: 0x4037e7c9:0x3fce5550 0x4037e791:0x3fce5570 0x403858b5:0x3fce5590 0x403775f3:0x3fce5610 0x40377632:0x3fce5630 0x40377775:0x3fce5660 0x4206791d:0x3fce5680 0x4206cb05:0x3fce56b0 0x420f2a26:0x3fce56d0 0x4206c051:0x3fce56f0 0x4206cb05:0x3fce5710 0x420f20ea:0x3fce5730 0x420f144d:0x3fce5750 0x420f149e:0x3fce5770 0x420f1bad:0x3fce5790 0x420f9e6f:0x3fce57c0 0x420f9d6f:0x3fce57e0 0x420f215d:0x3fce5b00 0x403856e9:0x3fce5b30 0x420a0272:0x3fce5b90 0x420a02e3:0x3fce5bd0 0x420a046f:0x3fce5bf0 0x420a0615:0x3fce5c20 0x420a1f36:0x3fce5c70 0x420a2301:0x3fce5cb0 0x420a261b:0x3fce5d00 0x4209e98c:0x3fce5d30 0x4209eef3:0x3fce5d80 0x4209ef1b:0x3fce5db0 0x420441bb:0x3fce5de0 0x4204af9d:0x3fce5e50 0x4204b452:0x3fce5e70 0x4204ba07:0x3fce5f00 0x4037f76d:0x3fce5f90
+
+
+
+
+ELF file SHA256: 6d85bb226
+
+E (1570) esp_core_dump_flash: Core dump flash config is corrupted! CRC=0x7bd5c66f instead of 0x0
+E (1579) esp_core_dump_elf: Elf write init failed!
+E (1583) esp_core_dump_common: Core dump write failed with error=-1
+Rebooting...
+ESP-ROM:esp32s3-20210327
+Build:Mar 27 2021
+rst:0xc (RTC_SW_CPU_RST),boot:0x8 (SPI_FAST_FLASH_BOOT)
+Saved PC:0x4037e96c
+SPIWP:0xee
+mode:DIO, clock div:1
+load:0x3fce2820,len:0x1004
+load:0x403c8700,len:0xac8
+load:0x403cb700,len:0x2e14
+entry 0x403c8884
+E (338) esp_core_dump_flash: No core dump partition found!
+E (338) esp_core_dump_flash: No core dump partition found!
+
+[boot] === ESP32-S3 Signal Generator ===
+[boot] flash:   4194304 bytes
+[boot] psram:   found=1 size=8388608 bytes
+[boot] heap:    free_internal=181356 free_psram=8386096
+[LittleFS] mounted: total=1048576 used=40960
+[LittleFS] smoke test passed
+[NVS] schema v3 mig_from=2 retired_keys=0
+[NVS] loaded: key='four_minus_one_with_cam' rpm=1000 inv=0x01 sweep=(600,6000,m=0,2000000)
+[gen] gptimer resolution: 40000000 Hz
+[gen] gptimer isr core: 1 home core: 1
+[gen] playback buffer: 24576 bytes at 0x3fccad84 (internal DRAM)
+[boot] generator init: OK (crank pin=17 cam1 pin=9 cam2 pin=14)
+[   787][E][Wire.cpp:512] requestFrom(): Requested 185 bytes but the buffer holds only 128
+[   795][E][Wire.cpp:513] requestFrom(): Set the buffer size with TwoWire::setBufferSize() before begin().
+[   804][E][Wire.cpp:514] requestFrom(): Set the buffer size with Wire.setBufferSize() before begin().
+[ui] display rotation=0 width=480 height=272 touch_rotation=1
+[  1041][E][Preferences.cpp:47] begin(): nvs_open failed: NOT_FOUND
+[wifi_link] SoftAP up : ssid="SignalGen-3EBC" pass="<redacted>" ip=192.168.4.1 tcp=3333
+
+abort() was called at PC 0x403775f3 on core 0
+
+
+Backtrace: 0x4037e7c9:0x3fce5550 0x4037e791:0x3fce5570 0x403858b5:0x3fce5590 0x403775f3:0x3fce5610 0x40377632:0x3fce5630 0x40377775:0x3fce5660 0x4206791d:0x3fce5680 0x4206cb05:0x3fce56b0 0x420f2a26:0x3fce56d0 0x4206c051:0x3fce56f0 0x4206cb05:0x3fce5710 0x420f20ea:0x3fce5730 0x420f144d:0x3fce5750 0x420f149e:0x3fce5770 0x420f1bad:0x3fce5790 0x420f9e6f:0x3fce57c0 0x420f9d6f:0x3fce57e0 0x420f215d:0x3fce5b00 0x403856e9:0x3fce5b30 0x420a0272:0x3fce5b90 0x420a02e3:0x3fce5bd0 0x420a046f:0x3fce5bf0 0x420a0615:0x3fce5c20 0x420a1f36:0x3fce5c70 0x420a2301:0x3fce5cb0 0x420a261b:0x3fce5d00 0x4209e98c:0x3fce5d30 0x4209eef3:0x3fce5d80 0x4209ef1b:0x3fce5db0 0x420441bb:0x3fce5de0 0x4204af9d:0x3fce5e50 0x4204b452:0x3fce5e70 0x4204ba07:0x3fce5f00 0x4037f76d:0x3fce5f90
+
+
+
+
+ELF file SHA256: 6d85bb226
+
+E (1577) esp_core_dump_flash: Core dump flash config is corrupted! CRC=0x7bd5c66f instead of 0x0
+E (1585) esp_core_dump_elf: Elf write init failed!
+E (1590) esp_core_dump_common: Core dump write failed with error=-1
+Rebooting...
+ESP-ROM:esp32s3-20210327
+Build:Mar 27 2021
+rst:0xc (RTC_SW_CPU_RST),boot:0x8 (SPI_FAST_FLASH_BOOT)
+Saved PC:0x4037e96c
+SPIWP:0xee
+mode:DIO, clock div:1
+load:0x3fce2820,len:0x1004
+load:0x403c8700,len:0xac8
+load:0x403cb700,len:0x2e14
+entry 0x403c8884
+E (338) esp_core_dump_flash: No core dump partition found!
+E (338) esp_core_dump_flash: No core dump partition found!
+
+[boot] === ESP32-S3 Signal Generator ===
+[boot] flash:   4194304 bytes
+[boot] psram:   found=1 size=8388608 bytes
+[boot] heap:    free_internal=181356 free_psram=8386096
+[LittleFS] mounted: total=1048576 used=40960
+[LittleFS] smoke test passed
+[NVS] schema v3 mig_from=2 retired_keys=0
+[NVS] loaded: key='four_minus_one_with_cam' rpm=1000 inv=0x01 sweep=(600,6000,m=0,2000000)
+[gen] gptimer resolution: 40000000 Hz
+[gen] gptimer isr core: 1 home core: 1
+[gen] playback buffer: 24576 bytes at 0x3fccad84 (internal DRAM)
+[boot] generator init: OK (crank pin=17 cam1 pin=9 cam2 pin=14)
+[   788][E][Wire.cpp:512] requestFrom(): Requested 185 bytes but the buffer holds only 128
+[   796][E][Wire.cpp:513] requestFrom(): Set the buffer size with TwoWire::setBufferSize() before begin().
+[   805][E][Wire.cpp:514] requestFrom(): Set the buffer size with Wire.setBufferSize() before begin().
+[ui] display rotation=0 width=480 height=272 touch_rotation=1
+[  1049][E][Preferences.cpp:47] begin(): nvs_open failed: NOT_FOUND
+[wifi_link] SoftAP up : ssid="SignalGen-3EBC" pass="<redacted>" ip=192.168.4.1 tcp=3333
+
+abort() was called at PC 0x403775f3 on core 0
+
+
+Backtrace: 0x4037e7c9:0x3fce5550 0x4037e791:0x3fce5570 0x403858b5:0x3fce5590 0x403775f3:0x3fce5610 0x40377632:0x3fce5630 0x40377775:0x3fce5660 0x4206791d:0x3fce5680 0x4206cb05:0x3fce56b0 0x420f2a26:0x3fce56d0 0x4206c051:0x3fce56f0 0x4206cb05:0x3fce5710 0x420f20ea:0x3fce5730 0x420f144d:0x3fce5750 0x420f149e:0x3fce5770 0x420f1bad:0x3fce5790 0x420f9e6f:0x3fce57c0 0x420f9d6f:0x3fce57e0 0x420f215d:0x3fce5b00 0x403856e9:0x3fce5b30 0x420a0272:0x3fce5b90 0x420a02e3:0x3fce5bd0 0x420a046f:0x3fce5bf0 0x420a0615:0x3fce5c20 0x420a1f36:0x3fce5c70 0x420a2301:0x3fce5cb0 0x420a261b:0x3fce5d00 0x4209e98c:0x3fce5d30 0x4209eef3:0x3fce5d80 0x4209ef1b:0x3fce5db0 0x420441bb:0x3fce5de0 0x4204af9d:0x3fce5e50 0x4204b452:0x3fce5e70 0x4204ba07:0x3fce5f00 0x4037f76d:0x3fce5f90
+
+
+
+
+ELF file SHA256: 6d85bb226
+
+E (1582) esp_core_dump_flash: Core dump flash config is corrupted! CRC=0x7bd5c66f instead of 0x0
+E (1591) esp_core_dump_elf: Elf write init failed!
+E (1595) esp_core_dump_common: Core dump write failed with error=-1
+Rebooting...
+ESP-ROM:esp32s3-20210327
+Build:Mar 27 2021
+rst:0xc (RTC_SW_CPU_RST),boot:0x8 (SPI_FAST_FLASH_BOOT)
+Saved PC:0x4037e96c
+SPIWP:0xee
+mode:DIO, clock div:1
+load:0x3fce2820,len:0x1004
+load:0x403c8700,len:0xac8
+load:0x403cb700,len:0x2e14
+entry 0x403c8884
+E (338) esp_core_dump_flash: No core dump partition found!
+E (338) esp_core_dump_flash: No core dump partition found!
+
+[boot] === ESP32-S3 Signal Generator ===
+[boot] flash:   4194304 bytes
+[boot] psram:   found=1 size=8388608 bytes
+[boot] heap:    free_internal=181356 free_psram=8386096
+[LittleFS] mounted: total=1048576 used=40960
+[LittleFS] smoke test passed
+[NVS] schema v3 mig_from=2 retired_keys=0
+[NVS] loaded: key='four_minus_one_with_cam' rpm=1000 inv=0x01 sweep=(600,6000,m=0,2000000)
+[gen] gptimer resolution: 40000000 Hz
+[gen] gptimer isr core: 1 home core: 1
+[gen] playback buffer: 24576 bytes at 0x3fccad84 (internal DRAM)
+[boot] generator init: OK (crank pin=17 cam1 pin=9 cam2 pin=14)
+[   791][E][Wire.cpp:512] requestFrom(): Requested 185 bytes but the buffer holds only 128
+[   799][E][Wire.cpp:513] requestFrom(): Set the buffer size with TwoWire::setBufferSize() before begin().
+[   808][E][Wire.cpp:514] requestFrom(): Set the buffer size with Wire.setBufferSize() before begin().
+[ui] display rotation=0 width=480 height=272 touch_rotation=1
+[  1053][E][Preferences.cpp:47] begin(): nvs_open failed: NOT_FOUND
+
+[serd 12:33:49] > STAT
+[wifi_link] SoftAP up : ssid="SignalGen-3EBC" pass="<redacted>" ip=192.168.4.1 tcp=3333
+
+abort() was called at PC 0x403775f3 on core 0
+
+
+Backtrace: 0x4037e7c9:0x3fce5550 0x4037e791:0x3fce5570 0x403858b5:0x3fce5590 0x403775f3:0x3fce5610 0x40377632:0x3fce5630 0x40377775:0x3fce5660 0x4206791d:0x3fce5680 0x4206cb05:0x3fce56b0 0x420f2a26:0x3fce56d0 0x4206c051:0x3fce56f0 0x4206cb05:0x3fce5710 0x420f20ea:0x3fce5730 0x420f144d:0x3fce5750 0x420f149e:0x3fce5770 0x420f1bad:0x3fce5790 0x420f9e6f:0x3fce57c0 0x420f9d6f:0x3fce57e0 0x420f215d:0x3fce5b00 0x403856e9:0x3fce5b30 0x420a0272:0x3fce5b90 0x420a02e3:0x3fce5bd0 0x420a046f:0x3fce5bf0 0x420a0615:0x3fce5c20 0x420a1f36:0x3fce5c70 0x420a2301:0x3fce5cb0 0x420a261b:0x3fce5d00 0x4209e98c:0x3fce5d30 0x4209eef3:0x3fce5d80 0x4209ef1b:0x3fce5db0 0x420441bb:0x3fce5de0 0x4204af9d:0x3fce5e50 0x4204b452:0x3fce5e70 0x4204ba07:0x3fce5f00 0x4037f76d:0x3fce5f90
+
+
+
+
+ELF file SHA256: 6d85bb226
+
+E (1586) esp_core_dump_flash: Core dump flash config is corrupted! CRC=0x7bd5c66f instead of 0x0
+E (1594) esp_core_dump_elf: Elf write init failed!
+E (1599) esp_core_dump_common: Core dump write failed with error=-1
+Rebooting...
+ESP-ROM:esp32s3-20210327
+Build:Mar 27 2021
+rst:0xc (RTC_SW_CPU_RST),boot:0x8 (SPI_FAST_FLASH_BOOT)
+Saved PC:0x4037e96c
+SPIWP:0xee
+mode:DIO, clock div:1
+load:0x3fce2820,len:0x1004
+load:0x403c8700,len:0xac8
+load:0x403cb700,len:0x2e14
+entry 0x403c8884
+E (338) esp_core_dump_flash: No core dump partition found!
+E (338) esp_core_dump_flash: No core dump partition found!
+
+[boot] === ESP32-S3 Signal Generator ===
+[boot] flash:   4194304 bytes
+[boot] psram:   found=1 size=8388608 bytes
+[boot] heap:    free_internal=181356 free_psram=8386096
+[LittleFS] mounted: total=1048576 used=40960
+[LittleFS] smoke test passed
+[NVS] schema v3 mig_from=2 retired_keys=0
+[NVS] loaded: key='four_minus_one_with_cam' rpm=1000 inv=0x01 sweep=(600,6000,m=0,2000000)
+[gen] gptimer resolution: 40000000 Hz
+[gen] gptimer isr core: 1 home core: 1
+[gen] playback buffer: 24576 bytes at 0x3fccad84 (internal DRAM)
+[boot] generator init: OK (crank pin=17 cam1 pin=9 cam2 pin=14)
+[   792][E][Wire.cpp:512] requestFrom(): Requested 185 bytes but the buffer holds only 128
+[   800][E][Wire.cpp:513] requestFrom(): Set the buffer size with TwoWire::setBufferSize() before begin().
+[   809][E][Wire.cpp:514] requestFrom(): Set the buffer size with Wire.setBufferSize() before begin().
+[ui] display rotation=0 width=480 height=272 touch_rotation=1
+[  1061][E][Preferences.cpp:47] begin(): nvs_open failed: NOT_FOUND
+[wifi_link] SoftAP up : ssid="SignalGen-3EBC" pass="<redacted>" ip=192.168.4.1 tcp=3333
+
+abort() was called at PC 0x403775f3 on core 0
+
+
+Backtrace: 0x4037e7c9:0x3fce5550 0x4037e791:0x3fce5570 0x403858b5:0x3fce5590 0x403775f3:0x3fce5610 0x40377632:0x3fce5630 0x40377775:0x3fce5660 0x4206791d:0x3fce5680 0x4206cb05:0x3fce56b0 0x420f2a26:0x3fce56d0 0x4206c051:0x3fce56f0 0x4206cb05:0x3fce5710 0x420f20ea:0x3fce5730 0x420f144d:0x3fce5750 0x420f149e:0x3fce5770 0x420f1bad:0x3fce5790 0x420f9e6f:0x3fce57c0 0x420f9d6f:0x3fce57e0 0x420f215d:0x3fce5b00 0x403856e9:0x3fce5b30 0x420a0272:0x3fce5b90 0x420a02e3:0x3fce5bd0 0x420a046f:0x3fce5bf0 0x420a0615:0x3fce5c20 0x420a1f36:0x3fce5c70 0x420a2301:0x3fce5cb0 0x420a261b:0x3fce5d00 0x4209e98c:0x3fce5d30 0x4209eef3:0x3fce5d80 0x4209ef1b:0x3fce5db0 0x420441bb:0x3fce5de0 0x4204af9d:0x3fce5e50 0x4204b452:0x3fce5e70 0x4204ba07:0x3fce5f00 0x4037f76d:0x3fce5f90
+
+
+
+
+ELF file SHA256: 6d85bb226
+
+E (1594) esp_core_dump_flash: Core dump flash config is corrupted! CRC=0x7bd5c66f instead of 0x0
+E (1603) esp_core_dump_elf: Elf write init failed!
+E (1607) esp_core_dump_common: Core dump write failed with error=-1
+Rebooting...
+ESP-ROM:esp32s3-20210327
+Build:Mar 27 2021
+rst:0xc (RTC_SW_CPU_RST),boot:0x8 (SPI_FAST_FLASH_BOOT)
+Saved PC:0x4037e96c
+SPIWP:0xee
+mode:DIO, clock div:1
+load:0x3fce2820,len:0x1004
+load:0x403c8700,len:0xac8
+load:0x403cb700,len:0x2e14
+entry 0x403c8884

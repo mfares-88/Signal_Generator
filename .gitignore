@@ -6,3 +6,20 @@ node_modules
 .venv
 .pio
 .history
+.pipeline/
+__pycache__/
+
+# Raw bench data stays local (decision 2026-12-16); commit only .report.txt and logs
+captures/**/*.csv
+captures/**/*.npz
+captures/**/*.bin
+captures/**/*.elf
+
+# Studio (cycle 18)
+studio/test-results/
+studio/playwright-report/
+spikes/*/build/
+spikes/*/managed_components/
+spikes/*/sdkconfig
+spikes/*/sdkconfig.old
+spikes/.out/
