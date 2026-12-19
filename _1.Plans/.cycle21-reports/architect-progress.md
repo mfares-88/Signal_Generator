@@ -100,3 +100,30 @@ error path; app_main has no EdgePulseCapture; SG_IDF_DIR for the PARTIAL test; P
 - R21-3: console = ESP_CONSOLE_UART_CUSTOM + CUSTOM_NUM_0 + 921600 ratified; pins are Kconfig defaults
   (GPIO37/38); bench image prints `[bench] reset reason=`.
 - R21-4: LV_USE_QRCODE is 1 in include/lv_conf.h:810 and in the sim; D.10 stays diff=0.
+
+## Rev 5 in progress (2026-12-19, fresh architect run)
+
+Task: record Q11/Q12 answers, parity rulings F4/F5/F6 + store-size reconciliation, Dec 17 deviations,
+gate V minors triage, gate V exit checklist. Inputs being read; plan edits not yet made.
+
+### Rev 5 done (2026-12-19, narrow housekeeping run)
+
+Files edited: `_1.Plans/21.P4-IDF-Port_plan.md` only (header Rev 5 line; §16 heading + Q11, Q12 ANSWERED 2026-12-19;
+§6.3 step 6 points to R21-5; §19 OR-F2 row back-filled with 2 x B = 163,840 B; new §22 deviations, new §23 gate V
+triage + not-checked items by lens + numbered checklist rows 1-46). No code, build or git writes.
+
+Findings:
+- MAJOR: the 9b4c028 fix diff (90e02cc..9b4c028, 8 code files) has had no refuter; the three V reports predate it.
+  Gate V needs the three lenses re-run on it (§23.2).
+- minor: board.h "timeout_ms 0: one attempt, no wait" still open (firmware-core, comment only; text proposed in §23.1).
+- minor: G5 (66 vs 60 lines) is a cycle-20 gate; its 60-line limit is not found in plan 20 by grep (A-R5-1).
+- minor: M13 fake-sysfs layout and A-R5-2 (no host pipelines serial input) unverified.
+- Ruling R21-5: port check 2 x B acknowledged as the contract value.
+Triage: 14 minors = 9 fixed, 2 fixed with accepted remainder, 2 open (one issue), 1 accepted (F26), 1 documented+accepted.
+
+Commands run (read-only): sed -n on plan ranges 1-12, 509-524, 543-594, 633-655, 767-783, 929-993, 316-326, 136-152;
+grep -n G5/OR-F2/M17/R21 in plan (G5: no hit); grep in main-tree HANDOFF/handoff-log (G5 source = scout-transcript-1.md
+item 5, cycle 20, 12-16 14:23); sed -n 215-237 display file (kPortCheckBytes = 2 x kBufBytes, line 65);
+git show --stat 9b4c028 (12 files, +437 -29); cat of the three V reports; git show 9b4c028 B-progress.md additions;
+ls ~/esp -> esp-idf-v6.0.2 with export.sh; $IDF_PATH empty (expected; scripts source export.sh themselves).
+CHECKS: none run (design task; checklist rows are for the build-runner).

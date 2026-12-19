@@ -46,7 +46,7 @@ bool  uiRuntimeStart();
 void  uiRuntimePump();
 // Exclusion against the board's graphics task, for graphics calls made by the UI task.
 // Always true, and free, on a board without such a task. False: not obtained in timeout_ms.
-// timeout_ms 0: one attempt, no wait.
+// timeout_ms 0: one attempt; a board may wait up to one scheduler tick for it (1 ms on the P4).
 bool  uiRuntimeLock(uint32_t timeout_ms);
 void  uiRuntimeUnlock();
 // Pointer filter hint. true: report every move (drag-to-pan). false: the board may hold
