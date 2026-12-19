@@ -1,0 +1,43 @@
+Cloning into 'emsdk'...
+Resolving SDK alias 'latest' to '7.0.5'
+Resolving SDK version '7.0.5' to 'sdk-releases-0c579737e35d4ae5609d3984dbda51ac113f7dff-64bit'
+Installing SDK 'sdk-releases-0c579737e35d4ae5609d3984dbda51ac113f7dff-64bit'..
+Installing tool 'node-24.19.0-64bit'..
+Downloading: /home/mfares/emsdk/downloads/node-v24.19.0-linux-x64.tar.xz from https://storage.googleapis.com/webassembly/emscripten-releases-builds/deps/node-v24.19.0-linux-x64.tar.xz, 31633904 Bytes
+ [----------------------------------------------------------------------------]
+Unpacking '/home/mfares/emsdk/downloads/node-v24.19.0-linux-x64.tar.xz' to '/home/mfares/emsdk/node/24.19.0_64bit'
+Done installing tool 'node-24.19.0-64bit'.
+Installing tool 'releases-0c579737e35d4ae5609d3984dbda51ac113f7dff-64bit'..
+Downloading: /home/mfares/emsdk/downloads/0c579737e35d4ae5609d3984dbda51ac113f7dff-wasm-binaries.tar.xz from https://storage.googleapis.com/webassembly/emscripten-releases-builds/linux/0c579737e35d4ae5609d3984dbda51ac113f7dff/wasm-binaries.tar.xz, 307786972 Bytes
+ [----------------------------------------------------------------------------]
+Unpacking '/home/mfares/emsdk/downloads/0c579737e35d4ae5609d3984dbda51ac113f7dff-wasm-binaries.tar.xz' to '/home/mfares/emsdk/upstream'
+Done installing tool 'releases-0c579737e35d4ae5609d3984dbda51ac113f7dff-64bit'.
+Done installing SDK 'sdk-releases-0c579737e35d4ae5609d3984dbda51ac113f7dff-64bit'.
+Resolving SDK alias 'latest' to '7.0.5'
+Resolving SDK version '7.0.5' to 'sdk-releases-0c579737e35d4ae5609d3984dbda51ac113f7dff-64bit'
+Setting the following tools as active:
+   node-24.19.0-64bit
+   releases-0c579737e35d4ae5609d3984dbda51ac113f7dff-64bit
+
+Next steps:
+- To conveniently access emsdk tools from the command line,
+  consider adding the following directories to your PATH:
+    /home/mfares/emsdk
+    /home/mfares/emsdk/upstream/emscripten
+- This can be done for the current shell by running:
+    source "/home/mfares/emsdk/emsdk_env.sh"
+- Configure emsdk in your shell startup scripts by running:
+    echo 'source "/home/mfares/emsdk/emsdk_env.sh"' >> $HOME/.bash_profile
+Setting up EMSDK environment (suppress these messages with EMSDK_QUIET=1)
+Adding directories to PATH:
+PATH += /home/mfares/emsdk
+PATH += /home/mfares/emsdk/upstream/emscripten
+
+Setting environment variables:
+PATH = /home/mfares/emsdk:/home/mfares/emsdk/upstream/emscripten:/home/mfares/.claude/rm-guard/791bfe32e8d54fa576b264d218bf9b96:/home/mfares/.local/bin:/home/mfares/.antigravity-ide-server/bin/2.10.0-e712547946e22d9e25f4b8d2c262da5f6862ac8b/bin/remote-cli:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/usr/games:/usr/local/games:/usr/lib/wsl/lib:/mnt/c/Program Files (x86)/VMware/VMware Workstation/bin/:/mnt/c/Program Files (x86)/Common Files/Oracle/Java/javapath:/mnt/c/Program Files/Python312/Scripts/:/mnt/c/Program Files/Python312/:/mnt/c/Windows/system32:/mnt/c/Windows:/mnt/c/Windows/System32/Wbem:/mnt/c/Windows/System32/WindowsPowerShell/v1.0/:/mnt/c/Windows/System32/OpenSSH/:/mnt/c/Program Files/Git/cmd:/mnt/c/Program Files/dotnet/:/mnt/c/Program Files (x86)/IVI Foundation/VISA/WinNT/Bin/:/mnt/c/Program Files/IVI Foundation/VISA/Win64/Bin/:/mnt/c/Program Files (x86)/National Instruments/Shared/LabVIEW CLI:/mnt/c/Program Files (x86)/IVI Foundation/VISA/WinNT/Bin:/mnt/c/Program Files/Docker/Docker/resources/bin:/mnt/c/Program Files/nodejs/:/mnt/c/Users/mahmo/.local/bin:/mnt/c/Users/mahmo/AppData/Local/Programs/Python/Python313/Scripts/:/mnt/c/Users/mahmo/AppData/Local/Programs/Python/Python313/:/mnt/c/Users/mahmo/AppData/Local/UniGetUI/Chocolatey/bin:/mnt/c/Users/mahmo/AppData/Local/Microsoft/WindowsApps:/mnt/c/Users/mahmo/AppData/Local/Programs/Microsoft VS Code/bin:/mnt/c/Users/mahmo/AppData/Roaming/npm:/mnt/c/msys64/mingw64/bin:/mnt/c/Users/mahmo/AppData/Local/Programs/Antigravity IDE/bin:/snap/bin
+EMSDK = /home/mfares/emsdk
+EMSDK_NODE = /home/mfares/emsdk/node/24.19.0_64bit/bin/node
+shared:INFO: (Emscripten: Running sanity checks)
+emcc (Emscripten gcc/clang-like replacement + linker emulating GNU ld) 7.0.5 (8a4769663e53a3b44b1da03809cb079b45e032a4)
+
+[exited with code 0]

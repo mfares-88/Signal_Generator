@@ -1,0 +1,8 @@
+rc=0
+  - /home/mfares/esp/esp-idf-v6.0.2/tools/requirements/requirements.core.txt
+All done! You can now run:
+
+  . ./export.sh
+
+
+[exited with code 0]

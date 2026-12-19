@@ -1,0 +1,9 @@
+/tmp/claude-1000/s/796440718204/scratchpad/test_app_dispatch_diff.out:golden-vs-reference rows=186 mismatches=0
+/tmp/claude-1000/s/796440718204/scratchpad/test_app_dispatch_diff.out:corpus lines=196 mismatches=0
+/tmp/claude-1000/s/796440718204/scratchpad/test_app_dispatch_diff.out:serial streams=200000 mismatches=0 seed=366083841
+/tmp/claude-1000/s/796440718204/scratchpad/test_app_dispatch_diff.out:u5 built streams=50000 mismatches=0
+/tmp/claude-1000/s/796440718204/scratchpad/test_app_dispatch_diff.out:u5 random streams=200000 rejecting=103982 clean=96018 floors=1,1 mismatches=0 bad_positions=0 new_core_ref_for_waits=146
+/tmp/claude-1000/s/796440718204/scratchpad/test_app_dispatch_diff.out:u5 brace streams=200000 rejecting=108775 clean=91225 floors=1,1 mismatches=0 bad_positions=0 new_core_ref_for_waits=123
+/tmp/claude-1000/s/796440718204/scratchpad/test_app_dispatch_diff.out:json lines=100000 mismatches=0 seed=366083842
+
+[exited with code 0]

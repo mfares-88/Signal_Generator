@@ -1,0 +1,8 @@
+SPIKE p4 PASS app_bytes=639888 bootloader_bytes=23152 warnings=0 idf=v6.0.2
+CONFIG_SPIKE_ROTATION=90
+CONFIG_SPIKE_DSI_MODE_PARTIAL_PPA=y
+CONFIG_LVGL_PORT_ENABLE_PPA=y
+
+[exited with code 0]
+
+[exited with code 0]

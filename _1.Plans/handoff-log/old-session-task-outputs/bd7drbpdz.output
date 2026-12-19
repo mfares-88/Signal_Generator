@@ -1,0 +1,11 @@
+LOOP C logic PASS exit=0 tests=44/44 artifact=.pipeline/logic msg=-
+LOOP B studio PARTIAL exit=0 scope=editor link=NOT-RUN wasm=rebuilt fixtures=648/648 tests=79/79 artifact=.pipeline/studio msg="editor scope only: the device link is not built (Phase 5)"
+PIPELINE PARTIAL pass=1 fail=0 not-run=0
+rc=4
+
+[exited with code 0]
+firmware
+logic
+studio
+
+[exited with code 0]

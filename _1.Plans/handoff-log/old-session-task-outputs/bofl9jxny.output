@@ -1,0 +1,5 @@
+IDFBUILD waveshare_p4_10in FAIL app_bytes=- app_partition_bytes=- bootloader_bytes=- diram_used=- diram_total=- warnings=0 shared_warnings=4 idf=v6.0.2 msg=build-failed(see /home/mfares/0.Projects/00.Signal_Generator-c21P4/idf/build/waveshare_p4_10in/build_board.log)
+/home/mfares/0.Projects/00.Signal_Generator-c21P4/idf/managed_components/lvgl__lvgl/src/stdlib/builtin/lv_mem_core_builtin.c:79:(.text.lv_mem_init+0xa): undefined reference to `sg_lv_pool_alloc'
+collect2: error: ld returned 1 exit status
+
+[exited with code 0]

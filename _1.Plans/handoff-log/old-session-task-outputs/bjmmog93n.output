@@ -1,0 +1,6 @@
+selftest pass=55 fail=0
+match=yes
+LOOP C logic PASS exit=0 tests=39/39 artifact=.pipeline/logic msg=-
+PIPELINE PASS pass=1 fail=0 not-run=0
+
+[exited with code 0]

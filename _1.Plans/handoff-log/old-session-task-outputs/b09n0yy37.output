@@ -1,0 +1,62 @@
+== C1.1
+enumerators=4
+names=4
+== C1.2
+sig-reference: 3 fixtures, 0 failure(s)
+selfcheck ok
+edit-reference: 2 fixtures, 0 failure(s)
+== C1.3
+ok edit_ops
+ok profile_json
+count=2
+== C1.4
+ok core/sig_codec/ProfileJson.h
+ok core/sig_edit/Ops.h
+ok core/sig_edit/Session.h
+ok core/sig_edit/View.h
+ok core/sig_edit/Tool.h
+count=5
+== C1.5
+core-purity-selftest: 103 checks, 0 failure(s)
+core-purity: 34 files, 0 violation(s)
+== C1.6
+abi_version=1 exports=40 unique=40 imports=0
+== C1.7
+contracts/fixtures/profile_json/golden/all_sensors.json
+contracts/fixtures/profile_json/golden/constant_high_cam.json
+contracts/fixtures/profile_json/golden/crank_windows.json
+contracts/fixtures/profile_json/golden/default_profile.json
+contracts/fixtures/profile_json/golden/escaped_text.json
+contracts/fixtures/profile_json/golden/max_edges.json
+contracts/fixtures/profile_json/golden/max_runs.json
+contracts/fixtures/profile_json/golden/max_text.json
+contracts/fixtures/profile_json/golden/min_record_16.json
+contracts/fixtures/profile_json/golden/min_record_17.json
+contracts/fixtures/profile_json/golden/min_symmetric.json
+contracts/fixtures/profile_json/golden/ngc_held_high.json
+contracts/fixtures/profile_json/golden/odd_seven.json
+contracts/fixtures/profile_json/golden/sixty_minus_two.json
+contracts/fixtures/profile_json/golden/sixty_minus_two_halfmoon.json
+contracts/fixtures/profile_json/golden/three_channels.json
+contracts/fixtures/profile_json/golden/utf8_name.json
+contracts/fixtures/profile_json/golden/vr_wrap_tooth.json
+contracts/fixtures/profile_json/golden/wrap_window_inverted.json
+count=19
+== C1.8
+ops=202 drags=37 sessions=6 views=83 pre=44 range=75 
+golden=19 accept=14 reject=168 
+== K.4
+ok contracts/fixtures/builtin_events/builtin_events.json
+ok contracts/fixtures/builtin_tables/builtin_tables.json
+ok contracts/fixtures/profile_records/profile_records.json
+count=3
+== K.6
+changed_lines=2
+count=0
+== K.9
+count=0
+==LOOP
+LOOP C logic PASS exit=0 tests=40/40 artifact=.pipeline/logic msg=-
+PIPELINE PASS pass=1 fail=0 not-run=0
+
+[exited with code 0]

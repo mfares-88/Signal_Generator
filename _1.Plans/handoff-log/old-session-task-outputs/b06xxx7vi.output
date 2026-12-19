@@ -1,0 +1,8 @@
+exit=0
+LOOP C logic PASS exit=0 tests=67/67 artifact=.pipeline-gr2/logic msg=-
+LOOP D firmware PASS exit=0 board=esp32-s3-n4r8 image=1714864 limit=3080192 ram=79408 flash=1678161 artifact=.pipeline-gr2/firmware msg=-
+PIPELINE PASS pass=2 fail=0 not-run=0
+
+[exited with code 0]
+
+[exited with code 0]

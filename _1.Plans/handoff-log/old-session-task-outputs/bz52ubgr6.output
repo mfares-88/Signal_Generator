@@ -1,0 +1,5 @@
+LOOP D firmware FAIL exit=1 board=esp32-s3-n4r8,waveshare_p4_10in image=1689184,- limit=3080192,- ram=77720,- flash=1654129,- artifact=.pipeline/firmware msg="idf waveshare_p4_10in FAIL: build-failed(see /home/mfares/.cache/sg-c21/c21P4/idf/build/waveshare_p4_10in/build_board.log)"
+PIPELINE FAIL pass=0 fail=1 not-run=0
+rc=1
+
+[exited with code 0]

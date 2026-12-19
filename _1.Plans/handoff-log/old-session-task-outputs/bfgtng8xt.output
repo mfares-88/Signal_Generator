@@ -1,0 +1,6 @@
+ignored
+exit=0
+LOOP B studio PASS exit=0 scope=editor+link link=PASS webserial=hardware-deferred wasm=rebuilt fixtures=648/648 tests=86/86 min=86 sim_device=built proto_ws=195/195 proto_tcp=196/196 link_tests=51/51 min_link=51 verbs=9/9 shots=10 artifact=.pipeline-fw3b2/studio msg=-
+PIPELINE PASS pass=1 fail=0 not-run=0
+
+[exited with code 0]

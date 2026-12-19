@@ -1,0 +1,7 @@
+M26a | test_app_dispatch | rc=1 serial-json streams=50000 mismatches=0 seed=363134977 test_app_dispatch: 50447 checks, 2 failure(s) 
+M26a | test_app_dispatch_diff | rc=1 json lines=100000 mismatches=0 seed=366083842 test_app_dispatch_diff: 300379 checks, 2 failure(s) 
+M26b | test_app_dispatch | /tmp/claude-1000/s/796440718204/scratchpad/bt.sh: line 11: 633082 Segmentation fault         timeout 600 $out $rargs > $out.log 2>&1 rc=139 
+M26b | test_app_dispatch_diff | rc=1 SUMMARY: AddressSanitizer: SEGV (/usr/lib/x86_64-linux-gnu/libc.so.6+0x19a95d) (BuildId: bafde70e5a4c09180547ce14c4440421e46a7a5c)  ==634763==ABORTING 
+M26b | test_board_jc4827w543 | rc=0 test_board_jc4827w543: 147 checks, 0 failure(s) 
+
+[exited with code 0]

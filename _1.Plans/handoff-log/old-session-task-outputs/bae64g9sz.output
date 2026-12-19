@@ -1,0 +1,22 @@
+/home/mfares/0.Projects/00.Signal_Generator/spikes/idf_p4_waveshare10/:
+CMakeLists.txt
+build
+dependencies.lock
+main
+managed_components
+sdkconfig
+sdkconfig.defaults
+
+/home/mfares/0.Projects/00.Signal_Generator/spikes/idf_p4_waveshare10/managed_components:
+/mnt/wslg/distro/home/mfares/0.Projects/00.Signal_Generator/spikes/idf_s3_jc4827w543/managed_components/espressif__esp_lvgl_port
+/mnt/wslg/distro/home/mfares/0.Projects/00.Signal_Generator/spikes/idf_p4_waveshare10/managed_components/espressif__esp_lvgl_port
+/mnt/wslg/distro/home/mfares/0.Projects/00.Signal_Generator/spikes/idf_p4_waveshare10/build/esp-idf/espressif__esp_lvgl_port
+/mnt/wslg/distro/home/mfares/0.Projects/00.Signal_Generator/spikes/idf_s3_jc4827w543/build/esp-idf/espressif__esp_lvgl_port
+/mnt/wslg/distro/home/mfares/.cache/sg-c20/g1b/spikes/idf_s3_jc4827w543/managed_components/espressif__esp_lvgl_port
+/mnt/wslg/distro/home/mfares/.cache/sg-c20/lvgl-ui/spikes/idf_s3_jc4827w543/managed_components/espressif__esp_lvgl_port
+/mnt/wslg/distro/home/mfares/.cache/sg-c20/gm1/spikes/idf_s3_jc4827w543/managed_components/espressif__esp_lvgl_port
+/mnt/wslg/distro/home/mfares/.cache/sg-c20/fw1/spikes/idf_s3_jc4827w543/managed_components/espressif__esp_lvgl_port
+/mnt/wslg/distro/home/mfares/.cache/sg-c20/fw1/spikes/idf_p4_waveshare10/managed_components/espressif__esp_lvgl_port
+/mnt/wslg/distro/home/mfares/.cache/sg-c20/w1fix/spikes/idf_p4_waveshare10/managed_components/espressif__esp_lvgl_port
+
+[exited with code 0]

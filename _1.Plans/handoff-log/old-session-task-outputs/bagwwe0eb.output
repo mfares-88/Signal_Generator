@@ -1,0 +1,35 @@
+rc=0
+LOOP B studio PASS exit=0 scope=editor+link link=PASS webserial=hardware-deferred wasm=rebuilt fixtures=648/648 tests=86/86 min=86 sim_device=built proto_ws=195/195 proto_tcp=196/196 link_tests=51/51 min_link=51 verbs=9/9 shots=10 artifact=/home/mfares/.cache/sg-c20/arch-pipe/studio msg=-
+PIPELINE PASS pass=1 fail=0 not-run=0
+real	2m14.248s
+--- B.1
+status=PASS scope=editor+link link=PASS webserial=hardware-deferred 
+
+--- B.2
+sim_rows_ws=195 sim_rows_tcp=196 tests=86/86 link_tests=51/51 proto_ws=195/195 proto_tcp=196/196 proto_ws_complete=1 proto_tcp_complete=1 min_tests=86 min_link=51 
+
+--- B.3
+verbs=9/9 shots=10 cov_files=48 shot_names=10 npm_deps=1 
+
+--- B.4 /home/mfares/.cache/sg-c20/arch-pipe.log
+loop_b_lines=1 loop_b_status=PASS loop_b_exit=0 scope=editor+link link=PASS webserial=hardware-deferred pipeline=PASS 
+
+--- B.5
+spec_files=4 raw_socket_uses=0 helper_socket_uses=0 
+
+--- S.1
+any_addr=0 loopback_binds=2 wire_control_verb=0 
+
+--- S.2
+sim_rows_ws=195 sim_rows_tcp=196 ws=ok proto_ws=195/195 proto_ws_complete=1 tcp=ok proto_tcp=196/196 proto_tcp_complete=1 
+
+--- S.3
+simdev_line=1 origin_none=101 origin_loopback=101 origin_localhost=101 origin_null=403 origin_foreign=403 origin_lookalike=403 bad_path=404 
+
+ M .claude/settings.local.json
+ M _1.Plans/.cycle20-reports/acceptance.sh
+ M graphify-out/cache/last_query_stamp
+?? _1.Plans/.cycle20-reports/orchestrator-notes.txt
+?? captures/cycle20/
+
+[exited with code 0]

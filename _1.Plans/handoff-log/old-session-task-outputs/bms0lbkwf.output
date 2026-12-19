@@ -1,0 +1,6 @@
+LOOP C logic FAIL exit=1 tests=50/50 artifact=.pipeline-r1/logic msg="loop C modified tracked files"
+PIPELINE FAIL pass=0 fail=1 not-run=0
+LOOP D firmware PASS exit=0 board=esp32-s3-n4r8 image=1622928 limit=3080192 ram=174288 flash=1593577 artifact=.pipeline-r1/firmware msg=-
+PIPELINE PASS pass=1 fail=0 not-run=0
+
+[exited with code 0]

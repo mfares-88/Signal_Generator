@@ -1,0 +1,3 @@
+Terminated                 tools/run_pipeline.sh --logic > /tmp/claude-1000/s/796440718204/scratchpad/logic.out 2>&1
+
+[exited with code 0]

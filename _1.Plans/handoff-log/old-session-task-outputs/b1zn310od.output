@@ -1,0 +1,4 @@
+LOOP C logic FAIL exit=1 tests=58/58 artifact=.pipeline/logic msg="loop C modified tracked files"
+PIPELINE FAIL pass=0 fail=1 not-run=0
+
+[exited with code 0]

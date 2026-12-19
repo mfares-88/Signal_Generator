@@ -1,0 +1,11 @@
+CMakeLists.txt
+build
+dependencies.lock
+main
+managed_components
+sdkconfig
+sdkconfig.defaults
+/mnt/wslg/distro/home/mfares/.cache/Espressif/ComponentManager/service_d92d8f1e/espressif__esp_lvgl_port_2.7.2_b6360960/src/lvgl8/esp_lvgl_port_disp.c
+/mnt/wslg/distro/home/mfares/.cache/Espressif/ComponentManager/service_d92d8f1e/espressif__esp_lvgl_port_2.7.2_b6360960/src/lvgl9/esp_lvgl_port_disp.c
+
+[exited with code 0]

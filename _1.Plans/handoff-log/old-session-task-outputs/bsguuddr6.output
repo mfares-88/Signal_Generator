@@ -1,0 +1,23 @@
+LOOP C logic PASS exit=0 tests=44/44 artifact=.pipeline/logic msg=-
+PIPELINE PASS pass=1 fail=0 not-run=0
+---
+== W3.1
+WASM rebuilt sha256=982b80354d4caaa5bd985091b7acefffbd20cc1a09ebcc9ad27ff6739422050d bytes=39377
+rc=0
+hash_lines=2
+== W3.2
+imports=0 missing_exports=0 abi=1 pages=32 bytes=39377
+== W3.3
+wasm-fixtures: ops=202 drags=37 sessions=6 views=83 surface=119 json=201 failures=0
+rc=0
+== W3.4
+count=0
+== W3.5
+count=0
+== W3.6
+wasm_surface: ops=202 drags=37 sessions=6 views=83 surface=119 json=201 failures=0
+== W3.7
+WASM committed sha256=982b80354d4caaa5bd985091b7acefffbd20cc1a09ebcc9ad27ff6739422050d bytes=39377
+rc=10
+
+[exited with code 0]

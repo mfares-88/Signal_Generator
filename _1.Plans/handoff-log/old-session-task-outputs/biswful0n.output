@@ -1,0 +1,13 @@
+SYNTAX_OK
+LOOP A sim PASS exit=0 scenarios=5 failed=0 xfail=2 findings=0 waived=68 stale_waivers=0 pool_peak_pct=75 untouched=61 smoke=ok smoke_findings=95 touched_pio=0 artifact=.pipeline/sim msg=-
+PIPELINE PASS pass=1 fail=0 not-run=0
+EXIT=0
+----
+LOOP C logic PASS exit=0 tests=45/45 artifact=.pipeline/logic msg=-
+PIPELINE PASS pass=1 fail=0 not-run=0
+EXIT=0
+----
+ tools/run_pipeline.sh | 47 ++++++++++++++++++++++++++++++++++++++++++++---
+ 1 file changed, 44 insertions(+), 3 deletions(-)
+
+[exited with code 0]

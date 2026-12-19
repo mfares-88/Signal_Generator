@@ -1,0 +1,31 @@
+== K.2
+count=0
+rc=0
+== B5.2
+WASM stale: inputs hash differs from studio/wasm/siggen_core.inputs.sha256
+rc=1
+rc=0
+== B5.3
+WASM rebuilt sha256=982b80354d4caaa5bd985091b7acefffbd20cc1a09ebcc9ad27ff6739422050d bytes=39377
+verify_rc=0
+wasm-fixtures: ops=202 drags=37 sessions=6 views=83 surface=119 json=201 failures=0
+fixtures_rc=0
+LOOP B studio NOT-RUN exit=- scope=editor link=NOT-RUN wasm=rebuilt fixtures=648/648 artifact=/tmp/tmp.BjS7tLB2FU/.pipeline/studio msg="studio dependencies missing (npm --prefix studio ci)"
+PIPELINE NOT-PASS pass=0 fail=0 not-run=1
+rc=3
+rc=0
+== B5.1
+LOOP B studio PARTIAL exit=0 scope=editor link=NOT-RUN wasm=rebuilt fixtures=648/648 tests=79/79 artifact=.pipeline/studio msg="editor scope only: the device link is not built (Phase 5)"
+PIPELINE PARTIAL pass=0 fail=0 not-run=0
+rc=4
+rc=0
+== B5.4
+LOOP C logic PASS exit=0 tests=44/44 artifact=.pipeline/logic msg=-
+LOOP D firmware PASS exit=0 board=esp32-s3-n4r8 image=1613232 limit=3080192 ram=136392 flash=1585069 artifact=.pipeline/firmware msg=-
+LOOP A sim NOT-RUN exit=- artifact=- msg="loop not built (Phase 2)"
+LOOP B studio PARTIAL exit=0 scope=editor link=NOT-RUN wasm=rebuilt fixtures=648/648 tests=79/79 artifact=.pipeline/studio msg="editor scope only: the device link is not built (Phase 5)"
+PIPELINE NOT-PASS pass=2 fail=0 not-run=1
+rc=3
+rc=0
+
+[exited with code 0]

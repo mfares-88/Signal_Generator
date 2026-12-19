@@ -1,0 +1,22 @@
+home=7
+advanced=0
+sweep=2
+wave=4
+keypad=0
+keyboard=41
+picker=0
+other=0
+rule_gap=1
+rule_offscreen=1
+rule_target_min=52
+nonplan_waivers=1
+image=1616960 delta=3728
+ram_used=138664
+flash_used=1588161
+image_bytes=1616960
+warnings=0
+ram_delta=2272
+LOOP C logic PASS exit=0 tests=45/45 artifact=.pipeline/logic msg=-
+PIPELINE PASS pass=1 fail=0 not-run=0
+
+[exited with code 0]

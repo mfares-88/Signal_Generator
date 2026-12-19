@@ -1,0 +1,7 @@
+ M .gitignore
+ M ports/board.h
+ M tools/capture/pico_capture.py
+Terminated                 timeout 570 tools/run_pipeline.sh --logic 2>&1 | tail -4
+rc=124
+
+[exited with code 0]

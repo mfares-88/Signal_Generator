@@ -1,0 +1,9 @@
+frozen16/world16.cpp core/app_core/Executor.cpp core/app_core/AppState.cpp core/app_core/Saved.cpp lib/app_exec/ExecBind.cpp lib/app_exec/ExecLog.cpp lib/app_exec/PatternDir.cpp lib/patterns/PatternLibrary.cpp lib/dsl/Lexer.cpp lib/dsl/Parser.cpp lib/dsl/Validator.cpp lib/dsl/Compiler.cpp | 250 200
+LOOP C logic FAIL exit=1 tests=38/39 artifact=.pipeline/logic msg="test_core_purity: FAIL app_core/Executor.cpp:9 P4 #include <stdio.h>"
+PIPELINE FAIL pass=0 fail=1 not-run=0
+
+real	2m21.099s
+user	2m2.965s
+sys	0m14.063s
+
+[exited with code 0]

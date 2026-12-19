@@ -1,0 +1,15 @@
+test_rec_store: 775 checks, 0 failure(s)
+test_rec_store_io: 196 checks, 0 failure(s)
+test_rec_store_powercut: 13593 checks, 0 failure(s)
+test_rec_store_fill: 1106 checks, 0 failure(s)
+9:.pipeline/
+bin
+include
+LOOP C logic FAIL exit=1 tests=62/63 artifact=.pipeline/logic msg="test_core_purity: FAIL rec_store:0 P2 unknown directory: extend the purity rules through the architect"
+PIPELINE FAIL pass=0 fail=1 not-run=0
+
+real	8m14.988s
+user	7m16.466s
+sys	0m35.116s
+
+[exited with code 0]

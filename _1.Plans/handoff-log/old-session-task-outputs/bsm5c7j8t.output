@@ -1,0 +1,16 @@
+k0.log
+waveshare_p4_10in
+waveshare_p4_10in-bench
+waveshare_p4_10in-fault
+/home/mfares/.cache/sg-c21/c21P4/idf/build/waveshare_p4_10in/siggen.map
+/home/mfares/.cache/sg-c20/lvgl-ui/spikes/idf_p4_waveshare10/build/spike_p4_waveshare10.map
+/home/mfares/.cache/sg-c21/c21P4/idf/build/waveshare_p4_10in/bootloader/bootloader.map
+/home/mfares/.cache/sg-c20/lvgl-ui/spikes/idf_p4_waveshare10/build/bootloader/bootloader.map
+/mnt/wslg/distro/home/mfares/0.Projects/00.Signal_Generator-c21P4/idf/build/waveshare_p4_10in-fault/siggen.map
+/mnt/wslg/distro/home/mfares/0.Projects/00.Signal_Generator-c21P4/idf/build/waveshare_p4_10in-bench/siggen.map
+/mnt/wslg/distro/home/mfares/0.Projects/00.Signal_Generator-c21P4/idf/build/waveshare_p4_10in/siggen.map
+/mnt/wslg/distro/home/mfares/0.Projects/00.Signal_Generator-c21P4/idf/build/waveshare_p4_10in-fault/bootloader/bootloader.map
+/mnt/wslg/distro/home/mfares/0.Projects/00.Signal_Generator-c21P4/idf/build/waveshare_p4_10in-bench/bootloader/bootloader.map
+/mnt/wslg/distro/home/mfares/0.Projects/00.Signal_Generator-c21P4/idf/build/waveshare_p4_10in/bootloader/bootloader.map
+
+[exited with code 0]

@@ -1,0 +1,46 @@
+== SIZE
+ram_used=77752
+flash_used=1676073
+image_bytes=1712592
+warnings=0
+ram_delta=3144
+fw_room_ram=2248
+image_delta=76640
+image_pct_x10=556
+fw_room_image=21664
+== ISR.3
+403754d0 0000007a T _ZN17TableCkpGenerator7onAlarmEP9gptimer_tPK26gptimer_alarm_event_data_tPv
+== ISR.4
+.iram0.text               83071   1077363716
+== FW.1
+decl=1
+link_sem_distinct=1
+shared_sem_in_link_call=0
+call_body_same=1
+link_call_users=lib/wifi_link/link_sessions.cpp 
+== W.1
+pw_log_statements=0
+files_scanned=9
+later_files_scanned=4
+files_missing= -
+net_core_log_calls=0
+pass_set_lines=1
+== W.10
+wifi_link_calls=0
+call_body_same=1
+calltype_profile=5
+calltype_report=0
+busy_exchange_sites=1
+try_acquire_refs=4
+busy_release_sites=1
+busy_plain_sets=0
+release_action_refs=2
+== K.4
+core_syms=182
+onAlarm 1596709c0f118392 (fw1 1596709c0f118392)
+  [ 7] .iram0.text       PROGBITS        40374404 07d404 01447f 00  AX  0   0  4
+rc=0
+LOOP C logic PASS exit=0 tests=67/67 artifact=.pipeline/logic msg=-
+PIPELINE PASS pass=1 fail=0 not-run=0
+
+[exited with code 0]
