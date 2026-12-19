@@ -527,6 +527,28 @@ void testTablePlayerRefusalKeepsTheTable() {
   CHECK_EQ(n.fp.ft.calls, 0);
 }
 
+void testLentKeyOutlivesWork() {   // Executor.h: PlayTable::key stays valid until the next execPlayTable
+  Rig r;
+  r.useTablePlayer();
+  const auto a = teethRec("alpha", 6), b = teethRec("beta", 10);
+  CHECK(r.put(a).err == ProfErr::None);
+  CHECK(r.applyKey("alpha").err == ProfErr::None);
+  const char* lent = r.fp.ft.last.key;                           // what the player holds
+  CHECK(strcmp(lent, "alpha") == 0);
+  CHECK(r.put(b).err == ProfErr::None);                          // decodes into st.work
+  CHECK(strcmp(lent, "alpha") == 0);
+  r.fp.ft.result = ProfErr::PeriodTooShort;                      // the engine refuses beta
+  CHECK(r.apply(b).err == ProfErr::PeriodTooShort);
+  CHECK(strcmp(lent, "alpha") == 0);
+  CHECK(strcmp(r.fp.ft.last.key, "alpha") == 0);
+  r.fp.ft.result = ProfErr::None;                                // an accepted apply swaps to a different buffer
+  CHECK(r.apply(b).err == ProfErr::None);
+  const char* lent2 = r.fp.ft.last.key;
+  CHECK(strcmp(lent2, "beta") == 0);
+  CHECK(r.put(a).err == ProfErr::None);
+  CHECK(strcmp(lent2, "beta") == 0);
+}
+
 void testStatusFollowsTheActivePattern() {
   Rig r;
   r.useTablePlayer();
@@ -628,6 +650,7 @@ int main() {
   testTablePlayerFields();
   testTableHandedToThePlayer();
   testTablePlayerRefusalKeepsTheTable();
+  testLentKeyOutlivesWork();
   testStatusFollowsTheActivePattern();
   testPhaseSet();
   testOpsThunk();

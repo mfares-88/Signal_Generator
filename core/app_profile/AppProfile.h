@@ -54,6 +54,7 @@ struct State {
   uint16_t cycle_deg;
   char key[64];
   uint8_t idle;              // index into cfg.tables of the table that is not playing
+  char lent_key[2][64];      // the key lent to the table player: slot `idle` is written, the other one is live
 };
 
 void init(State* st, const Config& cfg);

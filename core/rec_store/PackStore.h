@@ -25,6 +25,9 @@ struct FileOps {                         // file 0 = the pack, file 1 = the comp
   bool (*truncate)(void* ctx, int file, uint32_t size);
   bool (*commitTemp)(void* ctx);                             // file 1 replaces file 0, atomically
   bool (*removeTemp)(void* ctx);
+  // Optional (null: not known). True when the last failed append or sync failed for lack of space; the
+  // store then answers Full, not Io, and the file is left as before.
+  bool (*noSpace)(void* ctx) = nullptr;
 };
 
 struct IndexEntry { uint32_t off; uint32_t key_crc; uint16_t rec_len; uint8_t key_len; uint8_t flags; };
@@ -57,7 +60,8 @@ struct PackStore {
   uint32_t end;            // end offset of the valid data
   uint32_t last_seq;
   uint32_t entries;        // valid entries counted in generation
-  uint8_t mode;            // 0 normal, 1 blocked (header and entries unusable until compact()), 2 newer file version
+  uint8_t mode;            // 0 normal, 1 blocked (header and entries unusable until compact()), 2 newer file version, 3 failed (index lost after a commit: every call answers Io until the next open)
+  uint8_t scanning;        // open() is reading entries: the index is filled unsorted and sorted once at the end
   Stats st;
   sig::Profile scratch;    // the validation of put and the name of a cached row decode into this
 };

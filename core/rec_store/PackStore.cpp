@@ -9,10 +9,13 @@
 
 namespace rec {
 
+Err openScan(PackStore* s);   // the file-reading part of open(), below
+
 namespace {
 
 enum : uint8_t { kBlocked = 1 };   // PackStore::mode: the header and every entry are unusable until compact()
 enum : uint8_t { kVersion = 2 };   // a newer file: nothing is read or written
+enum : uint8_t { kFailed = 3 };    // the index no longer describes the file (a commit that could not be reopened)
 
 constexpr uint16_t kSync = 0xA5C3;
 constexpr uint8_t kKindRecord = 1, kKindTomb = 2;
@@ -76,8 +79,7 @@ bool keyBytesOk(const char* key, uint32_t* len) {
 }
 
 // Compares the key of index slot i with `key`. false: a file read failed.
-bool compareSlot(PackStore* s, uint32_t i, const char* key, int* out) {
-  char have[64];
+bool slotKey(PackStore* s, uint32_t i, char have[64]) {
   if (s->cache) {
     memcpy(have, s->cache[i].key, 64);
   } else {
@@ -85,7 +87,57 @@ bool compareSlot(PackStore* s, uint32_t i, const char* key, int* out) {
     if (!s->f.readAt(s->f.ctx, 0, x.off + kEntryHeaderBytes, reinterpret_cast<uint8_t*>(have), x.key_len)) return false;
     have[x.key_len] = '\0';
   }
+  return true;
+}
+
+bool compareSlot(PackStore* s, uint32_t i, const char* key, int* out) {
+  char have[64];
+  if (!slotKey(s, i, have)) return false;
   *out = strcmp(have, key);
+  return true;
+}
+
+void swapSlots(PackStore* s, uint32_t a, uint32_t b) {
+  const IndexEntry t = s->idx[a];
+  s->idx[a] = s->idx[b];
+  s->idx[b] = t;
+  if (s->cache) {
+    const RowCache c = s->cache[a];
+    s->cache[a] = s->cache[b];
+    s->cache[b] = c;
+  }
+}
+
+// Heap sort of the index (and the cache) by key bytes: open() fills the index in file order and sorts once,
+// instead of shifting every row for each key that arrives out of order. false: a file read failed.
+bool siftDown(PackStore* s, uint32_t root, uint32_t n) {
+  char a[64], b[64];
+  for (;;) {
+    uint32_t big = root;
+    const uint32_t l = 2 * root + 1, r = l + 1;
+    if (l < n) {
+      if (!slotKey(s, big, a) || !slotKey(s, l, b)) return false;
+      if (strcmp(a, b) < 0) big = l;
+    }
+    if (r < n) {
+      if (!slotKey(s, big, a) || !slotKey(s, r, b)) return false;
+      if (strcmp(a, b) < 0) big = r;
+    }
+    if (big == root) return true;
+    swapSlots(s, root, big);
+    root = big;
+  }
+}
+
+bool sortIndex(PackStore* s) {
+  const uint32_t n = s->count;
+  if (n < 2) return true;
+  for (uint32_t i = n / 2; i-- > 0;)
+    if (!siftDown(s, i, n)) return false;
+  for (uint32_t e = n - 1; e > 0; --e) {
+    swapSlots(s, 0, e);
+    if (!siftDown(s, 0, e)) return false;
+  }
   return true;
 }
 
@@ -137,6 +189,12 @@ void insertSlot(PackStore* s, uint32_t pos, const IndexEntry& e) {
 }
 
 void removeSlot(PackStore* s, uint32_t pos) {
+  if (s->scanning) {                                         // order is restored after the scan
+    s->idx[pos] = s->idx[s->count - 1];
+    if (s->cache) s->cache[pos] = s->cache[s->count - 1];
+    --s->count;
+    return;
+  }
   for (uint32_t i = pos; i + 1 < s->count; ++i) {
     s->idx[i] = s->idx[i + 1];
     if (s->cache) s->cache[i] = s->cache[i + 1];
@@ -205,8 +263,8 @@ Err applyEntry(PackStore* s, const Ent& e, uint32_t off) {
     ++s->st.dropped;
     return Err::Ok;
   }
-  uint32_t pos;
-  if (!lowerBound(s, key, &pos)) return Err::Io;
+  uint32_t pos = s->count;
+  if (!s->scanning && !lowerBound(s, key, &pos)) return Err::Io;
   IndexEntry x;
   x.off = off;
   x.key_crc = sig::crc32(reinterpret_cast<const uint8_t*>(key), e.key_len);
@@ -230,6 +288,8 @@ Err newStore(PackStore* s) {
 
 // Rule 1a-1c: the file must end where the store thinks it does; one append and a sync; on failure the
 // append is undone (best effort) and the result is Io. The caller changes the index afterwards.
+Err ioOrFull(const PackStore* s) { return (s->f.noSpace != nullptr && s->f.noSpace(s->f.ctx)) ? Err::Full : Err::Io; }
+
 Err writeEntry(PackStore* s, uint32_t n) {
   uint32_t sz;
   if (!s->f.size(s->f.ctx, 0, &sz)) return Err::Io;
@@ -239,8 +299,9 @@ Err writeEntry(PackStore* s, uint32_t n) {
     return Err::Io;
   }
   if (!s->f.append(s->f.ctx, 0, s->buf, n) || !s->f.sync(s->f.ctx, 0)) {
+    const Err why = ioOrFull(s);
     s->f.truncate(s->f.ctx, 0, s->end);
-    return Err::Io;
+    return why;
   }
   return Err::Ok;
 }
@@ -248,6 +309,7 @@ Err writeEntry(PackStore* s, uint32_t n) {
 // The state gate of put, delete: the answer, or Ok.
 Err writeGate(const PackStore* s) {
   if (s->mode == kVersion) return Err::Version;
+  if (s->mode == kFailed) return Err::Io;
   if (s->st.overflow) return Err::Full;
   if (s->st.damaged || s->mode == kBlocked) return Err::Damaged;
   return Err::Ok;
@@ -264,6 +326,79 @@ Err makeRoom(PackStore* s, uint32_t need, bool is_new) {
   }
   const bool still = (is_new && s->count >= s->idx_cap) || uint64_t(s->end) + need > s->max_bytes;
   return still ? Err::Full : Err::Ok;
+}
+
+// The commit renamed (or may have renamed) the temporary but reported a failure: the index may describe the
+// old file. Rebuild it from the file as it is now; if that fails too, the store answers Io until the next open.
+Err reopenAfterCommit(PackStore* s) {
+  s->f.removeTemp(s->f.ctx);
+  const FileOps f = s->f;
+  IndexEntry* const idx = s->idx;
+  RowCache* const cache = s->cache;
+  uint8_t* const buf = s->buf;
+  const uint32_t idx_cap = s->idx_cap, buf_cap = s->buf_cap, max_bytes = s->max_bytes;
+  memset(static_cast<void*>(s), 0, sizeof *s);
+  s->f = f;
+  s->idx = idx;
+  s->cache = cache;
+  s->buf = buf;
+  s->idx_cap = idx_cap;
+  s->buf_cap = buf_cap;
+  s->max_bytes = max_bytes;
+  const Err r = openScan(s);
+  if (r == Err::Ok || r == Err::Damaged || r == Err::Version) return Err::Io;   // consistent with the file, the compaction is not confirmed
+  s->count = 0;
+  s->end = 0;
+  s->mode = kFailed;
+  return Err::Io;
+}
+
+// Writes the live records, except slot `skip` (-1: none), into the temporary, commits it and renumbers the
+// index. A skipped key is deleted by this: it needs no room in the pack.
+Err compactImpl(PackStore* s, int32_t skip) {
+  if (s == nullptr) return Err::BadArgs;
+  if (s->mode == kVersion) return Err::Version;
+  if (s->mode == kFailed) return Err::Io;
+  if (s->st.overflow) return Err::Full;                      // the keys that did not fit would be erased
+  uint32_t tmp;
+  if (!s->f.size(s->f.ctx, 1, &tmp)) return Err::Io;
+  if (tmp > 0 && !s->f.removeTemp(s->f.ctx)) return Err::Io;
+  bool ok = true;
+  uint8_t h[kHeaderBytes];
+  makeHeader(h, 0);
+  ok = s->f.append(s->f.ctx, 1, h, kHeaderBytes);
+  uint32_t written = 0;
+  for (uint32_t i = 0; ok && i < s->count; ++i) {            // key order: the compacted pack is sorted
+    if (int32_t(i) == skip) continue;
+    const IndexEntry x = s->idx[i];
+    const uint32_t total = entryBytes(x.key_len, x.rec_len), body = uint32_t(x.key_len) + x.rec_len;
+    ok = s->f.readAt(s->f.ctx, 0, x.off, s->buf, total) && get16(s->buf) == kSync && entryCrc(s->buf, body) == get32(s->buf + 12);
+    if (!ok) break;
+    put32(s->buf + 8, ++written);                            // renumbered from 1: the new header's base is 0
+    put32(s->buf + 12, entryCrc(s->buf, body));
+    ok = s->f.append(s->f.ctx, 1, s->buf, total);
+  }
+  Err why = Err::Io;
+  if (!ok) why = ioOrFull(s);
+  ok = ok && s->f.sync(s->f.ctx, 1);
+  if (!ok) {
+    s->f.removeTemp(s->f.ctx);
+    return why;
+  }
+  if (!s->f.commitTemp(s->f.ctx)) return reopenAfterCommit(s);
+  if (skip >= 0) removeSlot(s, uint32_t(skip));
+  uint32_t o = kHeaderBytes;
+  for (uint32_t k = 0; k < s->count; ++k) {
+    s->idx[k].off = o;
+    if (s->cache) s->cache[k].off = o;
+    o += entryBytes(s->idx[k].key_len, s->idx[k].rec_len);
+  }
+  s->end = o;
+  s->entries = s->count;
+  s->last_seq = s->count;
+  s->st.damaged = 0;
+  s->mode = 0;
+  return Err::Ok;
 }
 
 }  // namespace
@@ -284,22 +419,9 @@ const char* errName(Err e) {
   return "Unknown";
 }
 
-Err open(PackStore* s, const FileOps& f, IndexEntry* idx, uint32_t idx_cap, uint8_t* entry_buf, uint32_t entry_cap,
-         uint32_t max_bytes, RowCache* cache, uint32_t cache_cap) {
-  if (s == nullptr || idx == nullptr || entry_buf == nullptr || idx_cap == 0 || entry_cap < kMaxEntryBytes ||
-      f.size == nullptr || f.readAt == nullptr || f.append == nullptr || f.sync == nullptr || f.truncate == nullptr ||
-      f.commitTemp == nullptr || f.removeTemp == nullptr)
-    return Err::BadArgs;
-  if (cache != nullptr && cache_cap < idx_cap) return Err::BadArgs;
-  memset(s, 0, sizeof *s);
-  s->f = f;
-  s->idx = idx;
-  s->cache = cache;
-  s->buf = entry_buf;
-  s->idx_cap = idx_cap;
-  s->buf_cap = entry_cap;
-  s->max_bytes = max_bytes;
-
+// The part of open() that reads the file: the fields of *s (file, index, buffers) are set, the rest is zero.
+Err openScan(PackStore* s) {
+  const FileOps& f = s->f;
   uint32_t sz;
   if (!f.size(f.ctx, 0, &sz)) return Err::Io;
   bool valid = false;
@@ -329,6 +451,7 @@ Err open(PackStore* s, const FileOps& f, IndexEntry* idx, uint32_t idx_cap, uint
   uint32_t off = kHeaderBytes, entries = 0;
   int64_t last = -1;
   bool damaged = false;
+  s->scanning = 1;
   while (off < sz) {
     Ent e;
     bool io;
@@ -352,6 +475,8 @@ Err open(PackStore* s, const FileOps& f, IndexEntry* idx, uint32_t idx_cap, uint
     damaged = true;
     off = o;
   }
+  s->scanning = 0;
+  if (!sortIndex(s)) return Err::Io;
   const bool torn = off < sz;
   s->end = off;
   s->entries = entries;
@@ -379,6 +504,30 @@ Err open(PackStore* s, const FileOps& f, IndexEntry* idx, uint32_t idx_cap, uint
     if (f.truncate(f.ctx, 0, off)) s->st.truncated_at_open = 1;
   }
   return Err::Ok;
+}
+
+Err open(PackStore* s, const FileOps& f, IndexEntry* idx, uint32_t idx_cap, uint8_t* entry_buf, uint32_t entry_cap,
+         uint32_t max_bytes, RowCache* cache, uint32_t cache_cap) {
+  if (s == nullptr || idx == nullptr || entry_buf == nullptr || idx_cap == 0 || entry_cap < kMaxEntryBytes ||
+      f.size == nullptr || f.readAt == nullptr || f.append == nullptr || f.sync == nullptr || f.truncate == nullptr ||
+      f.commitTemp == nullptr || f.removeTemp == nullptr)
+    return Err::BadArgs;
+  if (cache != nullptr && cache_cap < idx_cap) return Err::BadArgs;
+  memset(static_cast<void*>(s), 0, sizeof *s);   // FileOps has a default member initializer
+  s->f = f;
+  s->idx = idx;
+  s->cache = cache;
+  s->buf = entry_buf;
+  s->idx_cap = idx_cap;
+  s->buf_cap = entry_cap;
+  s->max_bytes = max_bytes;
+
+  const Err e = openScan(s);
+  if (e == Err::Io) {                  // a failed scan leaves a half-built index: refuse every use until a reboot
+    s->scanning = 0;
+    s->mode = kFailed;
+  }
+  return e;
 }
 
 Err put(PackStore* s, const uint8_t* rec, uint16_t len, char out_key[64], uint32_t* out_crc) {
@@ -434,6 +583,7 @@ Err put(PackStore* s, const uint8_t* rec, uint16_t len, char out_key[64], uint32
 Err get(PackStore* s, const char* key, uint8_t* dst, uint16_t cap, uint16_t* out_len) {
   if (s == nullptr || key == nullptr || dst == nullptr || out_len == nullptr) return Err::BadArgs;
   if (s->mode == kVersion) return Err::Version;
+  if (s->mode == kFailed) return Err::Io;
   uint32_t klen;
   if (!keyBytesOk(key, &klen)) return Err::BadKey;
   const int32_t slot = findSlot(s, key, klen);
@@ -454,13 +604,13 @@ Err del(PackStore* s, const char* key) {
   if (g != Err::Ok) return g;
   uint32_t klen;
   if (!keyBytesOk(key, &klen)) return Err::BadKey;
-  int32_t slot = findSlot(s, key, klen);
+  const int32_t slot = findSlot(s, key, klen);
   if (slot == -2) return Err::Io;
   if (slot < 0) return Err::NotFound;
-  const Err room = makeRoom(s, entryBytes(klen, 0), false);
-  if (room != Err::Ok) return room;
-  slot = findSlot(s, key, klen);                             // a compaction moved the slots
-  if (slot < 0) return slot == -2 ? Err::Io : Err::NotFound;
+  if (uint64_t(s->end) + entryBytes(klen, 0) > s->max_bytes) {
+    // No room for a tombstone: a delete must still work. The compaction leaves this key out, which needs no room.
+    return compactImpl(s, slot);
+  }
   const uint32_t at = s->end;
   const uint32_t n = buildEntry(s, kKindTomb, key, klen, nullptr, 0);
   const Err w = writeEntry(s, n);
@@ -473,7 +623,7 @@ Err del(PackStore* s, const char* key) {
 }
 
 uint32_t list(PackStore* s, uint32_t from, Row* rows, uint32_t max) {
-  if (s == nullptr || rows == nullptr || s->mode == kVersion || from >= s->count) return 0;
+  if (s == nullptr || rows == nullptr || s->mode == kVersion || s->mode == kFailed || from >= s->count) return 0;
   uint32_t n = s->count - from;
   if (n > max) n = max;
   for (uint32_t i = 0; i < n; ++i) {
@@ -499,6 +649,7 @@ uint32_t list(PackStore* s, uint32_t from, Row* rows, uint32_t max) {
 Err name(PackStore* s, const char* key, char out_name[64]) {
   if (s == nullptr || key == nullptr || out_name == nullptr) return Err::BadArgs;
   if (s->mode == kVersion) return Err::Version;
+  if (s->mode == kFailed) return Err::Io;
   uint32_t klen;
   if (!keyBytesOk(key, &klen)) return Err::BadKey;
   const int32_t slot = findSlot(s, key, klen);
@@ -515,45 +666,7 @@ Err name(PackStore* s, const char* key, char out_name[64]) {
   return Err::Ok;
 }
 
-Err compact(PackStore* s) {
-  if (s == nullptr) return Err::BadArgs;
-  if (s->mode == kVersion) return Err::Version;
-  if (s->st.overflow) return Err::Full;                      // the keys that did not fit would be erased
-  uint32_t tmp;
-  if (!s->f.size(s->f.ctx, 1, &tmp)) return Err::Io;
-  if (tmp > 0 && !s->f.removeTemp(s->f.ctx)) return Err::Io;
-  bool ok = true;
-  uint8_t h[kHeaderBytes];
-  makeHeader(h, 0);
-  ok = s->f.append(s->f.ctx, 1, h, kHeaderBytes);
-  uint32_t i = 0;
-  for (; ok && i < s->count; ++i) {                          // key order: the compacted pack is sorted
-    const IndexEntry x = s->idx[i];
-    const uint32_t total = entryBytes(x.key_len, x.rec_len), body = uint32_t(x.key_len) + x.rec_len;
-    ok = s->f.readAt(s->f.ctx, 0, x.off, s->buf, total) && get16(s->buf) == kSync && entryCrc(s->buf, body) == get32(s->buf + 12);
-    if (!ok) break;
-    put32(s->buf + 8, i + 1);                                // renumbered from 1: the new header's base is 0
-    put32(s->buf + 12, entryCrc(s->buf, body));
-    ok = s->f.append(s->f.ctx, 1, s->buf, total);
-  }
-  ok = ok && s->f.sync(s->f.ctx, 1) && s->f.commitTemp(s->f.ctx);
-  if (!ok) {
-    s->f.removeTemp(s->f.ctx);
-    return Err::Io;
-  }
-  uint32_t o = kHeaderBytes;
-  for (uint32_t k = 0; k < s->count; ++k) {
-    s->idx[k].off = o;
-    if (s->cache) s->cache[k].off = o;
-    o += entryBytes(s->idx[k].key_len, s->idx[k].rec_len);
-  }
-  s->end = o;
-  s->entries = s->count;
-  s->last_seq = s->count;
-  s->st.damaged = 0;
-  s->mode = 0;
-  return Err::Ok;
-}
+Err compact(PackStore* s) { return compactImpl(s, -1); }
 
 Stats stats(const PackStore* s) {
   Stats r;

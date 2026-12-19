@@ -1,9 +1,12 @@
 // sim/device/device.cpp - the simulated device (cycle 20 gate L4, plan 20 section 6.7). See device.h.
 #include "device.h"
 
+#include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+
+#include <map>
 
 #include "app_core/Json.h"
 #include "sysio.h"
@@ -39,12 +42,26 @@ struct Device::Impl {
     return sys::fileSize(fp(D(c), file), out, &missing);
   }
   static bool fread_(void* c, int file, uint32_t off, uint8_t* dst, uint32_t n) { return sys::readAt(fp(D(c), file), off, dst, n); }
-  static bool fappend(void* c, int file, const uint8_t* src, uint32_t n) { return sys::appendTo(fp(D(c), file), src, n); }
+  // The last failed append or sync, per device: true when it failed with ENOSPC (answers FileOps::noSpace).
+  static std::map<const Device*, bool>& noSpaceMap() {
+    static std::map<const Device*, bool> m;
+    return m;
+  }
+  static bool fappend(void* c, int file, const uint8_t* src, uint32_t n) {
+    errno = 0;
+    const bool ok = sys::appendTo(fp(D(c), file), src, n);
+    noSpaceMap()[D(c)] = !ok && errno == ENOSPC;
+    return ok;
+  }
   static bool fsync_(void* c, int file) {
     Device* d = D(c);
-    if (d->fail_sync_ > 0 && --d->fail_sync_ == 0) return false;
-    return sys::syncFile(fp(d, file));
+    if (d->fail_sync_ > 0 && --d->fail_sync_ == 0) { noSpaceMap()[d] = false; return false; }
+    errno = 0;
+    const bool ok = sys::syncFile(fp(d, file));
+    noSpaceMap()[d] = !ok && errno == ENOSPC;
+    return ok;
   }
+  static bool fnospace(void* c) { return noSpaceMap()[D(c)]; }
   static bool ftrunc(void* c, int file, uint32_t size) { return sys::truncateFile(fp(D(c), file), size); }
   static bool fcommit(void* c) { return sys::renameFile(D(c)->tmp_.c_str(), D(c)->path_.c_str()); }
   static bool fremove(void* c) { sys::removeFile(D(c)->tmp_.c_str()); return true; }
@@ -146,7 +163,7 @@ struct Device::Impl {
 
 Device::Device(const Opts& o)
     : o_(o), idx_(o.records), cache_(o.records), entry_buf_(rec::kMaxEntryBytes), rec_scratch_(1300), ev_(o.events_max) {
-  memset(&ps_, 0, sizeof ps_);
+  ps_ = rec::PackStore{};
   memset(&prof_, 0, sizeof prof_);
   memset(&state_, 0, sizeof state_);
   if (o_.store.empty()) {
@@ -237,8 +254,8 @@ Device::~Device() {
 }
 
 void Device::openStore() {
-  const rec::FileOps f = {this, Impl::fsize, Impl::fread_, Impl::fappend, Impl::fsync_, Impl::ftrunc, Impl::fcommit, Impl::fremove};
-  memset(&ps_, 0, sizeof ps_);
+  const rec::FileOps f = {this, Impl::fsize, Impl::fread_, Impl::fappend, Impl::fsync_, Impl::ftrunc, Impl::fcommit, Impl::fremove, Impl::fnospace};
+  ps_ = rec::PackStore{};
   open_err_ = rec::open(&ps_, f, idx_.data(), uint32_t(idx_.size()), entry_buf_.data(), uint32_t(entry_buf_.size()), o_.max_bytes,
                         cache_.data(), uint32_t(cache_.size()));
   fprintf(stderr, "[store] open=%s records=%u\n", rec::errName(open_err_), unsigned(rec::stats(&ps_).records));

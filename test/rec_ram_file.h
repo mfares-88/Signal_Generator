@@ -21,7 +21,12 @@ struct RamFile {
   int append_calls = 0, sync_calls = 0, truncate_calls = 0, commit_calls = 0;
   int fail_append_at = 0, fail_sync_at = 0, fail_truncate_at = 0;
   uint32_t fail_append_keep = 0;           // bytes of the failed append that reach the file
+  uint64_t fail_read_at = 0;               // from the n-th read (counted by `reads`) on, every read fails; 0 = never
   bool fail_commit = false, fail_remove = false;
+  bool commit_then_fail = false;           // commitTemp renames, then reports failure (a reopen that failed)
+  bool die_after_commit = false;           // with commit_then_fail: every later call fails too
+  bool report_space = false;               // bind FileOps::noSpace
+  bool last_no_space = false;              // the last failed append hit space_limit
   // Power cut: mutating operation number `cut_at` (1-based, over append, sync, truncate, commit, remove)
   // does not complete. An append keeps `cut_keep` bytes. Every call after it fails.
   int mutating = 0, cut_at = 0;
@@ -34,6 +39,8 @@ struct RamFile {
     fail_append_at = fail_sync_at = fail_truncate_at = 0;
     fail_append_keep = 0;
     fail_commit = fail_remove = false;
+    fail_read_at = 0;
+    commit_then_fail = die_after_commit = false;
     mutating = cut_at = 0;
     cut_keep = 0;
     reads = read_bytes = writes = 0;
@@ -53,6 +60,7 @@ struct RamFile {
   bool readAt(int file, uint32_t off, uint8_t* dst, uint32_t n) {
     if (dead) return false;
     ++reads;
+    if (fail_read_at != 0 && reads >= fail_read_at) return false;
     read_bytes += n;
     if (uint64_t(off) + n > f[file].size()) return false;
     if (n) memcpy(dst, f[file].data() + off, n);
@@ -71,7 +79,8 @@ struct RamFile {
       f[file].insert(f[file].end(), src, src + keep);
       return false;
     }
-    if (uint64_t(used()) + n > space_limit) return false;
+    last_no_space = false;
+    if (uint64_t(used()) + n > space_limit) { last_no_space = true; return false; }
     f[file].insert(f[file].end(), src, src + n);
     ++writes;
     return true;
@@ -102,6 +111,7 @@ struct RamFile {
     f[0] = f[1];
     f[1].clear();
     ++writes;
+    if (commit_then_fail) { if (die_after_commit) dead = true; return false; }
     return true;
   }
   bool removeTemp() {
@@ -122,6 +132,7 @@ struct RamFile {
     o.truncate = [](void* c, int fl, uint32_t n) { return static_cast<RamFile*>(c)->truncate(fl, n); };
     o.commitTemp = [](void* c) { return static_cast<RamFile*>(c)->commitTemp(); };
     o.removeTemp = [](void* c) { return static_cast<RamFile*>(c)->removeTemp(); };
+    if (report_space) o.noSpace = [](void* c) { return static_cast<RamFile*>(c)->last_no_space; };
     return o;
   }
 };
@@ -136,7 +147,7 @@ struct Store {
   rec::Err openErr = rec::Err::Ok;
   Store(RamFile* f, uint32_t idx_cap = 1000, uint32_t max_bytes = 262144, bool with_cache = false)
       : file(f), idx(idx_cap), cache(with_cache ? idx_cap : 0), buf(rec::kMaxEntryBytes) {
-    memset(&ps, 0, sizeof ps);
+    memset(static_cast<void*>(&ps), 0, sizeof ps);
     openErr = rec::open(&ps, f->ops(), idx.data(), idx_cap, buf.data(), uint32_t(buf.size()), max_bytes,
                         with_cache ? cache.data() : nullptr, with_cache ? idx_cap : 0);
   }

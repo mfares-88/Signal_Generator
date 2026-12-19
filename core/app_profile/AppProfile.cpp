@@ -109,7 +109,10 @@ void playWork(State* st, app::ProfileCall* c, bool scratch, uint32_t crc) {
     if (sig::eventsToTable(st->cfg.ev, n, info.cycle_deg, tab) != Status::Ok) { fail(c, ProfErr::Compile); return; }
     uint8_t mask = 0;
     for (int i = 0; i < 3; ++i) if (st->work.ch[i].enabled) mask = uint8_t(mask | (1u << i));
-    const app::PlayTable pt = {st->work.key, tab, info.cycle_deg, info.cycle_deg, mask};
+    // The player keeps the key until its next accepted table; st->work is overwritten by the next put.
+    char* lent = st->lent_key[st->idle];
+    memcpy(lent, st->work.key, sizeof st->lent_key[0]);
+    const app::PlayTable pt = {lent, tab, info.cycle_deg, info.cycle_deg, mask};
     const ProfErr te = st->cfg.player.playTable(st->cfg.player.ctx, pt);
     if (te != ProfErr::None) { fail(c, te); return; }
     st->idle = uint8_t(st->idle ^ 1u);
