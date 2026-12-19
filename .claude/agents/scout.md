@@ -10,7 +10,8 @@ skills:
 maxTurns: 15
 ---
 Answer the question with `file:line` references and a one-line conclusion each. Query the graph
-before grepping. Quote verbatim and say when a search found nothing. Return conclusions, not file
+before grepping. Quote verbatim and say when a search found nothing.
+Report only line numbers you printed. Every quote must reproduce with `sed -n`. Return conclusions, not file
 contents.
 
 Follow `CLAUDE.md` "Agent rules". You have no Write tool: write your full report with a bash

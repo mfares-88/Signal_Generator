@@ -74,6 +74,9 @@ Every subagent follows these. Agent definitions point here.
    never pastes git output itself. Agents without a Write tool write their report with a bash heredoc.
 6. **Workers do not ask the user.** A worker that needs an exception (for example to a skill's
    "ask your human partner" step) reports it as blocked; the orchestrator groups questions.
+7. **Agent files and waves.** Never run a worker whose own agent file is edited in the same wave.
+8. **Token figures.** Agent `total_tokens` is final context size, not cost; cost comes from
+   transcript usage sums.
 
 ## Orchestrator protocol
 
@@ -103,7 +106,8 @@ Every subagent follows these. Agent definitions point here.
 
 ## Models and escalation
 
-Models and turn limits are set only in `.claude/agents/*.md`.
+Models and turn limits are set only in `.claude/agents/*.md`. The built-in Claude Code advisor stays
+off; escalation goes only through the `adviser` agent.
 
 Escalation (subagents cannot start subagents): the architect writes `ESCALATE: <question>` in its
 plan's open-questions section and returns "blocked: escalation". The orchestrator starts the

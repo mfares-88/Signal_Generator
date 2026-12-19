@@ -141,10 +141,14 @@ At most 3 to 4 agents running at once. No new agent above about 85% of the 5-hou
 |---|---|---|
 | Orchestrator | Opus 5.5, medium | Thin, per Part 4. |
 | Architect | Opus 5.5, high | Fresh agent for every plan revision. Inputs: plan file and findings file. |
-| Adviser (new) | Fable 5.2 | Escalation only. Read-only tools, about 8 turns, one question plus file paths or excerpts in, at most 300 words to a file out. |
+| Adviser (new) | Fable 5.2, effort unset | Escalation only. Read-only tools, about 8 turns, one question plus file paths or excerpts in, at most 300 words to a file out. |
 | Refuters | Sonnet 5.5 | Move back to Opus only if Sonnet misses things. 30 turns. |
 | firmware-core, platform-esp, ui-lvgl, studio-web | Sonnet 5.5 | Split platform-esp tasks smaller. |
 | build-runner, scout, scribe | Haiku 5.5 | build-runner owns all builds and all waiting on them. |
+| capture-analyst | Sonnet 5.5 | PicoScope capture analysis. |
+| editor | Sonnet 5.5 | Applies an edit spec with exact-match edits to the spec's files only. About 15 turns. |
+
+The built-in Claude Code advisor stays off; escalation goes only through the `adviser` agent.
 
 **Escalation:** subagents can't start subagents. The architect writes `ESCALATE: <question>` in its
 plan's open-questions section and returns "blocked: escalation". The orchestrator starts the
@@ -299,8 +303,8 @@ old session or messaging its agents.
    `adviser.md`; refuters to Sonnet 5.5; confirm worker and Haiku assignments. Each worker
    definition gets a pointer to Part 3's home plus the handback format.
 3. Add the anti-polling hook (Part 3.1). Test it: `sleep 1; echo hi` must be blocked and a normal
-   command must run. Hooks may only load at session start or after approval in `/hooks`; if the test
-   isn't blocked, ask the user to approve it in `/hooks`, then test again. Never skip the test.
+   command must run. Hooks reload live through the file watcher, with no `/hooks` approval needed
+   (verified in Session A). Never skip the test.
 4. Write the `CLAUDE.md` sections "Standing rules", "Agent rules" and "Orchestrator protocol" from
    Parts 2 to 4, and pointers for Parts 5 to 8.
 5. Create `.claude/commands/start-cycle.md` and `.claude/commands/handoff.md` from Part 6.
@@ -327,7 +331,8 @@ session or messaging its agents.
    what it is, its diff against its source branch and its last log result.
 4. **Progress and report files:** list `_1.Plans/.cycle20-reports/` and `.cycle21-reports/` with
    modification times; read the status lines of `GR2fix-progress.md`, `B-progress.md` and every
-   `diff-refute-*.md`. Read only the status sections of `_1.Plans/21.P4-IDF-Port_plan.md`.
+   `diff-refute-*.md`. Read only the status sections of `_1.Plans/21.P4-IDF-Port_plan.md` in the
+   `/home/mfares/0.Projects/00.Signal_Generator-c21P4` worktree (it is not in this worktree).
 5. **Agents cut off at 23:29 Cairo on Dec 17** (verify each): cycle 21 architect (plan revision,
    Fable); core fix "AppProfile lent key lifetime" (firmware-core, work in `~/.cache/sg-c20/keyfix`,
    unreviewed); gate V `run_pipeline --all` (build-runner); gate V refuters isr-timing and
@@ -335,7 +340,7 @@ session or messaging its agents.
    `GR2fix-progress.md`). Record what each finished, where its edits are and whether its report exists.
 6. **Rulings waiting on the architect** (verify against the plan): parity F4 to F6, the 2xB heap
    check, the store size rule, WS TOO_LARGE. For each, where it is discussed and the options.
-7. **Mine the old transcript** (`ls ~/.claude/projects/*/f2a995e5*`) with `grep` and `jq` for
+7. **Mine the old transcript** (`ls ~/.claude/projects/*/f2a995e5*`) with `grep` and `jq`, or `python3 -I` streaming JSON lines, for
    decisions, rulings and handback reports ("ruling", "accepted", "decided", "deviation"). Never load
    it whole. Record anything not already in a plan or report file, with its time.
 8. Stop. Summarize the inventory for the user and wait for the go.
